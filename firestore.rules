@@ -1,0 +1,694 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Primitives & Tenant / Identity Helpers
+    // -------------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    function isMaster() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'mateusoliveiramelo379@gmail.com' ||
+        (
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.ativo == true
+        )
+      );
+    }
+
+    function userPath(uid) {
+      return /databases/$(database)/documents/usuarios/$(uid);
+    }
+
+    function companyPath(empresaId) {
+      return /databases/$(database)/documents/empresas/$(empresaId);
+    }
+
+    function hasUserProfile() {
+      return isVerifiedUser() && exists(userPath(request.auth.uid));
+    }
+
+    function myUser() {
+      return get(userPath(request.auth.uid)).data;
+    }
+
+    function isActiveCompanyUser(empresaId) {
+      return hasUserProfile() &&
+        myUser().ativo == true &&
+        myUser().empresaId == empresaId;
+    }
+
+    function isActiveCompanyStatus(empresaId) {
+      return exists(companyPath(empresaId)) &&
+        get(companyPath(empresaId)).data.status == 'active';
+    }
+
+    function isActiveTenantMember(empresaId) {
+      return isActiveCompanyUser(empresaId) && isActiveCompanyStatus(empresaId);
+    }
+
+    function isActiveTenantMemberList(docEmpresaId) {
+      return hasUserProfile() &&
+        myUser().ativo == true &&
+        docEmpresaId == myUser().empresaId &&
+        isActiveCompanyStatus(myUser().empresaId);
+    }
+
+    function isCompanyOwner(empresaId) {
+      return isActiveTenantMember(empresaId) && myUser().perfil == 'owner';
+    }
+
+    function isCompanyManagerOrOwner(empresaId) {
+      return isActiveTenantMember(empresaId) && myUser().perfil in ['owner', 'manager'];
+    }
+
+    function hasCompanyPerm(empresaId, permKey) {
+      return isActiveTenantMember(empresaId) && (
+        myUser().perfil == 'owner' ||
+        (permKey in myUser().permissoes && myUser().permissoes[permKey] == true)
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints (Anti-Update-Gap)
+    // -------------------------------------------------------------------------
+    function isValidAdmin(data) {
+      return data.keys().hasAll(['uid', 'email', 'nome', 'ativo', 'criadoEm']) &&
+        data.keys().hasOnly(['uid', 'email', 'nome', 'ativo', 'criadoEm']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.nome is string && data.nome.size() >= 1 && data.nome.size() <= 120 &&
+        data.ativo is bool &&
+        data.criadoEm is timestamp;
+    }
+
+    function isValidRecursosMap(recursos) {
+      return recursos is map &&
+        recursos.keys().hasAll([
+          'pos', 'products', 'services', 'inventory', 'customers',
+          'suppliers', 'employees', 'cash_register', 'reports', 'custom_branding'
+        ]) &&
+        recursos.keys().hasOnly([
+          'pos', 'products', 'services', 'inventory', 'customers',
+          'suppliers', 'employees', 'cash_register', 'reports', 'custom_branding'
+        ]) &&
+        recursos.pos is bool &&
+        recursos.products is bool &&
+        recursos.services is bool &&
+        recursos.inventory is bool &&
+        recursos.customers is bool &&
+        recursos.suppliers is bool &&
+        recursos.employees is bool &&
+        recursos.cash_register is bool &&
+        recursos.reports is bool &&
+        recursos.custom_branding is bool;
+    }
+
+    function isValidEmpresa(data) {
+      return data.keys().hasAll([
+          'empresaId', 'nomeFantasia', 'razaoSocial', 'documento', 'segmento',
+          'status', 'planoId', 'statusAssinatura', 'assinaturaAtualAte',
+          'maxUsuarios', 'maxProdutos', 'corTema',
+          'siglaLogo', 'ownerUid', 'recursos', 'formasPagamento',
+          'ultimoAcessoEm', 'criadoEm', 'atualizadoEm'
+        ]) &&
+        data.keys().hasOnly([
+          'empresaId', 'nomeFantasia', 'razaoSocial', 'documento', 'segmento',
+          'status', 'planoId', 'statusAssinatura', 'assinaturaAtualAte',
+          'maxUsuarios', 'maxProdutos', 'corTema',
+          'siglaLogo', 'ownerUid', 'recursos', 'formasPagamento',
+          'ultimoAcessoEm', 'criadoEm', 'atualizadoEm'
+        ]) &&
+        isValidId(data.empresaId) &&
+        data.nomeFantasia is string && data.nomeFantasia.size() >= 1 && data.nomeFantasia.size() <= 120 &&
+        data.razaoSocial is string && data.razaoSocial.size() <= 160 &&
+        data.documento is string && data.documento.size() <= 32 &&
+        data.segmento in [
+          'variedades', 'supermercado', 'acougue', 'farmacia',
+          'vestuario', 'restaurante', 'eletronicos', 'servicos'
+        ] &&
+        data.status in ['active', 'suspended', 'blocked'] &&
+        isValidId(data.planoId) &&
+        data.statusAssinatura in ['active', 'trial', 'past_due', 'cancelled', 'pending'] &&
+        data.assinaturaAtualAte is timestamp &&
+        data.maxUsuarios is number && data.maxUsuarios >= 1 && data.maxUsuarios <= 1000 &&
+        data.maxProdutos is number && data.maxProdutos >= 10 && data.maxProdutos <= 500000 &&
+        data.corTema is string && data.corTema.size() >= 4 && data.corTema.size() <= 16 &&
+        data.corTema.matches('^#[0-9a-fA-F]{6}$') &&
+        data.siglaLogo is string && data.siglaLogo.size() >= 1 && data.siglaLogo.size() <= 4 &&
+        isValidId(data.ownerUid) &&
+        isValidRecursosMap(data.recursos) &&
+        data.formasPagamento is list && data.formasPagamento.size() >= 1 && data.formasPagamento.size() <= 12 &&
+        data.formasPagamento[0] is string && data.formasPagamento[0].size() >= 1 && data.formasPagamento[0].size() <= 60 &&
+        data.ultimoAcessoEm is timestamp &&
+        data.criadoEm is timestamp &&
+        data.atualizadoEm is timestamp;
+    }
+
+    function isValidPlano(data) {
+      return data.keys().hasAll([
+          'planoId', 'nome', 'slug', 'precoMensal', 'maxUsuarios',
+          'maxProdutos', 'maxVendasMensais', 'recursosPadrao', 'descricao', 'ativo', 'atualizadoEm'
+        ]) &&
+        data.keys().hasOnly([
+          'planoId', 'nome', 'slug', 'precoMensal', 'maxUsuarios',
+          'maxProdutos', 'maxVendasMensais', 'recursosPadrao', 'descricao', 'ativo', 'atualizadoEm'
+        ]) &&
+        isValidId(data.planoId) &&
+        data.nome is string && data.nome.size() >= 1 && data.nome.size() <= 100 &&
+        data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 100 &&
+        data.precoMensal is number && data.precoMensal >= 0 &&
+        data.maxUsuarios is number && data.maxUsuarios >= 1 && data.maxUsuarios <= 1000 &&
+        data.maxProdutos is number && data.maxProdutos >= 10 && data.maxProdutos <= 500000 &&
+        data.maxVendasMensais is number && data.maxVendasMensais >= 1 &&
+        isValidRecursosMap(data.recursosPadrao) &&
+        data.descricao is string && data.descricao.size() <= 300 &&
+        data.ativo is bool &&
+        data.atualizadoEm is timestamp;
+    }
+
+    function isValidFaturaEmpresa(data) {
+      return data.keys().hasAll([
+          'faturaId', 'empresaId', 'planoId', 'planoNome', 'valor', 'metodoPagamento',
+          'status', 'mpPaymentId', 'mpExternalReference', 'periodoInicio', 'periodoFim',
+          'criadoEm', 'atualizadoEm'
+        ]) &&
+        data.keys().hasOnly([
+          'faturaId', 'empresaId', 'planoId', 'planoNome', 'valor', 'metodoPagamento',
+          'status', 'mpPaymentId', 'mpExternalReference', 'periodoInicio', 'periodoFim',
+          'criadoEm', 'atualizadoEm'
+        ]) &&
+        isValidId(data.faturaId) &&
+        isValidId(data.empresaId) &&
+        isValidId(data.planoId) &&
+        data.planoNome is string && data.planoNome.size() >= 1 && data.planoNome.size() <= 100 &&
+        data.valor is number && data.valor >= 0 &&
+        data.metodoPagamento in ['pix', 'checkout', 'recurring'] &&
+        data.status in ['pending', 'approved', 'rejected', 'cancelled', 'refunded'] &&
+        data.mpPaymentId is string && data.mpPaymentId.size() <= 128 &&
+        data.mpExternalReference is string && data.mpExternalReference.size() <= 200 &&
+        data.periodoInicio is string && data.periodoInicio.size() <= 64 &&
+        data.periodoFim is string && data.periodoFim.size() <= 64 &&
+        data.criadoEm is timestamp &&
+        data.atualizadoEm is timestamp;
+    }
+
+    function isValidEmpresaPrivado(data) {
+      return data.keys().hasAll(['empresaId', 'email', 'telefone', 'endereco', 'atualizadoEm']) &&
+        data.keys().hasOnly(['empresaId', 'email', 'telefone', 'endereco', 'atualizadoEm']) &&
+        isValidId(data.empresaId) &&
+        data.email is string && data.email.size() <= 200 &&
+        data.telefone is string && data.telefone.size() <= 40 &&
+        data.endereco is string && data.endereco.size() <= 240 &&
+        data.atualizadoEm is timestamp;
+    }
+
+    function isValidPermissoesMap(permissoes) {
+      return permissoes is map &&
+        permissoes.keys().hasAll([
+          'pos', 'products', 'inventory', 'customers',
+          'suppliers', 'employees', 'cash_register', 'reports', 'settings'
+        ]) &&
+        permissoes.keys().hasOnly([
+          'pos', 'products', 'inventory', 'customers',
+          'suppliers', 'employees', 'cash_register', 'reports', 'settings'
+        ]) &&
+        permissoes.pos is bool &&
+        permissoes.products is bool &&
+        permissoes.inventory is bool &&
+        permissoes.customers is bool &&
+        permissoes.suppliers is bool &&
+        permissoes.employees is bool &&
+        permissoes.cash_register is bool &&
+        permissoes.reports is bool &&
+        permissoes.settings is bool;
+    }
+
+    function isValidUsuario(data) {
+      return data.keys().hasAll([
+          'uid', 'empresaId', 'nome', 'perfil', 'ativo',
+          'permissoes', 'ultimoLoginEm', 'criadoEm', 'atualizadoEm'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'empresaId', 'nome', 'perfil', 'ativo',
+          'permissoes', 'ultimoLoginEm', 'criadoEm', 'atualizadoEm'
+        ]) &&
+        isValidId(data.uid) &&
+        isValidId(data.empresaId) &&
+        data.nome is string && data.nome.size() >= 1 && data.nome.size() <= 120 &&
+        data.perfil in ['owner', 'manager', 'cashier', 'stockist'] &&
+        data.ativo is bool &&
+        isValidPermissoesMap(data.permissoes) &&
+        data.ultimoLoginEm is timestamp &&
+        data.criadoEm is timestamp &&
+        data.atualizadoEm is timestamp;
+    }
+
+    function isValidUsuarioPrivado(data) {
+      return data.keys().hasAll(['uid', 'empresaId', 'email', 'telefone', 'atualizadoEm']) &&
+        data.keys().hasOnly(['uid', 'empresaId', 'email', 'telefone', 'atualizadoEm']) &&
+        isValidId(data.uid) &&
+        isValidId(data.empresaId) &&
+        data.email is string && data.email.size() <= 200 &&
+        data.telefone is string && data.telefone.size() <= 40 &&
+        data.atualizadoEm is timestamp;
+    }
+
+    function isValidProduto(data) {
+      return data.keys().hasAll([
+          'empresaId', 'nome', 'sku', 'codigoBarras', 'tipoItem',
+          'categoria', 'unidade', 'precoCusto', 'precoVenda',
+          'quantidadeEstoque', 'estoqueMinimo', 'ativo',
+          'criadoPorUid', 'criadoEm', 'atualizadoEm'
+        ]) &&
+        data.keys().hasOnly([
+          'empresaId', 'nome', 'sku', 'codigoBarras', 'tipoItem',
+          'categoria', 'unidade', 'precoCusto', 'precoVenda',
+          'quantidadeEstoque', 'estoqueMinimo', 'ativo',
+          'criadoPorUid', 'criadoEm', 'atualizadoEm'
+        ]) &&
+        isValidId(data.empresaId) &&
+        data.nome is string && data.nome.size() >= 1 && data.nome.size() <= 160 &&
+        data.sku is string && data.sku.size() <= 64 &&
+        data.codigoBarras is string && data.codigoBarras.size() <= 64 &&
+        data.tipoItem in ['product', 'service'] &&
+        data.categoria is string && data.categoria.size() <= 80 &&
+        data.unidade is string && data.unidade.size() >= 1 && data.unidade.size() <= 16 &&
+        data.precoCusto is number && data.precoCusto >= 0 &&
+        data.precoVenda is number && data.precoVenda >= 0 &&
+        data.quantidadeEstoque is number && data.quantidadeEstoque >= 0 &&
+        data.estoqueMinimo is number && data.estoqueMinimo >= 0 &&
+        data.ativo is bool &&
+        isValidId(data.criadoPorUid) &&
+        data.criadoEm is timestamp &&
+        data.atualizadoEm is timestamp;
+    }
+
+    function isValidMovimentacaoEstoque(data) {
+      return data.keys().hasAll([
+          'empresaId', 'produtoId', 'produtoNome', 'usuarioUid', 'usuarioNome',
+          'tipo', 'quantidade', 'estoqueAnterior', 'estoqueNovo', 'motivo', 'criadoEm'
+        ]) &&
+        data.keys().hasOnly([
+          'empresaId', 'produtoId', 'produtoNome', 'usuarioUid', 'usuarioNome',
+          'tipo', 'quantidade', 'estoqueAnterior', 'estoqueNovo', 'motivo', 'criadoEm'
+        ]) &&
+        isValidId(data.empresaId) &&
+        isValidId(data.produtoId) &&
+        data.produtoNome is string && data.produtoNome.size() >= 1 && data.produtoNome.size() <= 160 &&
+        isValidId(data.usuarioUid) &&
+        data.usuarioNome is string && data.usuarioNome.size() >= 1 && data.usuarioNome.size() <= 120 &&
+        data.tipo in ['in', 'out', 'adjustment', 'sale', 'cancel'] &&
+        data.quantidade is number && data.quantidade > 0 &&
+        data.estoqueAnterior is number && data.estoqueAnterior >= 0 &&
+        data.estoqueNovo is number && data.estoqueNovo >= 0 &&
+        data.motivo is string && data.motivo.size() >= 1 && data.motivo.size() <= 240 &&
+        data.criadoEm is timestamp;
+    }
+
+    function isValidVenda(data) {
+      return data.keys().hasAll([
+          'empresaId', 'numeroVenda', 'usuarioUid', 'usuarioNome', 'clienteNome',
+          'subtotal', 'desconto', 'total', 'formaPagamento', 'pagamentosMistos',
+          'status', 'observacoes', 'quantidadeItens', 'criadoEm', 'atualizadoEm'
+        ]) &&
+        data.keys().hasOnly([
+          'empresaId', 'numeroVenda', 'usuarioUid', 'usuarioNome', 'clienteNome',
+          'subtotal', 'desconto', 'total', 'formaPagamento', 'pagamentosMistos',
+          'status', 'observacoes', 'quantidadeItens', 'criadoEm', 'atualizadoEm'
+        ]) &&
+        isValidId(data.empresaId) &&
+        data.numeroVenda is number && data.numeroVenda >= 1 &&
+        isValidId(data.usuarioUid) &&
+        data.usuarioNome is string && data.usuarioNome.size() >= 1 && data.usuarioNome.size() <= 120 &&
+        data.clienteNome is string && data.clienteNome.size() <= 120 &&
+        data.subtotal is number && data.subtotal >= 0 &&
+        data.desconto is number && data.desconto >= 0 &&
+        data.total is number && data.total >= 0 &&
+        data.formaPagamento is string && data.formaPagamento.size() >= 1 && data.formaPagamento.size() <= 60 &&
+        data.pagamentosMistos is list && data.pagamentosMistos.size() <= 8 &&
+        (
+          data.pagamentosMistos.size() == 0 ||
+          (
+            data.pagamentosMistos[0] is map &&
+            data.pagamentosMistos[0].keys().hasAll(['metodo', 'valor']) &&
+            data.pagamentosMistos[0].keys().hasOnly(['metodo', 'valor']) &&
+            data.pagamentosMistos[0].metodo is string &&
+            data.pagamentosMistos[0].metodo.size() >= 1 &&
+            data.pagamentosMistos[0].metodo.size() <= 60 &&
+            data.pagamentosMistos[0].valor is number &&
+            data.pagamentosMistos[0].valor >= 0
+          )
+        ) &&
+        data.status in ['open', 'completed', 'cancelled'] &&
+        data.observacoes is string && data.observacoes.size() <= 300 &&
+        data.quantidadeItens is number && data.quantidadeItens >= 1 &&
+        data.criadoEm is timestamp &&
+        data.atualizadoEm is timestamp;
+    }
+
+    function isValidItemVenda(data) {
+      return data.keys().hasAll([
+          'empresaId', 'vendaId', 'produtoId', 'produtoNome',
+          'unidade', 'quantidade', 'precoUnitario', 'precoTotal', 'criadoEm'
+        ]) &&
+        data.keys().hasOnly([
+          'empresaId', 'vendaId', 'produtoId', 'produtoNome',
+          'unidade', 'quantidade', 'precoUnitario', 'precoTotal', 'criadoEm'
+        ]) &&
+        isValidId(data.empresaId) &&
+        isValidId(data.vendaId) &&
+        data.produtoId is string && data.produtoId.size() <= 128 &&
+        data.produtoNome is string && data.produtoNome.size() >= 1 && data.produtoNome.size() <= 160 &&
+        data.unidade is string && data.unidade.size() >= 1 && data.unidade.size() <= 16 &&
+        data.quantidade is number && data.quantidade > 0 &&
+        data.precoUnitario is number && data.precoUnitario >= 0 &&
+        data.precoTotal is number && data.precoTotal >= 0 &&
+        data.criadoEm is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules
+    // -------------------------------------------------------------------------
+
+    // 1. Master Admins
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isMaster() || isOwner(adminId));
+      allow list: if isMaster();
+      allow create: if isValidId(adminId) && isValidAdmin(incoming()) &&
+        incoming().uid == adminId &&
+        incoming().criadoEm == request.time &&
+        isMaster();
+      allow update: if isValidId(adminId) && isValidAdmin(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().criadoEm == existing().criadoEm &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['nome', 'email', 'ativo']) &&
+        isMaster();
+      allow delete: if isValidId(adminId) && isMaster();
+    }
+
+    // 1B. Planos SaaS (Leitura autenticada, escrita exclusiva Master)
+    match /planos/{planoId} {
+      allow get: if isValidId(planoId) && isVerifiedUser();
+      allow list: if isVerifiedUser();
+      allow create: if isValidId(planoId) && isValidPlano(incoming()) &&
+        incoming().planoId == planoId &&
+        incoming().atualizadoEm == request.time &&
+        isMaster();
+      allow update: if isValidId(planoId) && isValidPlano(incoming()) &&
+        incoming().planoId == existing().planoId &&
+        incoming().atualizadoEm == request.time &&
+        isMaster();
+      allow delete: if isValidId(planoId) && isMaster();
+    }
+
+    // 2. Empresas (Multi-Tenant Root)
+    match /empresas/{empresaId} {
+      allow get: if isValidId(empresaId) && (isMaster() || isActiveCompanyUser(empresaId));
+      allow list: if isMaster() || (hasUserProfile() && myUser().ativo == true && existing().empresaId == myUser().empresaId);
+
+      // Only Master creates or deletes companies
+      allow create: if isValidId(empresaId) && isValidEmpresa(incoming()) &&
+        incoming().empresaId == empresaId &&
+        incoming().criadoEm == request.time &&
+        incoming().atualizadoEm == request.time &&
+        isMaster();
+
+      allow update: if isValidId(empresaId) && isValidEmpresa(incoming()) &&
+        incoming().empresaId == existing().empresaId &&
+        incoming().criadoEm == existing().criadoEm &&
+        incoming().atualizadoEm == request.time && (
+          isMaster() ||
+          (
+            // Company owner can customize branding/payment methods, NEVER subscription/plan/limits/status/ownerUid
+            isCompanyOwner(empresaId) &&
+            incoming().status == existing().status &&
+            incoming().planoId == existing().planoId &&
+            incoming().statusAssinatura == existing().statusAssinatura &&
+            incoming().assinaturaAtualAte == existing().assinaturaAtualAte &&
+            incoming().maxUsuarios == existing().maxUsuarios &&
+            incoming().maxProdutos == existing().maxProdutos &&
+            incoming().ownerUid == existing().ownerUid &&
+            incoming().recursos == existing().recursos &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'nomeFantasia', 'razaoSocial', 'documento', 'segmento',
+              'corTema', 'siglaLogo', 'formasPagamento', 'ultimoAcessoEm', 'atualizadoEm'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(empresaId) && isMaster();
+
+      // Isolated private PII/contact subcollection
+      match /privado/{infoId} {
+        allow get: if isValidId(empresaId) && isValidId(infoId) && (isMaster() || isCompanyOwner(empresaId));
+        allow list: if isValidId(empresaId) && (isMaster() || isCompanyOwner(empresaId));
+        allow create, update: if isValidId(empresaId) && isValidId(infoId) &&
+          isValidEmpresaPrivado(incoming()) &&
+          incoming().empresaId == empresaId &&
+          incoming().atualizadoEm == request.time &&
+          (isMaster() || isCompanyOwner(empresaId));
+        allow delete: if isValidId(empresaId) && isValidId(infoId) && isMaster();
+      }
+
+      // Subscription invoices subcollection: company can only read; only Master can create/update/delete
+      match /faturas/{faturaId} {
+        allow get: if isValidId(empresaId) && isValidId(faturaId) && (isMaster() || isActiveCompanyUser(empresaId));
+        allow list: if isValidId(empresaId) && (isMaster() || isActiveCompanyUser(empresaId));
+        allow create, update: if isValidId(empresaId) && isValidId(faturaId) &&
+          isValidFaturaEmpresa(incoming()) &&
+          incoming().empresaId == empresaId &&
+          incoming().faturaId == faturaId &&
+          incoming().atualizadoEm == request.time &&
+          isMaster();
+        allow delete: if isValidId(empresaId) && isValidId(faturaId) && isMaster();
+      }
+    }
+
+    // 3. Usuarios da Empresa (Tenant & Role Binding)
+    match /usuarios/{userId} {
+      allow get: if isValidId(userId) && (
+        isMaster() ||
+        isOwner(userId) ||
+        (hasUserProfile() && myUser().ativo == true && myUser().perfil in ['owner', 'manager'] && existing().empresaId == myUser().empresaId)
+      );
+      allow list: if isMaster() || (
+        hasUserProfile() && myUser().ativo == true && existing().empresaId == myUser().empresaId
+      );
+
+      // Prevent self-assigned roles: only Master or active Company Owner of that empresaId can register users
+      allow create: if isValidId(userId) && isValidUsuario(incoming()) &&
+        incoming().uid == userId &&
+        incoming().criadoEm == request.time &&
+        incoming().atualizadoEm == request.time &&
+        existsAfter(companyPath(incoming().empresaId)) && (
+          isMaster() ||
+          (isCompanyOwner(incoming().empresaId) && incoming().perfil != 'owner')
+        );
+
+      allow update: if isValidId(userId) && isValidUsuario(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().empresaId == existing().empresaId &&
+        incoming().criadoEm == existing().criadoEm &&
+        incoming().atualizadoEm == request.time && (
+          isMaster() ||
+          (
+            // Owner/Manager within same active company can manage non-owner staff permissions/status
+            isCompanyOwner(existing().empresaId) &&
+            incoming().perfil != 'owner' &&
+            existing().perfil != 'owner' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'nome', 'perfil', 'ativo', 'permissoes', 'atualizadoEm'
+            ])
+          ) ||
+          (
+            // Self profile update strictly limited to display name & last login timestamp
+            isOwner(userId) &&
+            isActiveTenantMember(existing().empresaId) &&
+            incoming().perfil == existing().perfil &&
+            incoming().ativo == existing().ativo &&
+            incoming().permissoes == existing().permissoes &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'nome', 'ultimoLoginEm', 'atualizadoEm'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(userId) && (
+        isMaster() ||
+        (isCompanyOwner(existing().empresaId) && existing().perfil != 'owner')
+      );
+
+      // Isolated user PII subcollection
+      match /privado/{infoId} {
+        allow get: if isValidId(userId) && isValidId(infoId) && (isMaster() || isOwner(userId));
+        allow list: if isValidId(userId) && (isMaster() || isOwner(userId));
+        allow create, update: if isValidId(userId) && isValidId(infoId) &&
+          isValidUsuarioPrivado(incoming()) &&
+          incoming().uid == userId &&
+          incoming().atualizadoEm == request.time &&
+          existsAfter(userPath(userId)) &&
+          getAfter(userPath(userId)).data.empresaId == incoming().empresaId && (
+            isMaster() ||
+            isOwner(userId) ||
+            isCompanyOwner(incoming().empresaId)
+          );
+        allow delete: if isValidId(userId) && isValidId(infoId) && isMaster();
+      }
+    }
+
+    // 4. Produtos (Isolated by empresaId)
+    match /produtos/{produtoId} {
+      allow get: if isValidId(produtoId) && (isMaster() || isActiveTenantMember(existing().empresaId));
+      allow list: if isMaster() || isActiveTenantMemberList(existing().empresaId);
+
+      allow create: if isValidId(produtoId) && isValidProduto(incoming()) &&
+        incoming().criadoPorUid == request.auth.uid &&
+        incoming().criadoEm == request.time &&
+        incoming().atualizadoEm == request.time && (
+          isMaster() ||
+          hasCompanyPerm(incoming().empresaId, 'products')
+        );
+
+      allow update: if isValidId(produtoId) && isValidProduto(incoming()) &&
+        incoming().empresaId == existing().empresaId &&
+        incoming().criadoPorUid == existing().criadoPorUid &&
+        incoming().criadoEm == existing().criadoEm &&
+        incoming().atualizadoEm == request.time && (
+          isMaster() ||
+          (
+            hasCompanyPerm(existing().empresaId, 'products') &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'nome', 'sku', 'codigoBarras', 'tipoItem', 'categoria',
+              'unidade', 'precoCusto', 'precoVenda', 'quantidadeEstoque',
+              'estoqueMinimo', 'ativo', 'atualizadoEm'
+            ])
+          ) ||
+          (
+            // Inventory/POS stock deduction update action
+            (hasCompanyPerm(existing().empresaId, 'inventory') || hasCompanyPerm(existing().empresaId, 'pos')) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['quantidadeEstoque', 'atualizadoEm'])
+          )
+        );
+
+      allow delete: if isValidId(produtoId) && (
+        isMaster() ||
+        hasCompanyPerm(existing().empresaId, 'products')
+      );
+    }
+
+    // 5. Movimentacoes de Estoque (Immutable Audit Ledger isolated by empresaId)
+    match /movimentacoes_estoque/{movimentoId} {
+      allow get: if isValidId(movimentoId) && (isMaster() || isActiveTenantMember(existing().empresaId));
+      allow list: if isMaster() || isActiveTenantMemberList(existing().empresaId);
+
+      allow create: if isValidId(movimentoId) && isValidMovimentacaoEstoque(incoming()) &&
+        incoming().usuarioUid == request.auth.uid &&
+        incoming().criadoEm == request.time &&
+        existsAfter(/databases/$(database)/documents/produtos/$(incoming().produtoId)) &&
+        getAfter(/databases/$(database)/documents/produtos/$(incoming().produtoId)).data.empresaId == incoming().empresaId && (
+          isMaster() ||
+          hasCompanyPerm(incoming().empresaId, 'inventory') ||
+          hasCompanyPerm(incoming().empresaId, 'pos')
+        );
+
+      // Ledger entries cannot be altered or erased by company users
+      allow update: if isValidId(movimentoId) && isValidMovimentacaoEstoque(incoming()) && isMaster();
+      allow delete: if isValidId(movimentoId) && isMaster();
+    }
+
+    // 6. Vendas (Isolated by empresaId, Terminal State Locking on cancelled)
+    match /vendas/{vendaId} {
+      allow get: if isValidId(vendaId) && (isMaster() || isActiveTenantMember(existing().empresaId));
+      allow list: if isMaster() || isActiveTenantMemberList(existing().empresaId);
+
+      allow create: if isValidId(vendaId) && isValidVenda(incoming()) &&
+        incoming().usuarioUid == request.auth.uid &&
+        incoming().criadoEm == request.time &&
+        incoming().atualizadoEm == request.time && (
+          isMaster() ||
+          hasCompanyPerm(incoming().empresaId, 'pos')
+        );
+
+      allow update: if isValidId(vendaId) && isValidVenda(incoming()) &&
+        incoming().empresaId == existing().empresaId &&
+        incoming().numeroVenda == existing().numeroVenda &&
+        incoming().usuarioUid == existing().usuarioUid &&
+        incoming().criadoEm == existing().criadoEm &&
+        incoming().atualizadoEm == request.time && (
+          isMaster() ||
+          (
+            // Terminal state lock: cannot alter a cancelled sale; completed sale can only transition to cancelled by manager/owner
+            existing().status == 'completed' &&
+            incoming().status == 'cancelled' &&
+            isCompanyManagerOrOwner(existing().empresaId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'atualizadoEm'])
+          ) ||
+          (
+            // Open sale can be completed or cancelled by POS operator
+            existing().status == 'open' &&
+            incoming().status in ['completed', 'cancelled'] &&
+            hasCompanyPerm(existing().empresaId, 'pos') &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'clienteNome', 'subtotal', 'desconto', 'total',
+              'formaPagamento', 'pagamentosMistos', 'status',
+              'observacoes', 'quantidadeItens', 'atualizadoEm'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(vendaId) && isMaster();
+
+      // Sale Line Items Subcollection (Atomic parent link via getAfter/get)
+      match /itens/{itemId} {
+        allow get: if isValidId(vendaId) && isValidId(itemId) && (
+          isMaster() ||
+          isActiveTenantMember(existing().empresaId)
+        );
+        allow list: if isValidId(vendaId) && (
+          isMaster() ||
+          isActiveTenantMemberList(existing().empresaId)
+        );
+
+        allow create: if isValidId(vendaId) && isValidId(itemId) && isValidItemVenda(incoming()) &&
+          incoming().vendaId == vendaId &&
+          incoming().criadoEm == request.time &&
+          existsAfter(/databases/$(database)/documents/vendas/$(vendaId)) &&
+          getAfter(/databases/$(database)/documents/vendas/$(vendaId)).data.empresaId == incoming().empresaId && (
+            isMaster() ||
+            hasCompanyPerm(incoming().empresaId, 'pos')
+          );
+
+        allow update: if isValidId(vendaId) && isValidId(itemId) && isValidItemVenda(incoming()) && isMaster();
+        allow delete: if isValidId(vendaId) && isValidId(itemId) && isMaster();
+      }
+    }
+  }
+}

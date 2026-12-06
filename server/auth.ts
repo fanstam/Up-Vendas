@@ -1,0 +1,215 @@
+import crypto from 'crypto';
+import type { NextFunction, Request, Response } from 'express';
+
+const EPHEMERAL_SECRET = crypto.randomBytes(32).toString('hex');
+
+function getSigningSecret(): string {
+  return process.env.SESSION_SECRET?.trim() || EPHEMERAL_SECRET;
+}
+
+export interface TokenPayload {
+  sub: string;
+  mode: 'master' | 'company';
+  companyId?: string;
+  userId?: string;
+  role: string;
+  impersonating?: boolean;
+  email?: string;
+  exp: number;
+}
+
+export function hashPassword(password: string, existingSalt?: string): { hash: string; salt: string } {
+  const salt = existingSalt || crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
+  return { hash, salt };
+}
+
+export function verifyPassword(password: string, storedHash: string, salt: string): boolean {
+  if (!password || !storedHash || !salt) return false;
+  try {
+    const derived = crypto.scryptSync(password, salt, 64);
+    const storedBuf = Buffer.from(storedHash, 'hex');
+    if (derived.length !== storedBuf.length) return false;
+    return crypto.timingSafeEqual(derived, storedBuf);
+  } catch {
+    return false;
+  }
+}
+
+export function timingSafeStringEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+export function generateReadablePassword(length = 10): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#$';
+  let result = '';
+  for (let i = 0; i < length; i++) {
+    result += chars[crypto.randomInt(0, chars.length)];
+  }
+  return result;
+}
+
+export function signToken(payload: Omit<TokenPayload, 'exp'>, ttlHours = 12): string {
+  const fullPayload: TokenPayload = {
+    ...payload,
+    exp: Date.now() + ttlHours * 60 * 60 * 1000,
+  };
+  const encoded = Buffer.from(JSON.stringify(fullPayload), 'utf8').toString('base64url');
+  const signature = crypto
+    .createHmac('sha256', getSigningSecret())
+    .update(encoded)
+    .digest('base64url');
+  return `${encoded}.${signature}`;
+}
+
+export function verifyToken(token: string): TokenPayload | null {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [encoded, signature] = parts;
+  const expectedSig = crypto
+    .createHmac('sha256', getSigningSecret())
+    .update(encoded)
+    .digest('base64url');
+  if (!timingSafeStringEqual(signature, expectedSig)) return null;
+
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as TokenPayload;
+    if (!parsed || typeof parsed.exp !== 'number' || parsed.exp < Date.now()) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export const SESSION_COOKIE_NAME = 'upvendas_session';
+const SESSION_MAX_AGE_SECONDS = 12 * 60 * 60;
+
+export function setSessionCookie(res: Response, token: string): void {
+  const cookieValue = [
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    'Path=/api',
+    'HttpOnly',
+    'Secure',
+    'SameSite=None',
+    'Partitioned',
+    `Max-Age=${SESSION_MAX_AGE_SECONDS}`,
+  ].join('; ');
+  res.append('Set-Cookie', cookieValue);
+}
+
+export function clearSessionCookie(res: Response): void {
+  const cookieValue = [
+    `${SESSION_COOKIE_NAME}=`,
+    'Path=/api',
+    'HttpOnly',
+    'Secure',
+    'SameSite=None',
+    'Partitioned',
+    'Max-Age=0',
+  ].join('; ');
+  res.append('Set-Cookie', cookieValue);
+}
+
+export function readSessionCookie(req: Request): string | null {
+  const raw = req.headers.cookie;
+  if (!raw || typeof raw !== 'string') return null;
+  for (const part of raw.split(';')) {
+    const eqIdx = part.indexOf('=');
+    if (eqIdx <= 0) continue;
+    const name = part.slice(0, eqIdx).trim();
+    if (name === SESSION_COOKIE_NAME) {
+      const value = part.slice(eqIdx + 1).trim();
+      try {
+        return decodeURIComponent(value) || null;
+      } catch {
+        return value || null;
+      }
+    }
+  }
+  return null;
+}
+
+function isSameHostRequest(req: Request): boolean {
+  const customHeader = req.header('x-requested-with');
+  if (customHeader && customHeader.trim().length > 0) {
+    return true;
+  }
+  const expectedHost = (req.header('x-forwarded-host') || req.get('host') || '').split(',')[0].trim().toLowerCase();
+  if (!expectedHost) return false;
+
+  const origin = req.header('origin');
+  if (origin) {
+    try {
+      return new URL(origin).host.toLowerCase() === expectedHost;
+    } catch {
+      return false;
+    }
+  }
+
+  const referer = req.header('referer');
+  if (referer) {
+    try {
+      return new URL(referer).host.toLowerCase() === expectedHost;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+export interface AuthenticatedRequest extends Request {
+  auth?: TokenPayload;
+  authSource?: 'bearer' | 'cookie';
+}
+
+export function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+  const authHeader = req.headers.authorization;
+  let token: string | null = null;
+  let source: 'bearer' | 'cookie' | null = null;
+
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    token = authHeader.slice('Bearer '.length).trim();
+    source = 'bearer';
+  } else {
+    const cookieToken = readSessionCookie(req);
+    if (cookieToken) {
+      token = cookieToken;
+      source = 'cookie';
+    }
+  }
+
+  if (!token || !source) {
+    res.status(401).json({ error: 'Sessão não autenticada. Faça login para continuar.' });
+    return;
+  }
+
+  if (source === 'cookie' && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method.toUpperCase())) {
+    if (!isSameHostRequest(req)) {
+      res.status(403).json({ error: 'Requisição bloqueada pela verificação de origem.' });
+      return;
+    }
+  }
+
+  const payload = verifyToken(token);
+  if (!payload) {
+    res.status(401).json({ error: 'Sessão expirada ou inválida. Faça login novamente.' });
+    return;
+  }
+  req.auth = payload;
+  req.authSource = source;
+  next();
+}
+
+export function requireMaster(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+  if (!req.auth || req.auth.mode !== 'master' || req.auth.role !== 'master') {
+    res.status(403).json({ error: 'Acesso restrito ao Administrador Master da plataforma.' });
+    return;
+  }
+  next();
+}

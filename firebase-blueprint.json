@@ -1,0 +1,800 @@
+{
+  "entities": {
+    "MasterAdmin": {
+      "title": "MasterAdmin",
+      "description": "Registro de administradores Master da plataforma Up Vendas.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID do Firebase Auth do administrador Master."
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 200,
+          "description": "E-mail verificado do administrador Master."
+        },
+        "nome": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Nome de exibição do administrador."
+        },
+        "ativo": {
+          "type": "boolean",
+          "description": "Indica se o administrador está ativo."
+        },
+        "criadoEm": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp do servidor na criação."
+        }
+      },
+      "required": ["uid", "email", "nome", "ativo", "criadoEm"]
+    },
+    "Empresa": {
+      "title": "Empresa",
+      "description": "Entidade raiz de cada empresa cliente (tenant) isolada por empresaId.",
+      "type": "object",
+      "properties": {
+        "empresaId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Identificador único da empresa."
+        },
+        "nomeFantasia": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Nome fantasia do estabelecimento."
+        },
+        "razaoSocial": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160,
+          "description": "Razão social da empresa."
+        },
+        "documento": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 32,
+          "description": "CNPJ ou CPF do estabelecimento."
+        },
+        "segmento": {
+          "type": "string",
+          "enum": [
+            "variedades",
+            "supermercado",
+            "acougue",
+            "farmacia",
+            "vestuario",
+            "restaurante",
+            "eletronicos",
+            "servicos"
+          ],
+          "description": "Segmento comercial da empresa."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "suspended", "blocked"],
+          "description": "Situação operacional controlada pelo Master Admin."
+        },
+        "planoId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Identificador do plano contratado."
+        },
+        "statusAssinatura": {
+          "type": "string",
+          "enum": ["active", "trial", "past_due", "cancelled", "pending"],
+          "description": "Status financeiro da assinatura mensal (Mercado Pago)."
+        },
+        "assinaturaAtualAte": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data limite de vigência da assinatura paga."
+        },
+        "maxUsuarios": {
+          "type": "number",
+          "description": "Limite máximo de usuários permitidos."
+        },
+        "maxProdutos": {
+          "type": "number",
+          "description": "Limite máximo de produtos permitidos."
+        },
+        "corTema": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 16,
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "description": "Cor hexadecimal principal da marca."
+        },
+        "siglaLogo": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4,
+          "description": "Sigla do monograma da empresa."
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID do proprietário principal da empresa."
+        },
+        "recursos": {
+          "type": "object",
+          "description": "Mapa de módulos habilitados para a empresa."
+        },
+        "formasPagamento": {
+          "type": "array",
+          "description": "Lista limitada de até 12 formas de pagamento aceitas."
+        },
+        "ultimoAcessoEm": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp do último acesso."
+        },
+        "criadoEm": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp de criação definido pelo servidor."
+        },
+        "atualizadoEm": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp de atualização definido pelo servidor."
+        }
+      },
+      "required": [
+        "empresaId",
+        "nomeFantasia",
+        "razaoSocial",
+        "documento",
+        "segmento",
+        "status",
+        "planoId",
+        "statusAssinatura",
+        "assinaturaAtualAte",
+        "maxUsuarios",
+        "maxProdutos",
+        "corTema",
+        "siglaLogo",
+        "ownerUid",
+        "recursos",
+        "formasPagamento",
+        "ultimoAcessoEm",
+        "criadoEm",
+        "atualizadoEm"
+      ]
+    },
+    "Plano": {
+      "title": "Plano",
+      "description": "Plano SaaS comercializado no Up Vendas (Essencial, Profissional, Enterprise e planos personalizados).",
+      "type": "object",
+      "properties": {
+        "planoId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nome": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "slug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "precoMensal": {
+          "type": "number"
+        },
+        "maxUsuarios": {
+          "type": "number"
+        },
+        "maxProdutos": {
+          "type": "number"
+        },
+        "maxVendasMensais": {
+          "type": "number"
+        },
+        "recursosPadrao": {
+          "type": "object"
+        },
+        "descricao": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "ativo": {
+          "type": "boolean"
+        },
+        "atualizadoEm": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "planoId",
+        "nome",
+        "slug",
+        "precoMensal",
+        "maxUsuarios",
+        "maxProdutos",
+        "maxVendasMensais",
+        "recursosPadrao",
+        "descricao",
+        "ativo",
+        "atualizadoEm"
+      ]
+    },
+    "FaturaEmpresa": {
+      "title": "FaturaEmpresa",
+      "description": "Histórico de cobranças e faturas mensais de assinatura da empresa via Mercado Pago.",
+      "type": "object",
+      "properties": {
+        "faturaId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "empresaId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "planoId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "planoNome": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "valor": {
+          "type": "number"
+        },
+        "metodoPagamento": {
+          "type": "string",
+          "enum": ["pix", "checkout", "recurring"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected", "cancelled", "refunded"]
+        },
+        "mpPaymentId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "mpExternalReference": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200
+        },
+        "periodoInicio": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "periodoFim": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "criadoEm": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "atualizadoEm": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "faturaId",
+        "empresaId",
+        "planoId",
+        "planoNome",
+        "valor",
+        "metodoPagamento",
+        "status",
+        "mpPaymentId",
+        "mpExternalReference",
+        "periodoInicio",
+        "periodoFim",
+        "criadoEm",
+        "atualizadoEm"
+      ]
+    },
+    "EmpresaContatoPrivado": {
+      "title": "EmpresaContatoPrivado",
+      "description": "Dados sensíveis de contato e endereço da empresa isolados em subcoleção privada.",
+      "type": "object",
+      "properties": {
+        "empresaId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200
+        },
+        "telefone": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "endereco": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 240
+        },
+        "atualizadoEm": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["empresaId", "email", "telefone", "endereco", "atualizadoEm"]
+    },
+    "UsuarioEmpresa": {
+      "title": "UsuarioEmpresa",
+      "description": "Vínculo de usuário autenticado à sua empresa (empresaId), perfil e permissões.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "empresaId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nome": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "perfil": {
+          "type": "string",
+          "enum": ["owner", "manager", "cashier", "stockist"]
+        },
+        "ativo": {
+          "type": "boolean"
+        },
+        "permissoes": {
+          "type": "object"
+        },
+        "ultimoLoginEm": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "criadoEm": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "atualizadoEm": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "empresaId",
+        "nome",
+        "perfil",
+        "ativo",
+        "permissoes",
+        "ultimoLoginEm",
+        "criadoEm",
+        "atualizadoEm"
+      ]
+    },
+    "UsuarioPrivado": {
+      "title": "UsuarioPrivado",
+      "description": "Informações pessoais (PII) do usuário isoladas em subcoleção privada.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "empresaId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200
+        },
+        "telefone": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "atualizadoEm": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "empresaId", "email", "telefone", "atualizadoEm"]
+    },
+    "Produto": {
+      "title": "Produto",
+      "description": "Produto ou serviço cadastrado no catálogo de uma empresa específica (empresaId).",
+      "type": "object",
+      "properties": {
+        "empresaId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nome": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "sku": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "codigoBarras": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "tipoItem": {
+          "type": "string",
+          "enum": ["product", "service"]
+        },
+        "categoria": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "unidade": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16
+        },
+        "precoCusto": {
+          "type": "number"
+        },
+        "precoVenda": {
+          "type": "number"
+        },
+        "quantidadeEstoque": {
+          "type": "number"
+        },
+        "estoqueMinimo": {
+          "type": "number"
+        },
+        "ativo": {
+          "type": "boolean"
+        },
+        "criadoPorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "criadoEm": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "atualizadoEm": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "empresaId",
+        "nome",
+        "sku",
+        "codigoBarras",
+        "tipoItem",
+        "categoria",
+        "unidade",
+        "precoCusto",
+        "precoVenda",
+        "quantidadeEstoque",
+        "estoqueMinimo",
+        "ativo",
+        "criadoPorUid",
+        "criadoEm",
+        "atualizadoEm"
+      ]
+    },
+    "MovimentacaoEstoque": {
+      "title": "MovimentacaoEstoque",
+      "description": "Registro imutável de entrada, saída, ajuste ou venda de estoque isolado por empresaId.",
+      "type": "object",
+      "properties": {
+        "empresaId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "produtoId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "produtoNome": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "usuarioUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "usuarioNome": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "tipo": {
+          "type": "string",
+          "enum": ["in", "out", "adjustment", "sale", "cancel"]
+        },
+        "quantidade": {
+          "type": "number"
+        },
+        "estoqueAnterior": {
+          "type": "number"
+        },
+        "estoqueNovo": {
+          "type": "number"
+        },
+        "motivo": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "criadoEm": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "empresaId",
+        "produtoId",
+        "produtoNome",
+        "usuarioUid",
+        "usuarioNome",
+        "tipo",
+        "quantidade",
+        "estoqueAnterior",
+        "estoqueNovo",
+        "motivo",
+        "criadoEm"
+      ]
+    },
+    "Venda": {
+      "title": "Venda",
+      "description": "Cabeçalho da venda registrada no PDV isolada por empresaId.",
+      "type": "object",
+      "properties": {
+        "empresaId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "numeroVenda": {
+          "type": "number"
+        },
+        "usuarioUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "usuarioNome": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "clienteNome": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "subtotal": {
+          "type": "number"
+        },
+        "desconto": {
+          "type": "number"
+        },
+        "total": {
+          "type": "number"
+        },
+        "formaPagamento": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "pagamentosMistos": {
+          "type": "array",
+          "description": "Lista limitada de até 8 parcelas quando pagamento misto."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "completed", "cancelled"]
+        },
+        "observacoes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "quantidadeItens": {
+          "type": "number"
+        },
+        "criadoEm": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "atualizadoEm": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "empresaId",
+        "numeroVenda",
+        "usuarioUid",
+        "usuarioNome",
+        "clienteNome",
+        "subtotal",
+        "desconto",
+        "total",
+        "formaPagamento",
+        "pagamentosMistos",
+        "status",
+        "observacoes",
+        "quantidadeItens",
+        "criadoEm",
+        "atualizadoEm"
+      ]
+    },
+    "ItemVenda": {
+      "title": "ItemVenda",
+      "description": "Item pertencente à subcoleção da venda, garantindo isolamento por empresaId.",
+      "type": "object",
+      "properties": {
+        "empresaId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "vendaId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "produtoId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "produtoNome": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "unidade": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16
+        },
+        "quantidade": {
+          "type": "number"
+        },
+        "precoUnitario": {
+          "type": "number"
+        },
+        "precoTotal": {
+          "type": "number"
+        },
+        "criadoEm": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "empresaId",
+        "vendaId",
+        "produtoId",
+        "produtoNome",
+        "unidade",
+        "quantidade",
+        "precoUnitario",
+        "precoTotal",
+        "criadoEm"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/MasterAdmin" },
+      "description": "Registro de administradores Master da plataforma."
+    },
+    "/planos/{planoId}": {
+      "schema": { "$ref": "#/entities/Plano" },
+      "description": "Planos comerciais de assinatura disponíveis na plataforma."
+    },
+    "/empresas/{empresaId}": {
+      "schema": { "$ref": "#/entities/Empresa" },
+      "description": "Empresas cadastradas no modelo SaaS multiempresa."
+    },
+    "/empresas/{empresaId}/privado/{infoId}": {
+      "schema": { "$ref": "#/entities/EmpresaContatoPrivado" },
+      "description": "Dados privados de contato e endereço da empresa."
+    },
+    "/empresas/{empresaId}/faturas/{faturaId}": {
+      "schema": { "$ref": "#/entities/FaturaEmpresa" },
+      "description": "Histórico de faturas de assinatura mensal da empresa (somente leitura para a empresa)."
+    },
+    "/usuarios/{userId}": {
+      "schema": { "$ref": "#/entities/UsuarioEmpresa" },
+      "description": "Usuários vinculados a uma empresa específica via empresaId."
+    },
+    "/usuarios/{userId}/privado/{infoId}": {
+      "schema": { "$ref": "#/entities/UsuarioPrivado" },
+      "description": "PII isolado (e-mail/telefone) do usuário."
+    },
+    "/produtos/{produtoId}": {
+      "schema": { "$ref": "#/entities/Produto" },
+      "description": "Catálogo de produtos e serviços isolado por empresaId."
+    },
+    "/movimentacoes_estoque/{movimentoId}": {
+      "schema": { "$ref": "#/entities/MovimentacaoEstoque" },
+      "description": "Histórico auditável de movimentações de estoque por empresaId."
+    },
+    "/vendas/{vendaId}": {
+      "schema": { "$ref": "#/entities/Venda" },
+      "description": "Vendas registradas no PDV isoladas por empresaId."
+    },
+    "/vendas/{vendaId}/itens/{itemId}": {
+      "schema": { "$ref": "#/entities/ItemVenda" },
+      "description": "Itens vinculados atomicamente à venda pai."
+    }
+  }
+}

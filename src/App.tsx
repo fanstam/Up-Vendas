@@ -1,0 +1,204 @@
+import { useEffect, useState } from 'react';
+import { LoginScreen } from './components/LoginScreen';
+import { CompanyShell } from './components/company/CompanyShell';
+import { MasterDashboard } from './components/master/MasterDashboard';
+import { apiFetch, setAuthToken } from './lib/api';
+import type { AuthSession, Company, CompanyUser, MpReturnContext } from './types/pos';
+
+function parseMpReturnFromUrl(): MpReturnContext | null {
+  if (typeof window === 'undefined') return null;
+  const params = new URLSearchParams(window.location.search);
+  const tab = params.get('tab') || undefined;
+  const rawReturn = params.get('mp_return') || params.get('collection_status') || params.get('status') || '';
+  const externalRef = params.get('external_reference') || '';
+  const refParts = externalRef.split('|');
+  const invoiceFromRef = refParts.length >= 3 ? refParts[2]?.trim() : undefined;
+  const invoiceId = params.get('invoice_id') || invoiceFromRef || undefined;
+  const paymentId = params.get('payment_id') || params.get('collection_id') || undefined;
+
+  let statusHint: MpReturnContext['statusHint'];
+  const normalized = rawReturn.toLowerCase();
+  if (normalized === 'success' || normalized === 'approved') {
+    statusHint = 'success';
+  } else if (normalized === 'pending' || normalized === 'in_process') {
+    statusHint = 'pending';
+  } else if (normalized === 'failure' || normalized === 'rejected' || normalized === 'cancelled') {
+    statusHint = 'failure';
+  } else if (normalized === 'recurring') {
+    statusHint = 'recurring';
+  }
+
+  if (tab === 'subscription' || statusHint || invoiceId || paymentId) {
+    return {
+      tab: tab || 'subscription',
+      statusHint,
+      invoiceId,
+      paymentId,
+    };
+  }
+  return null;
+}
+
+export default function App() {
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    if (typeof window !== 'undefined' && window.matchMedia) {
+      return window.matchMedia('(prefers-color-scheme: dark)').matches;
+    }
+    return false;
+  });
+
+  const [session, setSession] = useState<AuthSession | null>(null);
+  const [restoringSession, setRestoringSession] = useState<boolean>(true);
+  const [mpReturn, setMpReturn] = useState<MpReturnContext | null>(() => parseMpReturnFromUrl());
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (darkMode) {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+  }, [darkMode]);
+
+  useEffect(() => {
+    if (mpReturn && typeof window !== 'undefined' && window.location.search) {
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  }, [mpReturn]);
+
+  useEffect(() => {
+    let cancelled = false;
+    apiFetch<
+      | { mode: 'master'; masterEmail: string }
+      | { mode: 'company'; impersonating?: boolean; user: CompanyUser; company: Company }
+    >('/api/auth/me')
+      .then((res) => {
+        if (cancelled) return;
+        if (res.mode === 'master') {
+          setSession({
+            mode: 'master',
+            token: '',
+            masterEmail: res.masterEmail,
+          });
+        } else {
+          setSession({
+            mode: 'company',
+            token: '',
+            impersonating: Boolean(res.impersonating),
+            user: res.user,
+            company: res.company,
+          });
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setAuthToken(null);
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setRestoringSession(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  function handleAuthenticated(nextSession: AuthSession) {
+    if (!nextSession || !nextSession.token) return;
+    setAuthToken(nextSession.token);
+    setSession(nextSession);
+  }
+
+  function handleLogout() {
+    setAuthToken(null);
+    setSession(null);
+    void apiFetch('/api/auth/logout', { method: 'POST', tokenOverride: null }).catch(() => {
+      // Ignore network errors when clearing session
+    });
+  }
+
+  function handleImpersonate(payload: { token: string; user: CompanyUser; company: Company }) {
+    if (!session || session.mode !== 'master') return;
+    setAuthToken(payload.token);
+    setSession({
+      mode: 'company',
+      token: payload.token,
+      impersonating: true,
+      masterTokenBackup: session.token,
+      masterEmail: session.masterEmail,
+      user: payload.user,
+      company: payload.company,
+    });
+  }
+
+  function handleReturnToMaster() {
+    if (!session?.masterTokenBackup) {
+      handleLogout();
+      return;
+    }
+    const masterToken = session.masterTokenBackup;
+    setAuthToken(masterToken);
+    void apiFetch('/api/auth/refresh-cookie', {
+      method: 'POST',
+      tokenOverride: masterToken,
+    }).catch(() => {
+      // Non-fatal: in-memory token remains active
+    });
+    setSession({
+      mode: 'master',
+      token: masterToken,
+      masterEmail: session.masterEmail,
+    });
+  }
+
+  function handleCompanyUpdated(updatedCompany: Company) {
+    setSession((prev) => (prev ? { ...prev, company: updatedCompany } : prev));
+  }
+
+  if (restoringSession) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300 text-sm">
+        Restaurando sessão do Up Vendas...
+      </div>
+    );
+  }
+
+  if (!session) {
+    return (
+      <LoginScreen
+        darkMode={darkMode}
+        onToggleTheme={() => setDarkMode((d) => !d)}
+        onAuthenticated={handleAuthenticated}
+        mpReturn={mpReturn}
+      />
+    );
+  }
+
+  if (session.mode === 'master') {
+    return (
+      <MasterDashboard
+        session={session}
+        darkMode={darkMode}
+        onToggleTheme={() => setDarkMode((d) => !d)}
+        onLogout={handleLogout}
+        onImpersonate={handleImpersonate}
+      />
+    );
+  }
+
+  return (
+    <CompanyShell
+      session={session}
+      darkMode={darkMode}
+      onToggleTheme={() => setDarkMode((d) => !d)}
+      onLogout={handleLogout}
+      onReturnToMaster={session.impersonating ? handleReturnToMaster : undefined}
+      onCompanyUpdated={handleCompanyUpdated}
+      initialTab={mpReturn?.tab === 'subscription' || mpReturn ? 'subscription' : undefined}
+      mpReturn={mpReturn}
+      onClearMpReturn={() => setMpReturn(null)}
+    />
+  );
+}

@@ -1,0 +1,345 @@
+export type BusinessSegment =
+  | 'supermercado'
+  | 'variedades'
+  | 'acougue'
+  | 'farmacia'
+  | 'vestuario'
+  | 'restaurante'
+  | 'eletronicos'
+  | 'servicos';
+
+export type CompanyStatus = 'active' | 'suspended' | 'blocked';
+
+export type UserRole = 'owner' | 'manager' | 'cashier' | 'stockist';
+
+export interface FeatureFlags {
+  pos: boolean;
+  products: boolean;
+  services: boolean;
+  inventory: boolean;
+  customers: boolean;
+  suppliers: boolean;
+  employees: boolean;
+  cash_register: boolean;
+  reports: boolean;
+  custom_branding: boolean;
+}
+
+export interface UserPermissions {
+  pos: boolean;
+  products: boolean;
+  inventory: boolean;
+  customers: boolean;
+  suppliers: boolean;
+  employees: boolean;
+  cash_register: boolean;
+  reports: boolean;
+  settings: boolean;
+}
+
+export interface NicheSettings {
+  allow_decimal_qty: boolean;
+  require_open_register: boolean;
+  track_expiry_batch: boolean;
+  track_size_color: boolean;
+  track_warranty_serial: boolean;
+  enable_table_reference: boolean;
+  default_tax_note: string;
+}
+
+export interface SidebarConfigItem {
+  id: string;
+  label: string;
+  visible: boolean;
+}
+
+export interface Plan {
+  id: string;
+  name: string;
+  slug: string;
+  price_monthly: number;
+  max_users: number;
+  max_products: number;
+  max_monthly_sales: number;
+  default_features: FeatureFlags;
+  description: string;
+  company_count?: number;
+}
+
+export type SubscriptionStatus = 'active' | 'trial' | 'past_due' | 'cancelled' | 'pending';
+
+export interface SubscriptionInvoice {
+  id: string;
+  company_id: string;
+  plan_id: string;
+  plan_name: string;
+  amount: number;
+  billing_type: 'pix' | 'checkout' | 'recurring';
+  status: 'pending' | 'approved' | 'rejected' | 'cancelled' | 'refunded';
+  mp_payment_id: string;
+  mp_preference_id: string;
+  mp_preapproval_id: string;
+  external_reference: string;
+  checkout_url: string;
+  pix_qr_code: string;
+  pix_qr_code_base64?: string;
+  pix_expiration: string | null;
+  period_start: string | null;
+  period_end: string | null;
+  firestore_synced: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Company {
+  id: string;
+  name: string;
+  trade_name: string;
+  document: string;
+  segment: BusinessSegment;
+  email: string;
+  phone: string;
+  address: string;
+  status: CompanyStatus;
+  plan_id: string;
+  plan_name?: string;
+  subscription_status?: SubscriptionStatus;
+  subscription_expires_at?: string | null;
+  mp_preapproval_id?: string;
+  mp_last_payment_id?: string;
+  subscription_synced_at?: string | null;
+  max_users: number;
+  max_products: number;
+  features: FeatureFlags;
+  theme_color: string;
+  logo_initials: string;
+  payment_methods: string[];
+  receipt_footer: string;
+  sidebar_order: SidebarConfigItem[];
+  niche_settings: NicheSettings;
+  last_access_at: string | null;
+  created_at: string;
+  // Computed stats in Master view
+  users_count?: number;
+  products_count?: number;
+  sales_count?: number;
+  total_revenue?: number;
+}
+
+export interface CompanyUser {
+  id: string;
+  company_id: string;
+  company_name?: string;
+  name: string;
+  username: string;
+  role: UserRole;
+  permissions: UserPermissions;
+  active: boolean;
+  last_login_at: string | null;
+  created_at: string;
+}
+
+export interface Category {
+  id: string;
+  company_id: string;
+  name: string;
+  type: 'product' | 'service';
+  color: string;
+}
+
+export interface ProductAttributes {
+  batch?: string;
+  expiry?: string;
+  size?: string;
+  color?: string;
+  warranty_months?: string;
+  brand?: string;
+  cut_origin?: string;
+}
+
+export interface Product {
+  id: string;
+  company_id: string;
+  category_id: string | null;
+  category_name?: string;
+  sku: string;
+  barcode: string;
+  name: string;
+  item_type: 'product' | 'service';
+  unit: string;
+  cost_price: number;
+  sale_price: number;
+  stock_qty: number;
+  min_stock: number;
+  attributes: ProductAttributes;
+  active: boolean;
+  created_at: string;
+}
+
+export interface StockMovement {
+  id: string;
+  company_id: string;
+  product_id: string;
+  product_name?: string;
+  product_unit?: string;
+  user_id: string;
+  user_name: string;
+  type: 'entry' | 'exit' | 'adjustment' | 'sale';
+  quantity: number;
+  previous_qty: number;
+  new_qty: number;
+  reason: string;
+  created_at: string;
+}
+
+export interface Customer {
+  id: string;
+  company_id: string;
+  name: string;
+  document: string;
+  phone: string;
+  email: string;
+  address: string;
+  notes: string;
+  total_spent: number;
+  visits_count: number;
+  created_at: string;
+}
+
+export interface Supplier {
+  id: string;
+  company_id: string;
+  name: string;
+  document: string;
+  contact_name: string;
+  phone: string;
+  email: string;
+  category: string;
+  notes: string;
+  created_at: string;
+}
+
+export interface CashRegister {
+  id: string;
+  company_id: string;
+  user_id: string;
+  user_name: string;
+  status: 'open' | 'closed';
+  opening_amount: number;
+  closing_amount: number | null;
+  expected_amount: number;
+  total_sales_cash: number;
+  total_sales_card: number;
+  total_sales_pix: number;
+  total_bleeds: number;
+  total_supplies: number;
+  notes: string;
+  opened_at: string;
+  closed_at: string | null;
+}
+
+export interface CashMovement {
+  id: string;
+  company_id: string;
+  register_id: string;
+  user_id: string;
+  user_name: string;
+  type: 'opening' | 'supply' | 'bleed' | 'sale' | 'closing';
+  amount: number;
+  description: string;
+  created_at: string;
+}
+
+export interface SaleItem {
+  id: string;
+  company_id: string;
+  sale_id: string;
+  product_id: string | null;
+  product_name: string;
+  unit: string;
+  quantity: number;
+  unit_price: number;
+  total_price: number;
+}
+
+export interface Sale {
+  id: string;
+  company_id: string;
+  register_id: string | null;
+  user_id: string;
+  user_name: string;
+  customer_id: string | null;
+  customer_name: string | null;
+  sale_number: number;
+  subtotal: number;
+  discount: number;
+  total: number;
+  payment_method: string;
+  payment_details: {
+    received_amount?: number;
+    change_amount?: number;
+    installments?: number;
+    table_reference?: string;
+    mixed_payments?: Array<{
+      method: string;
+      amount: number;
+    }>;
+  };
+  status: 'completed' | 'cancelled';
+  notes: string;
+  created_at: string;
+  items?: SaleItem[];
+}
+
+export interface AuditLog {
+  id: string;
+  company_id: string | null;
+  company_name?: string | null;
+  actor_name: string;
+  actor_role: string;
+  action: string;
+  details: string;
+  created_at: string;
+}
+
+export interface AuthSession {
+  mode: 'master' | 'company';
+  token: string;
+  impersonating?: boolean;
+  masterTokenBackup?: string;
+  masterEmail?: string;
+  user?: CompanyUser;
+  company?: Company;
+}
+
+export interface MpReturnContext {
+  tab?: string;
+  statusHint?: 'success' | 'pending' | 'failure' | 'recurring';
+  invoiceId?: string;
+  paymentId?: string;
+}
+
+export const SEGMENT_LABELS: Record<BusinessSegment, string> = {
+  supermercado: 'Supermercado / Mercadinho',
+  variedades: 'Loja de Variedades',
+  acougue: 'Açougue e Casa de Carnes',
+  farmacia: 'Farmácia e Drogaria',
+  vestuario: 'Loja de Roupas e Calçados',
+  restaurante: 'Restaurante e Lanchonete',
+  eletronicos: 'Eletrônicos e Assistência',
+  servicos: 'Prestação de Serviços',
+};
+
+export const DEFAULT_SIDEBAR_ORDER: SidebarConfigItem[] = [
+  { id: 'dashboard', label: 'Visão Geral', visible: true },
+  { id: 'pos', label: 'Frente de Caixa (PDV)', visible: true },
+  { id: 'products', label: 'Produtos e Serviços', visible: true },
+  { id: 'inventory', label: 'Estoque', visible: true },
+  { id: 'cash_register', label: 'Caixa Financeiro', visible: true },
+  { id: 'customers', label: 'Clientes', visible: true },
+  { id: 'suppliers', label: 'Fornecedores', visible: true },
+  { id: 'reports', label: 'Relatórios e Vendas', visible: true },
+  { id: 'employees', label: 'Funcionários', visible: true },
+  { id: 'subscription', label: 'Assinatura e Planos', visible: true },
+  { id: 'settings', label: 'Personalização', visible: true },
+];

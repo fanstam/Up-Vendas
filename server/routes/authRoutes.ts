@@ -1,0 +1,308 @@
+import { Router } from 'express';
+import {
+  type AuthenticatedRequest,
+  clearSessionCookie,
+  hashPassword,
+  requireAuth,
+  setSessionCookie,
+  signToken,
+  timingSafeStringEqual,
+  verifyPassword,
+} from '../auth';
+import { db, logAudit, mapCompanyRow, mapUserRow } from '../db';
+import { createRateLimiter } from '../middleware/security';
+import { isValidEmail, safeLogInfo, safeLogWarn } from '../utils/safeLog';
+
+export const authRouter = Router();
+
+const authRateLimiter = createRateLimiter({
+  name: 'auth_login',
+  windowMs: 5 * 60_000,
+  maxRequests: 20,
+});
+
+function getMasterConfig(): {
+  envPassword: string;
+  claimed: boolean;
+  storedEmail: string;
+  storedHash: string;
+  storedSalt: string;
+} {
+  const rawEnv = (process.env.SUPER_ADMIN_PASSWORD || '').trim();
+  const envPassword = /^(MY_|undefined|null|""|'')/i.test(rawEnv) ? '' : rawEnv;
+  const row = db
+    .prepare('SELECT master_email, master_password_hash, master_salt FROM platform_config WHERE id = 1')
+    .get() as { master_email: string; master_password_hash: string; master_salt: string } | undefined;
+
+  const claimed = Boolean(row && row.master_password_hash && row.master_salt);
+  return {
+    envPassword,
+    claimed,
+    storedEmail: row?.master_email || '',
+    storedHash: row?.master_password_hash || '',
+    storedSalt: row?.master_salt || '',
+  };
+}
+
+authRouter.get('/master-status', (_req, res) => {
+  const cfg = getMasterConfig();
+  res.json({
+    envConfigured: Boolean(cfg.envPassword),
+    claimed: cfg.claimed || Boolean(cfg.envPassword),
+    masterEmail: cfg.storedEmail || '',
+  });
+});
+
+authRouter.post('/master-claim', authRateLimiter, (req, res) => {
+  const cfg = getMasterConfig();
+  if (cfg.envPassword || cfg.claimed) {
+    res.status(409).json({
+      error: 'O acesso Master Admin já foi configurado. Utilize o login normalmente.',
+    });
+    return;
+  }
+
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+
+  if (!isValidEmail(email)) {
+    res.status(400).json({ error: 'Informe um e-mail válido para o Administrador Master.' });
+    return;
+  }
+  if (password.length < 6) {
+    res.status(400).json({ error: 'A senha Master deve ter pelo menos 6 caracteres.' });
+    return;
+  }
+
+  const { hash, salt } = hashPassword(password);
+  const now = new Date().toISOString();
+
+  const result = db
+    .prepare(
+      `UPDATE platform_config
+       SET master_email = ?, master_password_hash = ?, master_salt = ?, updated_at = ?
+       WHERE id = 1 AND (master_password_hash = '' OR master_password_hash IS NULL)`
+    )
+    .run(email, hash, salt, now);
+
+  if (result.changes === 0) {
+    res.status(409).json({ error: 'O acesso Master Admin já foi reivindicado.' });
+    return;
+  }
+
+  logAudit(null, email, 'master', 'Configuração Inicial Master', 'Credencial Master Admin registrada na plataforma.');
+  safeLogInfo('AUTH_MASTER_CLAIM', 'Credencial Master Admin configurada.', { email });
+
+  const token = signToken({
+    sub: 'master',
+    mode: 'master',
+    role: 'master',
+    email,
+  });
+
+  setSessionCookie(res, token);
+  res.json({
+    mode: 'master',
+    token,
+    masterEmail: email,
+  });
+});
+
+authRouter.post('/master-login', authRateLimiter, (req, res) => {
+  const cfg = getMasterConfig();
+  if (!cfg.envPassword && !cfg.claimed) {
+    res.status(403).json({
+      error: 'Acesso Master ainda não configurado. Defina a senha inicial primeiro.',
+      needsClaim: true,
+    });
+    return;
+  }
+
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+
+  if (!password) {
+    res.status(400).json({ error: 'Informe a senha de Administrador Master.' });
+    return;
+  }
+
+  let valid = false;
+  if (cfg.envPassword) {
+    valid = timingSafeStringEqual(password, cfg.envPassword);
+  } else {
+    valid = verifyPassword(password, cfg.storedHash, cfg.storedSalt);
+    if (valid && cfg.storedEmail && email && email !== cfg.storedEmail) {
+      valid = false;
+    }
+  }
+
+  if (!valid) {
+    safeLogWarn('AUTH_MASTER_DENIED', 'Tentativa inválida de login Master.');
+    res.status(401).json({ error: 'Credenciais Master inválidas.' });
+    return;
+  }
+
+  const resolvedEmail = email || cfg.storedEmail || 'master@upvendas.com';
+  logAudit(null, resolvedEmail, 'master', 'Login Master', 'Acesso autenticado ao Painel Administrativo Master.');
+  safeLogInfo('AUTH_MASTER_LOGIN', 'Sessão Master iniciada.', { email: resolvedEmail });
+
+  const token = signToken({
+    sub: 'master',
+    mode: 'master',
+    role: 'master',
+    email: resolvedEmail,
+  });
+
+  setSessionCookie(res, token);
+  res.json({
+    mode: 'master',
+    token,
+    masterEmail: resolvedEmail,
+  });
+});
+
+authRouter.post('/company-login', authRateLimiter, (req, res) => {
+  const username = typeof req.body?.username === 'string' ? req.body.username.trim().toLowerCase() : '';
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+
+  if (!username || !password) {
+    res.status(400).json({ error: 'Informe usuário e senha da empresa.' });
+    return;
+  }
+
+  const userRow = db
+    .prepare('SELECT * FROM users WHERE lower(username) = ?')
+    .get(username) as Record<string, unknown> | undefined;
+
+  if (!userRow) {
+    safeLogWarn('AUTH_COMPANY_DENIED', 'Tentativa de login com usuário inexistente.', { username });
+    res.status(401).json({ error: 'Usuário ou senha inválidos.' });
+    return;
+  }
+
+  if (!verifyPassword(password, String(userRow.password_hash), String(userRow.password_salt))) {
+    safeLogWarn('AUTH_COMPANY_DENIED', 'Tentativa de login com senha inválida.', { username });
+    res.status(401).json({ error: 'Usuário ou senha inválidos.' });
+    return;
+  }
+
+  if (!userRow.active) {
+    res.status(403).json({ error: 'Este usuário está desativado. Contate o gestor da empresa.' });
+    return;
+  }
+
+  const companyRow = db
+    .prepare(
+      `SELECT c.*, p.name as plan_name
+       FROM companies c
+       LEFT JOIN plans p ON c.plan_id = p.id
+       WHERE c.id = ?`
+    )
+    .get(String(userRow.company_id)) as Record<string, unknown> | undefined;
+
+  if (!companyRow) {
+    res.status(404).json({ error: 'Empresa vinculada não encontrada.' });
+    return;
+  }
+
+  if (companyRow.status === 'suspended') {
+    res.status(403).json({
+      error: 'Acesso temporariamente suspenso. Entre em contato com a administração da plataforma.',
+    });
+    return;
+  }
+
+  if (companyRow.status === 'blocked') {
+    res.status(403).json({
+      error: 'Esta empresa encontra-se bloqueada pela administração da plataforma.',
+    });
+    return;
+  }
+
+  const now = new Date().toISOString();
+  db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(now, String(userRow.id));
+  db.prepare('UPDATE companies SET last_access_at = ? WHERE id = ?').run(now, String(companyRow.id));
+
+  const user = mapUserRow({ ...userRow, last_login_at: now });
+  const company = mapCompanyRow({ ...companyRow, last_access_at: now });
+
+  logAudit(company.id, user.name, user.role, 'Login na Empresa', `Usuário @${user.username} iniciou sessão.`);
+
+  const token = signToken({
+    sub: user.id,
+    mode: 'company',
+    companyId: company.id,
+    userId: user.id,
+    role: user.role,
+  });
+
+  setSessionCookie(res, token);
+  safeLogInfo('AUTH_COMPANY_LOGIN', 'Sessão de empresa iniciada.', {
+    companyId: company.id,
+    userId: user.id,
+    role: user.role,
+  });
+
+  res.json({
+    mode: 'company',
+    token,
+    user,
+    company,
+  });
+});
+
+authRouter.post('/refresh-cookie', requireAuth, (req: AuthenticatedRequest, res) => {
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const bearer = authHeader.slice('Bearer '.length).trim();
+    if (bearer) {
+      setSessionCookie(res, bearer);
+    }
+  }
+  res.json({ ok: true });
+});
+
+authRouter.post('/logout', (_req, res) => {
+  clearSessionCookie(res);
+  res.json({ ok: true });
+});
+
+authRouter.get('/me', requireAuth, (req: AuthenticatedRequest, res) => {
+  const auth = req.auth!;
+  if (auth.mode === 'master') {
+    res.json({
+      mode: 'master',
+      masterEmail: auth.email || 'master@upvendas.com',
+    });
+    return;
+  }
+
+  const userRow = db.prepare('SELECT * FROM users WHERE id = ? AND company_id = ?').get(auth.userId, auth.companyId) as
+    | Record<string, unknown>
+    | undefined;
+  const companyRow = db
+    .prepare(
+      `SELECT c.*, p.name as plan_name
+       FROM companies c
+       LEFT JOIN plans p ON c.plan_id = p.id
+       WHERE c.id = ?`
+    )
+    .get(auth.companyId) as Record<string, unknown> | undefined;
+
+  if (!userRow || !companyRow) {
+    res.status(401).json({ error: 'Sessão inválida ou empresa removida.' });
+    return;
+  }
+
+  if (!auth.impersonating && (companyRow.status !== 'active' || !userRow.active)) {
+    res.status(403).json({ error: 'Acesso bloqueado ou suspenso.' });
+    return;
+  }
+
+  res.json({
+    mode: 'company',
+    impersonating: Boolean(auth.impersonating),
+    user: mapUserRow(userRow),
+    company: mapCompanyRow(companyRow),
+  });
+});

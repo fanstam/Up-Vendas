@@ -1,0 +1,524 @@
+import crypto from 'crypto';
+import type { Company, Plan, SubscriptionInvoice, SubscriptionStatus } from '../../src/types/pos';
+import { db, logAudit, mapCompanyRow, mapPlanRow } from '../db';
+
+export interface CreateInvoiceInput {
+  id: string;
+  companyId: string;
+  planId: string;
+  planName: string;
+  amount: number;
+  billingType: 'pix' | 'checkout' | 'recurring';
+  status: SubscriptionInvoice['status'];
+  mpPaymentId?: string;
+  mpPreferenceId?: string;
+  mpPreapprovalId?: string;
+  externalReference: string;
+  checkoutUrl?: string;
+  pixQrCode?: string;
+  pixQrCodeBase64?: string;
+  pixExpiration?: string | null;
+}
+
+export interface WebhookTransitionInput {
+  eventKey: string;
+  topic: string;
+  resourceId: string;
+  action?: string;
+  companyId: string;
+  planId: string;
+  invoiceId?: string;
+  billingType?: 'pix' | 'checkout' | 'recurring';
+  mpPaymentId?: string;
+  mpPreapprovalId?: string;
+  mpAmount?: number;
+  mpStatus: 'approved' | 'authorized' | 'pending' | 'in_process' | 'rejected' | 'paused' | 'cancelled' | 'refunded' | 'charged_back';
+  externalReference: string;
+}
+
+export interface WebhookTransitionResult {
+  duplicate: boolean;
+  companyId: string;
+  invoiceId: string | null;
+  mpStatus?: WebhookTransitionInput['mpStatus'];
+  invoiceStatus?: SubscriptionInvoice['status'] | null;
+  subscriptionStatus: SubscriptionStatus | null;
+  subscriptionExpiresAt: string | null;
+}
+
+export interface MasterSyncQueuePayload {
+  plans: Plan[];
+  companies: Company[];
+  invoices: SubscriptionInvoice[];
+}
+
+/**
+ * Persistence adapter interface for Up Vendas SaaS subscriptions.
+ * Currently implemented via SQLite; after upgrading the Firebase project from Starter Tier
+ * to user-owned GCP, this interface can be backed directly by firebase-admin Firestore.
+ */
+export interface SubscriptionStore {
+  listPlans(): Plan[];
+  getPlanById(planId: string): Plan | null;
+  getCompanyById(companyId: string): Company | null;
+  createInvoice(input: CreateInvoiceInput): SubscriptionInvoice;
+  updateInvoicePixData(
+    invoiceId: string,
+    data: {
+      mpPaymentId?: string;
+      checkoutUrl?: string;
+      pixQrCode?: string;
+      pixQrCodeBase64?: string;
+      pixExpiration?: string | null;
+    }
+  ): SubscriptionInvoice | null;
+  getInvoiceById(invoiceId: string): SubscriptionInvoice | null;
+  listInvoicesByCompany(companyId: string, limit?: number): SubscriptionInvoice[];
+  applyWebhookPaymentTransition(input: WebhookTransitionInput): WebhookTransitionResult;
+  getMasterSyncQueue(): MasterSyncQueuePayload;
+  markSyncedToFirestore(companyIds: string[], invoiceIds: string[]): void;
+}
+
+function mapInvoiceRow(row: Record<string, unknown>): SubscriptionInvoice {
+  return {
+    id: String(row.id),
+    company_id: String(row.company_id),
+    plan_id: String(row.plan_id),
+    plan_name: String(row.plan_name),
+    amount: Number(row.amount || 0),
+    billing_type: (row.billing_type as SubscriptionInvoice['billing_type']) || 'checkout',
+    status: (row.status as SubscriptionInvoice['status']) || 'pending',
+    mp_payment_id: String(row.mp_payment_id || ''),
+    mp_preference_id: String(row.mp_preference_id || ''),
+    mp_preapproval_id: String(row.mp_preapproval_id || ''),
+    external_reference: String(row.external_reference || ''),
+    checkout_url: String(row.checkout_url || ''),
+    pix_qr_code: String(row.pix_qr_code || ''),
+    pix_qr_code_base64: row.pix_qr_code_base64 ? String(row.pix_qr_code_base64) : undefined,
+    pix_expiration: row.pix_expiration ? String(row.pix_expiration) : null,
+    period_start: row.period_start ? String(row.period_start) : null,
+    period_end: row.period_end ? String(row.period_end) : null,
+    firestore_synced: Boolean(row.firestore_synced),
+    created_at: String(row.created_at),
+    updated_at: String(row.updated_at),
+  };
+}
+
+function addDaysIso(baseIso: string | null | undefined, days: number): { startIso: string; endIso: string } {
+  const nowMs = Date.now();
+  const baseMs = baseIso ? Date.parse(baseIso) : NaN;
+  const startMs = !Number.isNaN(baseMs) && baseMs > nowMs ? baseMs : nowMs;
+  const endMs = startMs + days * 86400_000;
+  return {
+    startIso: new Date(startMs).toISOString(),
+    endIso: new Date(endMs).toISOString(),
+  };
+}
+
+class SqliteSubscriptionStore implements SubscriptionStore {
+  listPlans(): Plan[] {
+    const rows = db
+      .prepare(
+        `SELECT p.*, COUNT(c.id) as company_count
+         FROM plans p
+         LEFT JOIN companies c ON c.plan_id = p.id
+         GROUP BY p.id
+         ORDER BY p.price_monthly ASC`
+      )
+      .all() as Record<string, unknown>[];
+    return rows.map(mapPlanRow);
+  }
+
+  getPlanById(planId: string): Plan | null {
+    const row = db.prepare('SELECT * FROM plans WHERE id = ?').get(planId) as Record<string, unknown> | undefined;
+    return row ? mapPlanRow(row) : null;
+  }
+
+  getCompanyById(companyId: string): Company | null {
+    const row = db
+      .prepare(
+        `SELECT c.*, p.name as plan_name
+         FROM companies c
+         LEFT JOIN plans p ON c.plan_id = p.id
+         WHERE c.id = ?`
+      )
+      .get(companyId) as Record<string, unknown> | undefined;
+    return row ? mapCompanyRow(row) : null;
+  }
+
+  createInvoice(input: CreateInvoiceInput): SubscriptionInvoice {
+    const now = new Date().toISOString();
+    db.prepare(
+      `INSERT INTO subscription_invoices (
+        id, company_id, plan_id, plan_name, amount, billing_type, status,
+        mp_payment_id, mp_preference_id, mp_preapproval_id, external_reference,
+        checkout_url, pix_qr_code, pix_qr_code_base64, pix_expiration,
+        period_start, period_end, firestore_synced, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0, ?, ?)`
+    ).run(
+      input.id,
+      input.companyId,
+      input.planId,
+      input.planName,
+      Number(input.amount.toFixed(2)),
+      input.billingType,
+      input.status,
+      input.mpPaymentId || '',
+      input.mpPreferenceId || '',
+      input.mpPreapprovalId || '',
+      input.externalReference,
+      input.checkoutUrl || '',
+      input.pixQrCode || '',
+      input.pixQrCodeBase64 || '',
+      input.pixExpiration || null,
+      now,
+      now
+    );
+
+    const row = db.prepare('SELECT * FROM subscription_invoices WHERE id = ?').get(input.id) as Record<string, unknown>;
+    return mapInvoiceRow(row);
+  }
+
+  updateInvoicePixData(
+    invoiceId: string,
+    data: {
+      mpPaymentId?: string;
+      checkoutUrl?: string;
+      pixQrCode?: string;
+      pixQrCodeBase64?: string;
+      pixExpiration?: string | null;
+    }
+  ): SubscriptionInvoice | null {
+    const now = new Date().toISOString();
+    db.prepare(
+      `UPDATE subscription_invoices
+       SET mp_payment_id = COALESCE(NULLIF(?, ''), mp_payment_id),
+           checkout_url = COALESCE(NULLIF(?, ''), checkout_url),
+           pix_qr_code = COALESCE(NULLIF(?, ''), pix_qr_code),
+           pix_qr_code_base64 = COALESCE(NULLIF(?, ''), pix_qr_code_base64),
+           pix_expiration = COALESCE(?, pix_expiration),
+           firestore_synced = 0,
+           updated_at = ?
+       WHERE id = ?`
+    ).run(
+      data.mpPaymentId || '',
+      data.checkoutUrl || '',
+      data.pixQrCode || '',
+      data.pixQrCodeBase64 || '',
+      data.pixExpiration ?? null,
+      now,
+      invoiceId
+    );
+    return this.getInvoiceById(invoiceId);
+  }
+
+  getInvoiceById(invoiceId: string): SubscriptionInvoice | null {
+    const row = db.prepare('SELECT * FROM subscription_invoices WHERE id = ?').get(invoiceId) as
+      | Record<string, unknown>
+      | undefined;
+    return row ? mapInvoiceRow(row) : null;
+  }
+
+  listInvoicesByCompany(companyId: string, limit = 30): SubscriptionInvoice[] {
+    const rows = db
+      .prepare('SELECT * FROM subscription_invoices WHERE company_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?')
+      .all(companyId, Math.min(100, Math.max(1, limit))) as Record<string, unknown>[];
+    return rows.map(mapInvoiceRow);
+  }
+
+  applyWebhookPaymentTransition(input: WebhookTransitionInput): WebhookTransitionResult {
+    const tx = db.transaction((): WebhookTransitionResult => {
+      const existingEvent = db
+        .prepare('SELECT event_key, company_id, invoice_id, status_applied FROM mp_webhook_events WHERE event_key = ?')
+        .get(input.eventKey) as
+        | { event_key: string; company_id: string | null; invoice_id: string | null; status_applied: string }
+        | undefined;
+
+      if (existingEvent) {
+        const existingCompany = this.getCompanyById(existingEvent.company_id || input.companyId);
+        const existingInvoice = existingEvent.invoice_id
+          ? this.getInvoiceById(existingEvent.invoice_id)
+          : null;
+        return {
+          duplicate: true,
+          companyId: existingEvent.company_id || input.companyId,
+          invoiceId: existingEvent.invoice_id,
+          mpStatus: input.mpStatus,
+          invoiceStatus: existingInvoice?.status || null,
+          subscriptionStatus:
+            existingCompany?.subscription_status || (existingEvent.status_applied as SubscriptionStatus) || null,
+          subscriptionExpiresAt: existingCompany?.subscription_expires_at || null,
+        };
+      }
+
+      const companyRow = db.prepare('SELECT * FROM companies WHERE id = ?').get(input.companyId) as
+        | Record<string, unknown>
+        | undefined;
+      if (!companyRow) {
+        throw new Error(`Empresa ${input.companyId} não encontrada para cobrança.`);
+      }
+      const company = mapCompanyRow(companyRow);
+      const plan = this.getPlanById(input.planId) || this.getPlanById(company.plan_id);
+      if (!plan) {
+        throw new Error(`Plano ${input.planId} não encontrado.`);
+      }
+
+      const nowIso = new Date().toISOString();
+
+      let invoiceStatus: SubscriptionInvoice['status'] = 'pending';
+      let nextSubStatus: SubscriptionStatus = company.subscription_status || 'pending';
+      let nextExpiresAt: string | null = company.subscription_expires_at || null;
+      let periodStart: string | null = null;
+      let periodEnd: string | null = null;
+
+      if (input.mpStatus === 'approved' || input.mpStatus === 'authorized') {
+        invoiceStatus = 'approved';
+        nextSubStatus = 'active';
+      } else if (input.mpStatus === 'rejected' || input.mpStatus === 'paused') {
+        invoiceStatus = 'rejected';
+        nextSubStatus = 'past_due';
+      } else if (input.mpStatus === 'cancelled') {
+        invoiceStatus = 'cancelled';
+        nextSubStatus = 'cancelled';
+      } else if (input.mpStatus === 'refunded' || input.mpStatus === 'charged_back') {
+        invoiceStatus = 'refunded';
+        nextSubStatus = 'cancelled';
+      } else {
+        invoiceStatus = 'pending';
+      }
+
+      // Locate existing invoice by mp_payment_id, mp_preapproval_id, or invoiceId
+      let targetInvoice: Record<string, unknown> | undefined;
+      if (input.mpPaymentId) {
+        targetInvoice = db
+          .prepare('SELECT * FROM subscription_invoices WHERE mp_payment_id = ? LIMIT 1')
+          .get(input.mpPaymentId) as Record<string, unknown> | undefined;
+      }
+      if (!targetInvoice && input.invoiceId) {
+        targetInvoice = db
+          .prepare('SELECT * FROM subscription_invoices WHERE id = ? AND company_id = ? LIMIT 1')
+          .get(input.invoiceId, company.id) as Record<string, unknown> | undefined;
+      }
+      if (!targetInvoice && input.mpPreapprovalId) {
+        targetInvoice = db
+          .prepare('SELECT * FROM subscription_invoices WHERE mp_preapproval_id = ? ORDER BY created_at DESC LIMIT 1')
+          .get(input.mpPreapprovalId) as Record<string, unknown> | undefined;
+      }
+
+      // Guard: never re-apply +30 days for an invoice that is already approved (unless it's a brand-new recurring monthly payment ID)
+      const isNewRecurringCycle =
+        input.billingType === 'recurring' &&
+        Boolean(input.mpPaymentId) &&
+        Boolean(targetInvoice?.mp_payment_id) &&
+        String(targetInvoice?.mp_payment_id) !== String(input.mpPaymentId);
+
+      if (targetInvoice && targetInvoice.status === 'approved' && invoiceStatus === 'approved' && !isNewRecurringCycle) {
+        const existingInvoiceId = String(targetInvoice.id);
+        if (input.mpPaymentId && !targetInvoice.mp_payment_id) {
+          db.prepare('UPDATE subscription_invoices SET mp_payment_id = ?, updated_at = ? WHERE id = ?').run(
+            input.mpPaymentId,
+            nowIso,
+            existingInvoiceId
+          );
+        }
+        db.prepare(
+          `INSERT INTO mp_webhook_events (
+            event_key, topic, resource_id, action, status_applied, company_id, invoice_id, processed_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        ).run(
+          input.eventKey,
+          input.topic,
+          input.resourceId,
+          input.action || '',
+          company.subscription_status || 'active',
+          company.id,
+          existingInvoiceId,
+          nowIso
+        );
+
+        return {
+          duplicate: true,
+          companyId: company.id,
+          invoiceId: existingInvoiceId,
+          mpStatus: input.mpStatus,
+          invoiceStatus: 'approved',
+          subscriptionStatus: company.subscription_status || 'active',
+          subscriptionExpiresAt: company.subscription_expires_at || null,
+        };
+      }
+
+      if (invoiceStatus === 'approved') {
+        const period = addDaysIso(company.subscription_expires_at, 30);
+        periodStart = period.startIso;
+        periodEnd = period.endIso;
+        nextExpiresAt = period.endIso;
+      }
+
+      let finalInvoiceId: string;
+      if (
+        targetInvoice &&
+        (targetInvoice.status !== 'approved' ||
+          invoiceStatus === 'refunded' ||
+          invoiceStatus === 'cancelled' ||
+          String(targetInvoice.mp_payment_id || '') === String(input.mpPaymentId || ''))
+      ) {
+        finalInvoiceId = String(targetInvoice.id);
+        db.prepare(
+          `UPDATE subscription_invoices
+           SET status = ?,
+               mp_payment_id = COALESCE(NULLIF(?, ''), mp_payment_id),
+               mp_preapproval_id = COALESCE(NULLIF(?, ''), mp_preapproval_id),
+               period_start = COALESCE(?, period_start),
+               period_end = COALESCE(?, period_end),
+               firestore_synced = 0,
+               updated_at = ?
+           WHERE id = ?`
+        ).run(
+          invoiceStatus,
+          input.mpPaymentId || '',
+          input.mpPreapprovalId || '',
+          periodStart,
+          periodEnd,
+          nowIso,
+          finalInvoiceId
+        );
+      } else {
+        finalInvoiceId = `fat_${crypto.randomUUID().slice(0, 12)}`;
+        db.prepare(
+          `INSERT INTO subscription_invoices (
+            id, company_id, plan_id, plan_name, amount, billing_type, status,
+            mp_payment_id, mp_preference_id, mp_preapproval_id, external_reference,
+            checkout_url, pix_qr_code, pix_qr_code_base64, pix_expiration,
+            period_start, period_end, firestore_synced, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, '', '', '', NULL, ?, ?, 0, ?, ?)`
+        ).run(
+          finalInvoiceId,
+          company.id,
+          plan.id,
+          plan.name,
+          Number((input.mpAmount ?? plan.price_monthly).toFixed(2)),
+          input.billingType || 'recurring',
+          invoiceStatus,
+          input.mpPaymentId || '',
+          input.mpPreapprovalId || '',
+          input.externalReference,
+          periodStart,
+          periodEnd,
+          nowIso,
+          nowIso
+        );
+      }
+
+      // Update company plan/subscription when paid or status changed
+      if (invoiceStatus === 'approved') {
+        db.prepare(
+          `UPDATE companies
+           SET plan_id = ?,
+               max_users = ?,
+               max_products = ?,
+               features_json = ?,
+               status = 'active',
+               subscription_status = ?,
+               subscription_expires_at = ?,
+               mp_preapproval_id = COALESCE(NULLIF(?, ''), mp_preapproval_id),
+               mp_last_payment_id = COALESCE(NULLIF(?, ''), mp_last_payment_id),
+               subscription_synced_at = NULL
+           WHERE id = ?`
+        ).run(
+          plan.id,
+          plan.max_users,
+          plan.max_products,
+          JSON.stringify(plan.default_features),
+          nextSubStatus,
+          nextExpiresAt,
+          input.mpPreapprovalId || '',
+          input.mpPaymentId || '',
+          company.id
+        );
+      } else if (nextSubStatus === 'past_due' || nextSubStatus === 'cancelled') {
+        db.prepare(
+          `UPDATE companies
+           SET subscription_status = ?,
+               mp_preapproval_id = COALESCE(NULLIF(?, ''), mp_preapproval_id),
+               mp_last_payment_id = COALESCE(NULLIF(?, ''), mp_last_payment_id),
+               subscription_synced_at = NULL
+           WHERE id = ?`
+        ).run(nextSubStatus, input.mpPreapprovalId || '', input.mpPaymentId || '', company.id);
+      }
+
+      db.prepare(
+        `INSERT INTO mp_webhook_events (
+          event_key, topic, resource_id, action, status_applied, company_id, invoice_id, processed_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        input.eventKey,
+        input.topic,
+        input.resourceId,
+        input.action || '',
+        nextSubStatus,
+        company.id,
+        finalInvoiceId,
+        nowIso
+      );
+
+      logAudit(
+        company.id,
+        'Mercado Pago Webhook',
+        'system',
+        `Assinatura ${nextSubStatus}`,
+        `Fatura ${finalInvoiceId} (${plan.name}) atualizada para ${invoiceStatus} (${input.eventKey}).`
+      );
+
+      return {
+        duplicate: false,
+        companyId: company.id,
+        invoiceId: finalInvoiceId,
+        mpStatus: input.mpStatus,
+        invoiceStatus,
+        subscriptionStatus: nextSubStatus,
+        subscriptionExpiresAt: nextExpiresAt,
+      };
+    });
+
+    return tx();
+  }
+
+  getMasterSyncQueue(): MasterSyncQueuePayload {
+    const plans = this.listPlans();
+    const companyRows = db
+      .prepare(
+        `SELECT c.*, p.name as plan_name
+         FROM companies c
+         LEFT JOIN plans p ON c.plan_id = p.id
+         ORDER BY c.created_at DESC`
+      )
+      .all() as Record<string, unknown>[];
+
+    const invoiceRows = db
+      .prepare('SELECT * FROM subscription_invoices WHERE firestore_synced = 0 ORDER BY updated_at DESC LIMIT 200')
+      .all() as Record<string, unknown>[];
+
+    return {
+      plans,
+      companies: companyRows.map(mapCompanyRow),
+      invoices: invoiceRows.map(mapInvoiceRow),
+    };
+  }
+
+  markSyncedToFirestore(companyIds: string[], invoiceIds: string[]): void {
+    const now = new Date().toISOString();
+    const tx = db.transaction(() => {
+      const updateComp = db.prepare('UPDATE companies SET subscription_synced_at = ? WHERE id = ?');
+      for (const cid of companyIds) {
+        updateComp.run(now, cid);
+      }
+      const updateInv = db.prepare('UPDATE subscription_invoices SET firestore_synced = 1 WHERE id = ?');
+      for (const iid of invoiceIds) {
+        updateInv.run(iid);
+      }
+    });
+    tx();
+  }
+}
+
+export const subscriptionStore: SubscriptionStore = new SqliteSubscriptionStore();
