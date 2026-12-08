@@ -27,6 +27,7 @@ export async function apiFetch<T>(
   const token = tokenOverride !== undefined ? tokenOverride : memoryToken;
 
   const mergedHeaders: Record<string, string> = {
+    Accept: 'application/json',
     'Content-Type': 'application/json',
     'X-Requested-With': 'UpVendas-SPA',
     ...(headers as Record<string, string> | undefined),
@@ -104,6 +105,17 @@ export function formatDateTime(iso: string | null | undefined): string {
     year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
+  });
+}
+
+export function formatDate(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
   });
 }
 

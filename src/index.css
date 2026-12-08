@@ -44,6 +44,9 @@
 }
 
 @media print {
+  @page {
+    margin: 4mm;
+  }
   html,
   body,
   main {
@@ -57,5 +60,27 @@
   }
   .print-only {
     display: block !important;
+  }
+  .thermal-print-58 {
+    width: 58mm !important;
+    max-width: 58mm !important;
+    margin: 0 auto !important;
+    padding: 2mm !important;
+    font-size: 10px !important;
+    line-height: 1.3 !important;
+    border: none !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+  .thermal-print-80 {
+    width: 80mm !important;
+    max-width: 80mm !important;
+    margin: 0 auto !important;
+    padding: 3mm !important;
+    font-size: 11px !important;
+    line-height: 1.35 !important;
+    border: none !important;
+    background: #ffffff !important;
+    color: #000000 !important;
   }
 }

@@ -22,9 +22,18 @@ export class MercadoPagoError extends Error {
   }
 }
 
+function normalizeAccessToken(raw: string | undefined): string {
+  return (raw || '')
+    .trim()
+    .replace(/^MP_ACCESS_TOKEN\s*=\s*/i, '')
+    .replace(/^["']|["']$/g, '')
+    .replace(/^bearer\s+/i, '')
+    .replace(/[\r\n\s]+/g, '')
+    .trim();
+}
+
 function getAccessToken(): string {
-  const raw = (process.env.MP_ACCESS_TOKEN || '').trim();
-  const token = raw.replace(/^["']|["']$/g, '').replace(/^bearer\s+/i, '').trim();
+  const token = normalizeAccessToken(process.env.MP_ACCESS_TOKEN);
   if (!token) {
     throw new MercadoPagoError(
       'MP_ACCESS_TOKEN não configurado nas variáveis de ambiente do servidor.',
@@ -35,8 +44,12 @@ function getAccessToken(): string {
 }
 
 function getAppUrl(req?: Request): string {
-  const envUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
-  if (envUrl && /^https?:\/\//i.test(envUrl)) {
+  const publicUrl = (process.env.PUBLIC_APP_URL || '').trim().replace(/^["']|["']$/g, '').replace(/\/+$/, '');
+  if (publicUrl && !/^MY_/i.test(publicUrl) && /^https?:\/\//i.test(publicUrl)) {
+    return publicUrl;
+  }
+  const envUrl = (process.env.APP_URL || '').trim().replace(/^["']|["']$/g, '').replace(/\/+$/, '');
+  if (envUrl && !/^MY_/i.test(envUrl) && /^https?:\/\//i.test(envUrl)) {
     return envUrl;
   }
   if (req) {
@@ -45,6 +58,14 @@ function getAppUrl(req?: Request): string {
     return `${proto.split(',')[0].trim()}://${host.split(',')[0].trim()}`;
   }
   return 'http://localhost:3000';
+}
+
+function getNotificationUrl(req?: Request): string {
+  const explicitWebhookUrl = (process.env.MP_WEBHOOK_URL || '').trim().replace(/^["']|["']$/g, '');
+  if (explicitWebhookUrl && /^https?:\/\//i.test(explicitWebhookUrl)) {
+    return explicitWebhookUrl;
+  }
+  return `${getAppUrl(req)}/api/mercadopago/webhook`;
 }
 
 function isPublicHttpsUrl(raw: string): boolean {
@@ -268,7 +289,7 @@ async function mpRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
     let friendly = combined;
     if (/unauthorized use of live credentials/i.test(combined)) {
       friendly =
-        'O Mercado Pago bloqueou o Pix direto com "Unauthorized use of live credentials": o MP_ACCESS_TOKEN configurado pertence a uma conta de teste (test_user) ou aplicação sem liberação para API direta (/v1/payments). Para gerar QR Code Pix direto, use o Access Token de Produção da sua conta principal (com chave Pix cadastrada) ou as Credenciais de Teste (TEST-...) da aplicação principal; ou utilize a opção "Checkout MP".';
+        'O Mercado Pago bloqueou o Pix direto com "Unauthorized use of live credentials". Isso acontece quando o MP_ACCESS_TOKEN pertence a um usuário de teste (test_user / aba Credenciais de teste) ou quando a aplicação no Mercado Pago Developers foi criada apenas com "Checkout Pro" (sem o produto "Checkout Transparente / API de Pagamentos" ativado em Credenciais de produção). Você pode usar "Checkout MP" agora mesmo (que já aceita Pix na tela do Mercado Pago) ou ativar Checkout Transparente + Credenciais de produção na sua conta principal.';
     } else if (/without key enabled for qr render/i.test(combined)) {
       friendly =
         'Sua conta recebedora do Mercado Pago não possui uma chave Pix habilitada para gerar QR Code. Cadastre uma chave Pix na conta ou utilize Checkout MP.';
@@ -301,7 +322,7 @@ export interface MercadoPagoCredentialStatus {
 }
 
 export async function checkMercadoPagoCredentialStatus(): Promise<MercadoPagoCredentialStatus> {
-  const rawToken = (process.env.MP_ACCESS_TOKEN || '').trim().replace(/^["']|["']$/g, '').replace(/^bearer\s+/i, '').trim();
+  const rawToken = normalizeAccessToken(process.env.MP_ACCESS_TOKEN);
   const webhookSecretConfigured = Boolean((process.env.MP_WEBHOOK_SECRET || '').trim());
 
   if (!rawToken) {
@@ -315,12 +336,15 @@ export async function checkMercadoPagoCredentialStatus(): Promise<MercadoPagoCre
     };
   }
 
-  const environment: 'production' | 'sandbox' = rawToken.startsWith('TEST-') ? 'sandbox' : 'production';
+  let environment: 'production' | 'sandbox' = rawToken.startsWith('TEST-') ? 'sandbox' : 'production';
 
   try {
-    await mpRequest<{ id?: string | number }>('/users/me', {
+    const me = await mpRequest<{ id?: string | number; tags?: string[] }>('/users/me', {
       signal: AbortSignal.timeout(6_000),
     });
+    if (Array.isArray(me?.tags) && me.tags.includes('test_user')) {
+      environment = 'sandbox';
+    }
   } catch (err) {
     const msg =
       err instanceof MercadoPagoError
@@ -336,28 +360,16 @@ export async function checkMercadoPagoCredentialStatus(): Promise<MercadoPagoCre
     };
   }
 
-  let pixMethodActive = false;
-  try {
-    const methods = await mpRequest<Array<{ id?: string; status?: string }>>('/v1/payment_methods', {
-      signal: AbortSignal.timeout(6_000),
-    });
-    if (Array.isArray(methods)) {
-      const pixMethod = methods.find((m) => String(m?.id || '').toLowerCase() === 'pix');
-      pixMethodActive = Boolean(pixMethod && String(pixMethod.status || '').toLowerCase() === 'active');
-    }
-  } catch {
-    pixMethodActive = false;
-  }
-
   return {
     configured: true,
     tokenValid: true,
-    pixMethodActive,
+    pixMethodActive: environment === 'production',
     webhookSecretConfigured,
     environment,
-    message: pixMethodActive
-      ? `Credencial Mercado Pago (${environment === 'production' ? 'Produção' : 'Sandbox'}) válida e meio Pix ativo.`
-      : 'Token válido, porém o meio de pagamento Pix não apareceu como ativo em /v1/payment_methods.',
+    message:
+      environment === 'sandbox'
+        ? 'Credencial Mercado Pago (Sandbox / Teste) válida para Checkout MP.'
+        : 'Credencial Mercado Pago (Produção) válida e pronta para Checkout MP.',
   };
 }
 
@@ -393,7 +405,7 @@ export async function createMercadoPagoCharge(params: {
   const invoiceId = `fat_${crypto.randomUUID().slice(0, 12)}`;
   const externalReference = `${company.id}|${plan.id}|${invoiceId}`;
   const appUrl = getAppUrl(req);
-  const notificationUrl = `${appUrl}/api/mercadopago/webhook`;
+  const notificationUrl = getNotificationUrl(req);
   const canSendWebhookUrl = isPublicHttpsUrl(notificationUrl);
   const payerEmail = isValidEmail(company.email)
     ? company.email.trim().toLowerCase()
@@ -473,7 +485,7 @@ export async function createMercadoPagoCharge(params: {
       hasTicketUrl: Boolean(pix.ticketUrl),
     });
 
-    const createdInvoice = subscriptionStore.createInvoice({
+    const createdInvoice = await subscriptionStore.createInvoice({
       id: invoiceId,
       companyId: company.id,
       planId: plan.id,
@@ -490,7 +502,7 @@ export async function createMercadoPagoCharge(params: {
     });
 
     if (mpStatus === 'approved' || mpStatus === 'authorized') {
-      subscriptionStore.applyWebhookPaymentTransition({
+      await subscriptionStore.applyWebhookPaymentTransition({
         eventKey: `payment:${mpPaymentId || invoiceId}:${mpStatus}`,
         topic: 'payment',
         resourceId: mpPaymentId || invoiceId,
@@ -504,7 +516,7 @@ export async function createMercadoPagoCharge(params: {
         mpStatus,
         externalReference,
       });
-      return subscriptionStore.getInvoiceById(createdInvoice.id) || createdInvoice;
+      return (await subscriptionStore.getInvoiceById(createdInvoice.id)) || createdInvoice;
     }
 
     return createdInvoice;
@@ -750,7 +762,7 @@ export async function processMercadoPagoResource(params: {
     const resolvedBillingType: BillingType =
       billingTypeOverride || (payment.payment_method_id === 'pix' ? 'pix' : 'checkout');
 
-    const transition = subscriptionStore.applyWebhookPaymentTransition({
+    const transition = await subscriptionStore.applyWebhookPaymentTransition({
       eventKey: `payment:${resourceId}:${mpStatus}`,
       topic: 'payment',
       resourceId,
@@ -768,7 +780,7 @@ export async function processMercadoPagoResource(params: {
     if (transition.invoiceId && payment.payment_method_id === 'pix') {
       const pix = await extractPixData(payment);
       if (pix.qrCode || pix.qrCodeBase64 || pix.ticketUrl) {
-        subscriptionStore.updateInvoicePixData(transition.invoiceId, {
+        await subscriptionStore.updateInvoicePixData(transition.invoiceId, {
           mpPaymentId: payment.id ? String(payment.id) : resourceId,
           checkoutUrl: pix.ticketUrl,
           pixQrCode: pix.qrCode,

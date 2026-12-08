@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import type { Company, Plan, SubscriptionInvoice, SubscriptionStatus } from '../../src/types/pos';
-import { db, logAudit, mapCompanyRow, mapPlanRow } from '../db';
+import { type DbQueryExecutor, db, logAudit, mapCompanyRow, mapPlanRow } from '../db';
 
 export interface CreateInvoiceInput {
   id: string;
@@ -52,16 +52,12 @@ export interface MasterSyncQueuePayload {
   invoices: SubscriptionInvoice[];
 }
 
-/**
- * Persistence adapter interface for Up Vendas SaaS subscriptions.
- * Currently implemented via SQLite; after upgrading the Firebase project from Starter Tier
- * to user-owned GCP, this interface can be backed directly by firebase-admin Firestore.
- */
 export interface SubscriptionStore {
-  listPlans(): Plan[];
-  getPlanById(planId: string): Plan | null;
-  getCompanyById(companyId: string): Company | null;
-  createInvoice(input: CreateInvoiceInput): SubscriptionInvoice;
+  listPlans(): Promise<Plan[]>;
+  getPlanById(planId: string, executor?: DbQueryExecutor): Promise<Plan | null>;
+  getCompanyById(companyId: string, executor?: DbQueryExecutor): Promise<Company | null>;
+  ensureActiveCompanyExpiry(companyId: string): Promise<Company | null>;
+  createInvoice(input: CreateInvoiceInput): Promise<SubscriptionInvoice>;
   updateInvoicePixData(
     invoiceId: string,
     data: {
@@ -71,12 +67,12 @@ export interface SubscriptionStore {
       pixQrCodeBase64?: string;
       pixExpiration?: string | null;
     }
-  ): SubscriptionInvoice | null;
-  getInvoiceById(invoiceId: string): SubscriptionInvoice | null;
-  listInvoicesByCompany(companyId: string, limit?: number): SubscriptionInvoice[];
-  applyWebhookPaymentTransition(input: WebhookTransitionInput): WebhookTransitionResult;
-  getMasterSyncQueue(): MasterSyncQueuePayload;
-  markSyncedToFirestore(companyIds: string[], invoiceIds: string[]): void;
+  ): Promise<SubscriptionInvoice | null>;
+  getInvoiceById(invoiceId: string, executor?: DbQueryExecutor): Promise<SubscriptionInvoice | null>;
+  listInvoicesByCompany(companyId: string, limit?: number): Promise<SubscriptionInvoice[]>;
+  applyWebhookPaymentTransition(input: WebhookTransitionInput): Promise<WebhookTransitionResult>;
+  getMasterSyncQueue(): Promise<MasterSyncQueuePayload>;
+  markSyncedToFirestore(companyIds: string[], invoiceIds: string[]): Promise<void>;
 }
 
 function mapInvoiceRow(row: Record<string, unknown>): SubscriptionInvoice {
@@ -115,47 +111,63 @@ function addDaysIso(baseIso: string | null | undefined, days: number): { startIs
   };
 }
 
-class SqliteSubscriptionStore implements SubscriptionStore {
-  listPlans(): Plan[] {
-    const rows = db
-      .prepare(
-        `SELECT p.*, COUNT(c.id) as company_count
-         FROM plans p
-         LEFT JOIN companies c ON c.plan_id = p.id
-         GROUP BY p.id
-         ORDER BY p.price_monthly ASC`
-      )
-      .all() as Record<string, unknown>[];
+class CloudSqlSubscriptionStore implements SubscriptionStore {
+  async listPlans(): Promise<Plan[]> {
+    const rows = await db.all<Record<string, unknown>>(
+      `SELECT p.*, COUNT(c.id) as company_count
+       FROM plans p
+       LEFT JOIN companies c ON c.plan_id = p.id
+       GROUP BY p.id
+       ORDER BY p.price_monthly ASC`
+    );
     return rows.map(mapPlanRow);
   }
 
-  getPlanById(planId: string): Plan | null {
-    const row = db.prepare('SELECT * FROM plans WHERE id = ?').get(planId) as Record<string, unknown> | undefined;
+  async getPlanById(planId: string, executor: DbQueryExecutor = db): Promise<Plan | null> {
+    const row = await executor.get<Record<string, unknown>>('SELECT * FROM plans WHERE id = ?', planId);
     return row ? mapPlanRow(row) : null;
   }
 
-  getCompanyById(companyId: string): Company | null {
-    const row = db
-      .prepare(
-        `SELECT c.*, p.name as plan_name
-         FROM companies c
-         LEFT JOIN plans p ON c.plan_id = p.id
-         WHERE c.id = ?`
-      )
-      .get(companyId) as Record<string, unknown> | undefined;
+  async getCompanyById(companyId: string, executor: DbQueryExecutor = db): Promise<Company | null> {
+    const row = await executor.get<Record<string, unknown>>(
+      `SELECT c.*, p.name as plan_name
+       FROM companies c
+       LEFT JOIN plans p ON c.plan_id = p.id
+       WHERE c.id = ?`,
+      companyId
+    );
     return row ? mapCompanyRow(row) : null;
   }
 
-  createInvoice(input: CreateInvoiceInput): SubscriptionInvoice {
+  async ensureActiveCompanyExpiry(companyId: string): Promise<Company | null> {
+    const company = await this.getCompanyById(companyId);
+    if (!company) return null;
+
+    const status = company.subscription_status || 'active';
+    const parsed = company.subscription_expires_at ? Date.parse(company.subscription_expires_at) : NaN;
+    if ((status === 'active' || status === 'trial') && (!company.subscription_expires_at || Number.isNaN(parsed))) {
+      const defaultExpiry = addDaysIso(null, 30).endIso;
+      await db.run(
+        `UPDATE companies
+         SET subscription_expires_at = ?, subscription_synced_at = NULL
+         WHERE id = ? AND (subscription_expires_at IS NULL OR TRIM(subscription_expires_at) = '')`,
+        defaultExpiry,
+        company.id
+      );
+      return this.getCompanyById(company.id);
+    }
+    return company;
+  }
+
+  async createInvoice(input: CreateInvoiceInput): Promise<SubscriptionInvoice> {
     const now = new Date().toISOString();
-    db.prepare(
+    await db.run(
       `INSERT INTO subscription_invoices (
         id, company_id, plan_id, plan_name, amount, billing_type, status,
         mp_payment_id, mp_preference_id, mp_preapproval_id, external_reference,
         checkout_url, pix_qr_code, pix_qr_code_base64, pix_expiration,
         period_start, period_end, firestore_synced, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0, ?, ?)`
-    ).run(
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0, ?, ?)`,
       input.id,
       input.companyId,
       input.planId,
@@ -175,11 +187,14 @@ class SqliteSubscriptionStore implements SubscriptionStore {
       now
     );
 
-    const row = db.prepare('SELECT * FROM subscription_invoices WHERE id = ?').get(input.id) as Record<string, unknown>;
+    const row = await db.get<Record<string, unknown>>('SELECT * FROM subscription_invoices WHERE id = ?', input.id);
+    if (!row) {
+      throw new Error('Falha ao recuperar fatura recém-criada.');
+    }
     return mapInvoiceRow(row);
   }
 
-  updateInvoicePixData(
+  async updateInvoicePixData(
     invoiceId: string,
     data: {
       mpPaymentId?: string;
@@ -188,9 +203,9 @@ class SqliteSubscriptionStore implements SubscriptionStore {
       pixQrCodeBase64?: string;
       pixExpiration?: string | null;
     }
-  ): SubscriptionInvoice | null {
+  ): Promise<SubscriptionInvoice | null> {
     const now = new Date().toISOString();
-    db.prepare(
+    await db.run(
       `UPDATE subscription_invoices
        SET mp_payment_id = COALESCE(NULLIF(?, ''), mp_payment_id),
            checkout_url = COALESCE(NULLIF(?, ''), checkout_url),
@@ -199,8 +214,7 @@ class SqliteSubscriptionStore implements SubscriptionStore {
            pix_expiration = COALESCE(?, pix_expiration),
            firestore_synced = 0,
            updated_at = ?
-       WHERE id = ?`
-    ).run(
+       WHERE id = ?`,
       data.mpPaymentId || '',
       data.checkoutUrl || '',
       data.pixQrCode || '',
@@ -212,32 +226,39 @@ class SqliteSubscriptionStore implements SubscriptionStore {
     return this.getInvoiceById(invoiceId);
   }
 
-  getInvoiceById(invoiceId: string): SubscriptionInvoice | null {
-    const row = db.prepare('SELECT * FROM subscription_invoices WHERE id = ?').get(invoiceId) as
-      | Record<string, unknown>
-      | undefined;
+  async getInvoiceById(invoiceId: string, executor: DbQueryExecutor = db): Promise<SubscriptionInvoice | null> {
+    const row = await executor.get<Record<string, unknown>>(
+      'SELECT * FROM subscription_invoices WHERE id = ?',
+      invoiceId
+    );
     return row ? mapInvoiceRow(row) : null;
   }
 
-  listInvoicesByCompany(companyId: string, limit = 30): SubscriptionInvoice[] {
-    const rows = db
-      .prepare('SELECT * FROM subscription_invoices WHERE company_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?')
-      .all(companyId, Math.min(100, Math.max(1, limit))) as Record<string, unknown>[];
+  async listInvoicesByCompany(companyId: string, limit = 30): Promise<SubscriptionInvoice[]> {
+    const rows = await db.all<Record<string, unknown>>(
+      'SELECT * FROM subscription_invoices WHERE company_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?',
+      companyId,
+      Math.min(100, Math.max(1, limit))
+    );
     return rows.map(mapInvoiceRow);
   }
 
-  applyWebhookPaymentTransition(input: WebhookTransitionInput): WebhookTransitionResult {
-    const tx = db.transaction((): WebhookTransitionResult => {
-      const existingEvent = db
-        .prepare('SELECT event_key, company_id, invoice_id, status_applied FROM mp_webhook_events WHERE event_key = ?')
-        .get(input.eventKey) as
-        | { event_key: string; company_id: string | null; invoice_id: string | null; status_applied: string }
-        | undefined;
+  async applyWebhookPaymentTransition(input: WebhookTransitionInput): Promise<WebhookTransitionResult> {
+    return db.transaction(async (tx) => {
+      const existingEvent = await tx.get<{
+        event_key: string;
+        company_id: string | null;
+        invoice_id: string | null;
+        status_applied: string;
+      }>(
+        'SELECT event_key, company_id, invoice_id, status_applied FROM mp_webhook_events WHERE event_key = ?',
+        input.eventKey
+      );
 
       if (existingEvent) {
-        const existingCompany = this.getCompanyById(existingEvent.company_id || input.companyId);
+        const existingCompany = await this.getCompanyById(existingEvent.company_id || input.companyId, tx);
         const existingInvoice = existingEvent.invoice_id
-          ? this.getInvoiceById(existingEvent.invoice_id)
+          ? await this.getInvoiceById(existingEvent.invoice_id, tx)
           : null;
         return {
           duplicate: true,
@@ -251,14 +272,12 @@ class SqliteSubscriptionStore implements SubscriptionStore {
         };
       }
 
-      const companyRow = db.prepare('SELECT * FROM companies WHERE id = ?').get(input.companyId) as
-        | Record<string, unknown>
-        | undefined;
+      const companyRow = await tx.get<Record<string, unknown>>('SELECT * FROM companies WHERE id = ?', input.companyId);
       if (!companyRow) {
         throw new Error(`Empresa ${input.companyId} não encontrada para cobrança.`);
       }
       const company = mapCompanyRow(companyRow);
-      const plan = this.getPlanById(input.planId) || this.getPlanById(company.plan_id);
+      const plan = (await this.getPlanById(input.planId, tx)) || (await this.getPlanById(company.plan_id, tx));
       if (!plan) {
         throw new Error(`Plano ${input.planId} não encontrado.`);
       }
@@ -287,25 +306,27 @@ class SqliteSubscriptionStore implements SubscriptionStore {
         invoiceStatus = 'pending';
       }
 
-      // Locate existing invoice by mp_payment_id, mp_preapproval_id, or invoiceId
       let targetInvoice: Record<string, unknown> | undefined;
       if (input.mpPaymentId) {
-        targetInvoice = db
-          .prepare('SELECT * FROM subscription_invoices WHERE mp_payment_id = ? LIMIT 1')
-          .get(input.mpPaymentId) as Record<string, unknown> | undefined;
+        targetInvoice = await tx.get<Record<string, unknown>>(
+          'SELECT * FROM subscription_invoices WHERE mp_payment_id = ? LIMIT 1',
+          input.mpPaymentId
+        );
       }
       if (!targetInvoice && input.invoiceId) {
-        targetInvoice = db
-          .prepare('SELECT * FROM subscription_invoices WHERE id = ? AND company_id = ? LIMIT 1')
-          .get(input.invoiceId, company.id) as Record<string, unknown> | undefined;
+        targetInvoice = await tx.get<Record<string, unknown>>(
+          'SELECT * FROM subscription_invoices WHERE id = ? AND company_id = ? LIMIT 1',
+          input.invoiceId,
+          company.id
+        );
       }
       if (!targetInvoice && input.mpPreapprovalId) {
-        targetInvoice = db
-          .prepare('SELECT * FROM subscription_invoices WHERE mp_preapproval_id = ? ORDER BY created_at DESC LIMIT 1')
-          .get(input.mpPreapprovalId) as Record<string, unknown> | undefined;
+        targetInvoice = await tx.get<Record<string, unknown>>(
+          'SELECT * FROM subscription_invoices WHERE mp_preapproval_id = ? ORDER BY created_at DESC LIMIT 1',
+          input.mpPreapprovalId
+        );
       }
 
-      // Guard: never re-apply +30 days for an invoice that is already approved (unless it's a brand-new recurring monthly payment ID)
       const isNewRecurringCycle =
         input.billingType === 'recurring' &&
         Boolean(input.mpPaymentId) &&
@@ -314,18 +335,32 @@ class SqliteSubscriptionStore implements SubscriptionStore {
 
       if (targetInvoice && targetInvoice.status === 'approved' && invoiceStatus === 'approved' && !isNewRecurringCycle) {
         const existingInvoiceId = String(targetInvoice.id);
+        let resolvedExpiresAt = company.subscription_expires_at || null;
+        const parsedExp = resolvedExpiresAt ? Date.parse(resolvedExpiresAt) : NaN;
+        if (!resolvedExpiresAt || Number.isNaN(parsedExp)) {
+          resolvedExpiresAt = addDaysIso(null, 30).endIso;
+          await tx.run(
+            `UPDATE companies
+             SET subscription_status = 'active',
+                 subscription_expires_at = ?,
+                 subscription_synced_at = NULL
+             WHERE id = ?`,
+            resolvedExpiresAt,
+            company.id
+          );
+        }
         if (input.mpPaymentId && !targetInvoice.mp_payment_id) {
-          db.prepare('UPDATE subscription_invoices SET mp_payment_id = ?, updated_at = ? WHERE id = ?').run(
+          await tx.run(
+            'UPDATE subscription_invoices SET mp_payment_id = ?, updated_at = ? WHERE id = ?',
             input.mpPaymentId,
             nowIso,
             existingInvoiceId
           );
         }
-        db.prepare(
+        await tx.run(
           `INSERT INTO mp_webhook_events (
             event_key, topic, resource_id, action, status_applied, company_id, invoice_id, processed_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-        ).run(
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
           input.eventKey,
           input.topic,
           input.resourceId,
@@ -343,7 +378,7 @@ class SqliteSubscriptionStore implements SubscriptionStore {
           mpStatus: input.mpStatus,
           invoiceStatus: 'approved',
           subscriptionStatus: company.subscription_status || 'active',
-          subscriptionExpiresAt: company.subscription_expires_at || null,
+          subscriptionExpiresAt: resolvedExpiresAt,
         };
       }
 
@@ -363,7 +398,7 @@ class SqliteSubscriptionStore implements SubscriptionStore {
           String(targetInvoice.mp_payment_id || '') === String(input.mpPaymentId || ''))
       ) {
         finalInvoiceId = String(targetInvoice.id);
-        db.prepare(
+        await tx.run(
           `UPDATE subscription_invoices
            SET status = ?,
                mp_payment_id = COALESCE(NULLIF(?, ''), mp_payment_id),
@@ -372,8 +407,7 @@ class SqliteSubscriptionStore implements SubscriptionStore {
                period_end = COALESCE(?, period_end),
                firestore_synced = 0,
                updated_at = ?
-           WHERE id = ?`
-        ).run(
+           WHERE id = ?`,
           invoiceStatus,
           input.mpPaymentId || '',
           input.mpPreapprovalId || '',
@@ -384,14 +418,13 @@ class SqliteSubscriptionStore implements SubscriptionStore {
         );
       } else {
         finalInvoiceId = `fat_${crypto.randomUUID().slice(0, 12)}`;
-        db.prepare(
+        await tx.run(
           `INSERT INTO subscription_invoices (
             id, company_id, plan_id, plan_name, amount, billing_type, status,
             mp_payment_id, mp_preference_id, mp_preapproval_id, external_reference,
             checkout_url, pix_qr_code, pix_qr_code_base64, pix_expiration,
             period_start, period_end, firestore_synced, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, '', '', '', NULL, ?, ?, 0, ?, ?)`
-        ).run(
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, '', '', '', NULL, ?, ?, 0, ?, ?)`,
           finalInvoiceId,
           company.id,
           plan.id,
@@ -409,9 +442,8 @@ class SqliteSubscriptionStore implements SubscriptionStore {
         );
       }
 
-      // Update company plan/subscription when paid or status changed
       if (invoiceStatus === 'approved') {
-        db.prepare(
+        await tx.run(
           `UPDATE companies
            SET plan_id = ?,
                max_users = ?,
@@ -423,8 +455,7 @@ class SqliteSubscriptionStore implements SubscriptionStore {
                mp_preapproval_id = COALESCE(NULLIF(?, ''), mp_preapproval_id),
                mp_last_payment_id = COALESCE(NULLIF(?, ''), mp_last_payment_id),
                subscription_synced_at = NULL
-           WHERE id = ?`
-        ).run(
+           WHERE id = ?`,
           plan.id,
           plan.max_users,
           plan.max_products,
@@ -436,21 +467,24 @@ class SqliteSubscriptionStore implements SubscriptionStore {
           company.id
         );
       } else if (nextSubStatus === 'past_due' || nextSubStatus === 'cancelled') {
-        db.prepare(
+        await tx.run(
           `UPDATE companies
            SET subscription_status = ?,
                mp_preapproval_id = COALESCE(NULLIF(?, ''), mp_preapproval_id),
                mp_last_payment_id = COALESCE(NULLIF(?, ''), mp_last_payment_id),
                subscription_synced_at = NULL
-           WHERE id = ?`
-        ).run(nextSubStatus, input.mpPreapprovalId || '', input.mpPaymentId || '', company.id);
+           WHERE id = ?`,
+          nextSubStatus,
+          input.mpPreapprovalId || '',
+          input.mpPaymentId || '',
+          company.id
+        );
       }
 
-      db.prepare(
+      await tx.run(
         `INSERT INTO mp_webhook_events (
           event_key, topic, resource_id, action, status_applied, company_id, invoice_id, processed_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-      ).run(
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         input.eventKey,
         input.topic,
         input.resourceId,
@@ -461,12 +495,13 @@ class SqliteSubscriptionStore implements SubscriptionStore {
         nowIso
       );
 
-      logAudit(
+      await logAudit(
         company.id,
         'Mercado Pago Webhook',
         'system',
         `Assinatura ${nextSubStatus}`,
-        `Fatura ${finalInvoiceId} (${plan.name}) atualizada para ${invoiceStatus} (${input.eventKey}).`
+        `Fatura ${finalInvoiceId} (${plan.name}) atualizada para ${invoiceStatus} (${input.eventKey}).`,
+        tx
       );
 
       return {
@@ -479,24 +514,29 @@ class SqliteSubscriptionStore implements SubscriptionStore {
         subscriptionExpiresAt: nextExpiresAt,
       };
     });
-
-    return tx();
   }
 
-  getMasterSyncQueue(): MasterSyncQueuePayload {
-    const plans = this.listPlans();
-    const companyRows = db
-      .prepare(
-        `SELECT c.*, p.name as plan_name
-         FROM companies c
-         LEFT JOIN plans p ON c.plan_id = p.id
-         ORDER BY c.created_at DESC`
-      )
-      .all() as Record<string, unknown>[];
+  async getMasterSyncQueue(): Promise<MasterSyncQueuePayload> {
+    const defaultExpiry = addDaysIso(null, 30).endIso;
+    await db.run(
+      `UPDATE companies
+       SET subscription_expires_at = ?, subscription_synced_at = NULL
+       WHERE subscription_status IN ('active', 'trial')
+         AND (subscription_expires_at IS NULL OR TRIM(subscription_expires_at) = '')`,
+      defaultExpiry
+    );
 
-    const invoiceRows = db
-      .prepare('SELECT * FROM subscription_invoices WHERE firestore_synced = 0 ORDER BY updated_at DESC LIMIT 200')
-      .all() as Record<string, unknown>[];
+    const plans = await this.listPlans();
+    const companyRows = await db.all<Record<string, unknown>>(
+      `SELECT c.*, p.name as plan_name
+       FROM companies c
+       LEFT JOIN plans p ON c.plan_id = p.id
+       ORDER BY c.created_at DESC`
+    );
+
+    const invoiceRows = await db.all<Record<string, unknown>>(
+      'SELECT * FROM subscription_invoices WHERE firestore_synced = 0 ORDER BY updated_at DESC LIMIT 200'
+    );
 
     return {
       plans,
@@ -505,20 +545,17 @@ class SqliteSubscriptionStore implements SubscriptionStore {
     };
   }
 
-  markSyncedToFirestore(companyIds: string[], invoiceIds: string[]): void {
+  async markSyncedToFirestore(companyIds: string[], invoiceIds: string[]): Promise<void> {
     const now = new Date().toISOString();
-    const tx = db.transaction(() => {
-      const updateComp = db.prepare('UPDATE companies SET subscription_synced_at = ? WHERE id = ?');
+    await db.transaction(async (tx) => {
       for (const cid of companyIds) {
-        updateComp.run(now, cid);
+        await tx.run('UPDATE companies SET subscription_synced_at = ? WHERE id = ?', now, cid);
       }
-      const updateInv = db.prepare('UPDATE subscription_invoices SET firestore_synced = 1 WHERE id = ?');
       for (const iid of invoiceIds) {
-        updateInv.run(iid);
+        await tx.run('UPDATE subscription_invoices SET firestore_synced = 1 WHERE id = ?', iid);
       }
     });
-    tx();
   }
 }
 
-export const subscriptionStore: SubscriptionStore = new SqliteSubscriptionStore();
+export const subscriptionStore: SubscriptionStore = new CloudSqlSubscriptionStore();

@@ -1,6 +1,7 @@
-import Database from 'better-sqlite3';
+import { createClient as createLibsqlClient, type Client as LibsqlClient, type InValue } from '@libsql/client/web';
 import crypto from 'crypto';
 import fs from 'fs';
+import { createRequire } from 'module';
 import path from 'path';
 import type {
   BusinessSegment,
@@ -13,16 +14,261 @@ import type {
   UserPermissions,
 } from '../src/types/pos';
 import { DEFAULT_SIDEBAR_ORDER } from '../src/types/pos';
-import { hashPassword } from './auth';
+import { hashPassword, hasEnvSessionSecret, setPersistedSessionSecret } from './auth';
+import { safeLogInfo, safeLogWarn } from './utils/safeLog';
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
-fs.mkdirSync(DATA_DIR, { recursive: true });
+const CURRENT_SCHEMA_VERSION = 3;
 
-const DB_PATH = path.join(DATA_DIR, 'orbe_pdv.db');
-export const db = new Database(DB_PATH);
+export class DatabaseConfigError extends Error {
+  status: number;
+  constructor(message: string, status = 503) {
+    super(message);
+    this.status = status;
+  }
+}
 
-db.pragma('journal_mode = WAL');
-db.pragma('foreign_keys = ON');
+export interface DbRunResult {
+  changes: number;
+  lastInsertRowid?: number | bigint;
+}
+
+export interface DbQueryExecutor {
+  get<T = Record<string, unknown>>(sql: string, ...args: unknown[]): Promise<T | undefined>;
+  all<T = Record<string, unknown>>(sql: string, ...args: unknown[]): Promise<T[]>;
+  run(sql: string, ...args: unknown[]): Promise<DbRunResult>;
+}
+
+export interface DbAdapter extends DbQueryExecutor {
+  exec(sql: string): Promise<void>;
+  transaction<T>(fn: (tx: DbQueryExecutor) => Promise<T>): Promise<T>;
+  isCloud(): boolean;
+}
+
+function cleanEnvValue(raw: string | undefined): string {
+  const cleaned = (raw || '').trim().replace(/^["']|["']$/g, '').trim();
+  if (!cleaned || /^(MY_|undefined|null)$/i.test(cleaned)) {
+    return '';
+  }
+  return cleaned;
+}
+
+function getTursoConfig(): { url: string; authToken: string } | null {
+  const url = cleanEnvValue(process.env.TURSO_DATABASE_URL || process.env.LIBSQL_URL);
+  if (!url) return null;
+  const authToken = cleanEnvValue(process.env.TURSO_AUTH_TOKEN || process.env.LIBSQL_AUTH_TOKEN);
+  return { url, authToken };
+}
+
+function toSqlArg(value: unknown): InValue {
+  if (value === undefined || value === null) return null;
+  if (typeof value === 'boolean') return value ? 1 : 0;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
+  if (typeof value === 'string' || typeof value === 'bigint') return value;
+  if (value instanceof Uint8Array) return value;
+  return String(value);
+}
+
+function normalizeLibsqlRows<T = Record<string, unknown>>(res: {
+  columns: string[];
+  rows: Array<Record<string, unknown>>;
+}): T[] {
+  if (!Array.isArray(res.rows) || res.rows.length === 0) return [];
+  const cols = Array.isArray(res.columns) ? res.columns : [];
+  return res.rows.map((row) => {
+    const plain: Record<string, unknown> = {};
+    for (const col of cols) {
+      plain[col] = row[col];
+    }
+    return plain as T;
+  });
+}
+
+// Local SQLite type definition (loaded dynamically only outside cloud/Vercel mode)
+interface BetterSqliteLike {
+  pragma(str: string): unknown;
+  exec(sql: string): unknown;
+  prepare(sql: string): {
+    get(...args: unknown[]): unknown;
+    all(...args: unknown[]): unknown[];
+    run(...args: unknown[]): { changes: number; lastInsertRowid?: number | bigint };
+  };
+}
+
+let libsqlInstance: LibsqlClient | null = null;
+let localSqliteInstance: BetterSqliteLike | null = null;
+let localTxChain: Promise<void> = Promise.resolve();
+let initPromise: Promise<void> | null = null;
+let resolvedMode: 'turso' | 'sqlite' | null = null;
+
+function withLocalTxLock<T>(fn: () => Promise<T>): Promise<T> {
+  const next = localTxChain.then(fn, fn);
+  localTxChain = next.then(
+    () => undefined,
+    () => undefined
+  );
+  return next;
+}
+
+function getBackend():
+  | { kind: 'turso'; client: LibsqlClient }
+  | { kind: 'sqlite'; sqlite: BetterSqliteLike } {
+  const turso = getTursoConfig();
+  if (turso) {
+    if (!libsqlInstance) {
+      libsqlInstance = createLibsqlClient({
+        url: turso.url,
+        authToken: turso.authToken || undefined,
+      });
+      resolvedMode = 'turso';
+    }
+    return { kind: 'turso', client: libsqlInstance };
+  }
+
+  if (process.env.VERCEL === '1' || Boolean(process.env.VERCEL_ENV)) {
+    throw new DatabaseConfigError(
+      'Banco de dados em nuvem não configurado na Vercel. Defina TURSO_DATABASE_URL e TURSO_AUTH_TOKEN nas Environment Variables.'
+    );
+  }
+
+  if (!localSqliteInstance) {
+    const req = createRequire(import.meta.url);
+    const BetterSqlite3 = req('better-sqlite3') as new (filePath: string) => BetterSqliteLike;
+    const dataDir = path.resolve(process.cwd(), 'data');
+    fs.mkdirSync(dataDir, { recursive: true });
+    const dbPath = path.join(dataDir, 'orbe_pdv.db');
+    localSqliteInstance = new BetterSqlite3(dbPath);
+    localSqliteInstance.pragma('journal_mode = WAL');
+    localSqliteInstance.pragma('foreign_keys = ON');
+    resolvedMode = 'sqlite';
+  }
+
+  return { kind: 'sqlite', sqlite: localSqliteInstance };
+}
+
+export function getDatabaseMode(): 'turso' | 'sqlite' | 'unconfigured' {
+  if (resolvedMode) return resolvedMode;
+  return getTursoConfig() ? 'turso' : process.env.VERCEL ? 'unconfigured' : 'sqlite';
+}
+
+function makeLocalExecutor(sqlite: BetterSqliteLike): DbQueryExecutor {
+  return {
+    async get<T = Record<string, unknown>>(sql: string, ...args: unknown[]): Promise<T | undefined> {
+      return sqlite.prepare(sql).get(...args.map(toSqlArg)) as T | undefined;
+    },
+    async all<T = Record<string, unknown>>(sql: string, ...args: unknown[]): Promise<T[]> {
+      return sqlite.prepare(sql).all(...args.map(toSqlArg)) as T[];
+    },
+    async run(sql: string, ...args: unknown[]): Promise<DbRunResult> {
+      return sqlite.prepare(sql).run(...args.map(toSqlArg));
+    },
+  };
+}
+
+export const db: DbAdapter = {
+  isCloud(): boolean {
+    return Boolean(getTursoConfig());
+  },
+
+  async get<T = Record<string, unknown>>(sql: string, ...args: unknown[]): Promise<T | undefined> {
+    const backend = getBackend();
+    if (backend.kind === 'turso') {
+      const res = await backend.client.execute({ sql, args: args.map(toSqlArg) });
+      const rows = normalizeLibsqlRows<T>(res as unknown as { columns: string[]; rows: Array<Record<string, unknown>> });
+      return rows[0];
+    }
+    return backend.sqlite.prepare(sql).get(...args.map(toSqlArg)) as T | undefined;
+  },
+
+  async all<T = Record<string, unknown>>(sql: string, ...args: unknown[]): Promise<T[]> {
+    const backend = getBackend();
+    if (backend.kind === 'turso') {
+      const res = await backend.client.execute({ sql, args: args.map(toSqlArg) });
+      return normalizeLibsqlRows<T>(res as unknown as { columns: string[]; rows: Array<Record<string, unknown>> });
+    }
+    return backend.sqlite.prepare(sql).all(...args.map(toSqlArg)) as T[];
+  },
+
+  async run(sql: string, ...args: unknown[]): Promise<DbRunResult> {
+    const backend = getBackend();
+    if (backend.kind === 'turso') {
+      const res = await backend.client.execute({ sql, args: args.map(toSqlArg) });
+      return {
+        changes: Number(res.rowsAffected || 0),
+        lastInsertRowid: res.lastInsertRowid,
+      };
+    }
+    return backend.sqlite.prepare(sql).run(...args.map(toSqlArg));
+  },
+
+  async exec(sql: string): Promise<void> {
+    const backend = getBackend();
+    if (backend.kind === 'turso') {
+      await backend.client.executeMultiple(sql);
+      return;
+    }
+    backend.sqlite.exec(sql);
+  },
+
+  async transaction<T>(fn: (tx: DbQueryExecutor) => Promise<T>): Promise<T> {
+    const backend = getBackend();
+    if (backend.kind === 'turso') {
+      const tx = await backend.client.transaction('write');
+      const txExecutor: DbQueryExecutor = {
+        async get<R = Record<string, unknown>>(sql: string, ...args: unknown[]): Promise<R | undefined> {
+          const res = await tx.execute({ sql, args: args.map(toSqlArg) });
+          const rows = normalizeLibsqlRows<R>(
+            res as unknown as { columns: string[]; rows: Array<Record<string, unknown>> }
+          );
+          return rows[0];
+        },
+        async all<R = Record<string, unknown>>(sql: string, ...args: unknown[]): Promise<R[]> {
+          const res = await tx.execute({ sql, args: args.map(toSqlArg) });
+          return normalizeLibsqlRows<R>(
+            res as unknown as { columns: string[]; rows: Array<Record<string, unknown>> }
+          );
+        },
+        async run(sql: string, ...args: unknown[]): Promise<DbRunResult> {
+          const res = await tx.execute({ sql, args: args.map(toSqlArg) });
+          return {
+            changes: Number(res.rowsAffected || 0),
+            lastInsertRowid: res.lastInsertRowid,
+          };
+        },
+      };
+      try {
+        const result = await fn(txExecutor);
+        await tx.commit();
+        return result;
+      } catch (err) {
+        try {
+          await tx.rollback();
+        } catch {
+          // Ignore rollback failure when transaction already closed
+        }
+        throw err;
+      } finally {
+        tx.close();
+      }
+    }
+
+    return withLocalTxLock(async () => {
+      backend.sqlite.exec('BEGIN IMMEDIATE');
+      const executor = makeLocalExecutor(backend.sqlite);
+      try {
+        const result = await fn(executor);
+        backend.sqlite.exec('COMMIT');
+        return result;
+      } catch (err) {
+        try {
+          backend.sqlite.exec('ROLLBACK');
+        } catch {
+          // Ignore rollback failure
+        }
+        throw err;
+      }
+    });
+  },
+};
 
 export const DEFAULT_FEATURES: FeatureFlags = {
   pos: true,
@@ -61,300 +307,443 @@ export function defaultNicheForSegment(segment: BusinessSegment): NicheSettings 
   };
 }
 
-export function initSchema(): void {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS platform_config (
-      id INTEGER PRIMARY KEY CHECK (id = 1),
-      master_email TEXT NOT NULL DEFAULT '',
-      master_password_hash TEXT NOT NULL DEFAULT '',
-      master_salt TEXT NOT NULL DEFAULT '',
-      updated_at TEXT NOT NULL
+async function ensurePersistedSessionSecret(): Promise<void> {
+  if (hasEnvSessionSecret()) {
+    return;
+  }
+
+  if (process.env.VERCEL === '1' || process.env.NODE_ENV === 'production') {
+    safeLogWarn(
+      'AUTH_SESSION_SECRET_FALLBACK',
+      'SESSION_SECRET não definido no ambiente; utilizando segredo persistido em platform_config.'
     );
+  }
 
-    CREATE TABLE IF NOT EXISTS plans (
-      id TEXT PRIMARY KEY,
-      name TEXT NOT NULL,
-      slug TEXT NOT NULL UNIQUE,
-      price_monthly REAL NOT NULL DEFAULT 0,
-      max_users INTEGER NOT NULL DEFAULT 5,
-      max_products INTEGER NOT NULL DEFAULT 500,
-      max_monthly_sales INTEGER NOT NULL DEFAULT 2000,
-      default_features_json TEXT NOT NULL,
-      description TEXT NOT NULL DEFAULT ''
+  const row = await db.get<{ session_secret?: string }>('SELECT session_secret FROM platform_config WHERE id = 1');
+  let secret = typeof row?.session_secret === 'string' ? row.session_secret.trim() : '';
+
+  if (secret.length < 32) {
+    secret = crypto.randomBytes(48).toString('hex');
+    await db.run(
+      `UPDATE platform_config
+       SET session_secret = ?
+       WHERE id = 1 AND (session_secret IS NULL OR TRIM(session_secret) = '')`,
+      secret
     );
+    const reloaded = await db.get<{ session_secret?: string }>('SELECT session_secret FROM platform_config WHERE id = 1');
+    if (reloaded?.session_secret && reloaded.session_secret.trim().length >= 32) {
+      secret = reloaded.session_secret.trim();
+    }
+  }
 
-    CREATE TABLE IF NOT EXISTS companies (
-      id TEXT PRIMARY KEY,
-      name TEXT NOT NULL,
-      trade_name TEXT NOT NULL,
-      document TEXT NOT NULL DEFAULT '',
-      segment TEXT NOT NULL DEFAULT 'variedades',
-      email TEXT NOT NULL DEFAULT '',
-      phone TEXT NOT NULL DEFAULT '',
-      address TEXT NOT NULL DEFAULT '',
-      status TEXT NOT NULL DEFAULT 'active',
-      plan_id TEXT NOT NULL,
-      max_users INTEGER NOT NULL DEFAULT 5,
-      max_products INTEGER NOT NULL DEFAULT 500,
-      features_json TEXT NOT NULL,
-      theme_color TEXT NOT NULL DEFAULT '#0f766e',
-      logo_initials TEXT NOT NULL DEFAULT 'PD',
-      payment_methods_json TEXT NOT NULL,
-      receipt_footer TEXT NOT NULL DEFAULT 'Obrigado pela preferência!',
-      sidebar_order_json TEXT NOT NULL,
-      niche_settings_json TEXT NOT NULL,
-      last_access_at TEXT,
-      created_at TEXT NOT NULL,
-      FOREIGN KEY (plan_id) REFERENCES plans(id)
-    );
-
-    CREATE TABLE IF NOT EXISTS users (
-      id TEXT PRIMARY KEY,
-      company_id TEXT NOT NULL,
-      name TEXT NOT NULL,
-      username TEXT NOT NULL UNIQUE,
-      password_hash TEXT NOT NULL,
-      password_salt TEXT NOT NULL,
-      role TEXT NOT NULL DEFAULT 'cashier',
-      permissions_json TEXT NOT NULL,
-      active INTEGER NOT NULL DEFAULT 1,
-      last_login_at TEXT,
-      created_at TEXT NOT NULL,
-      FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
-    );
-
-    CREATE TABLE IF NOT EXISTS categories (
-      id TEXT PRIMARY KEY,
-      company_id TEXT NOT NULL,
-      name TEXT NOT NULL,
-      type TEXT NOT NULL DEFAULT 'product',
-      color TEXT NOT NULL DEFAULT '#475569',
-      FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
-    );
-
-    CREATE TABLE IF NOT EXISTS products (
-      id TEXT PRIMARY KEY,
-      company_id TEXT NOT NULL,
-      category_id TEXT,
-      sku TEXT NOT NULL DEFAULT '',
-      barcode TEXT NOT NULL DEFAULT '',
-      name TEXT NOT NULL,
-      item_type TEXT NOT NULL DEFAULT 'product',
-      unit TEXT NOT NULL DEFAULT 'UN',
-      cost_price REAL NOT NULL DEFAULT 0,
-      sale_price REAL NOT NULL DEFAULT 0,
-      stock_qty REAL NOT NULL DEFAULT 0,
-      min_stock REAL NOT NULL DEFAULT 5,
-      attributes_json TEXT NOT NULL DEFAULT '{}',
-      active INTEGER NOT NULL DEFAULT 1,
-      created_at TEXT NOT NULL,
-      FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE,
-      FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE SET NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS stock_movements (
-      id TEXT PRIMARY KEY,
-      company_id TEXT NOT NULL,
-      product_id TEXT NOT NULL,
-      user_id TEXT NOT NULL,
-      user_name TEXT NOT NULL,
-      type TEXT NOT NULL,
-      quantity REAL NOT NULL,
-      previous_qty REAL NOT NULL,
-      new_qty REAL NOT NULL,
-      reason TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL,
-      FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE,
-      FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE
-    );
-
-    CREATE TABLE IF NOT EXISTS customers (
-      id TEXT PRIMARY KEY,
-      company_id TEXT NOT NULL,
-      name TEXT NOT NULL,
-      document TEXT NOT NULL DEFAULT '',
-      phone TEXT NOT NULL DEFAULT '',
-      email TEXT NOT NULL DEFAULT '',
-      address TEXT NOT NULL DEFAULT '',
-      notes TEXT NOT NULL DEFAULT '',
-      total_spent REAL NOT NULL DEFAULT 0,
-      visits_count INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL,
-      FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
-    );
-
-    CREATE TABLE IF NOT EXISTS suppliers (
-      id TEXT PRIMARY KEY,
-      company_id TEXT NOT NULL,
-      name TEXT NOT NULL,
-      document TEXT NOT NULL DEFAULT '',
-      contact_name TEXT NOT NULL DEFAULT '',
-      phone TEXT NOT NULL DEFAULT '',
-      email TEXT NOT NULL DEFAULT '',
-      category TEXT NOT NULL DEFAULT '',
-      notes TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL,
-      FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
-    );
-
-    CREATE TABLE IF NOT EXISTS cash_registers (
-      id TEXT PRIMARY KEY,
-      company_id TEXT NOT NULL,
-      user_id TEXT NOT NULL,
-      user_name TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'open',
-      opening_amount REAL NOT NULL DEFAULT 0,
-      closing_amount REAL,
-      expected_amount REAL NOT NULL DEFAULT 0,
-      total_sales_cash REAL NOT NULL DEFAULT 0,
-      total_sales_card REAL NOT NULL DEFAULT 0,
-      total_sales_pix REAL NOT NULL DEFAULT 0,
-      total_bleeds REAL NOT NULL DEFAULT 0,
-      total_supplies REAL NOT NULL DEFAULT 0,
-      notes TEXT NOT NULL DEFAULT '',
-      opened_at TEXT NOT NULL,
-      closed_at TEXT,
-      FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
-    );
-
-    CREATE TABLE IF NOT EXISTS cash_movements (
-      id TEXT PRIMARY KEY,
-      company_id TEXT NOT NULL,
-      register_id TEXT NOT NULL,
-      user_id TEXT NOT NULL,
-      user_name TEXT NOT NULL,
-      type TEXT NOT NULL,
-      amount REAL NOT NULL,
-      description TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL,
-      FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE,
-      FOREIGN KEY (register_id) REFERENCES cash_registers(id) ON DELETE CASCADE
-    );
-
-    CREATE TABLE IF NOT EXISTS sales (
-      id TEXT PRIMARY KEY,
-      company_id TEXT NOT NULL,
-      register_id TEXT,
-      user_id TEXT NOT NULL,
-      user_name TEXT NOT NULL,
-      customer_id TEXT,
-      customer_name TEXT,
-      sale_number INTEGER NOT NULL,
-      subtotal REAL NOT NULL,
-      discount REAL NOT NULL DEFAULT 0,
-      total REAL NOT NULL,
-      payment_method TEXT NOT NULL,
-      payment_details_json TEXT NOT NULL DEFAULT '{}',
-      status TEXT NOT NULL DEFAULT 'completed',
-      notes TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL,
-      FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
-    );
-
-    CREATE TABLE IF NOT EXISTS sale_items (
-      id TEXT PRIMARY KEY,
-      company_id TEXT NOT NULL,
-      sale_id TEXT NOT NULL,
-      product_id TEXT,
-      product_name TEXT NOT NULL,
-      unit TEXT NOT NULL DEFAULT 'UN',
-      quantity REAL NOT NULL,
-      unit_price REAL NOT NULL,
-      total_price REAL NOT NULL,
-      FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE,
-      FOREIGN KEY (sale_id) REFERENCES sales(id) ON DELETE CASCADE
-    );
-
-    CREATE TABLE IF NOT EXISTS audit_logs (
-      id TEXT PRIMARY KEY,
-      company_id TEXT,
-      actor_name TEXT NOT NULL,
-      actor_role TEXT NOT NULL,
-      action TEXT NOT NULL,
-      details TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS subscription_invoices (
-      id TEXT PRIMARY KEY,
-      company_id TEXT NOT NULL,
-      plan_id TEXT NOT NULL,
-      plan_name TEXT NOT NULL,
-      amount REAL NOT NULL,
-      billing_type TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'pending',
-      mp_payment_id TEXT NOT NULL DEFAULT '',
-      mp_preference_id TEXT NOT NULL DEFAULT '',
-      mp_preapproval_id TEXT NOT NULL DEFAULT '',
-      external_reference TEXT NOT NULL,
-      checkout_url TEXT NOT NULL DEFAULT '',
-      pix_qr_code TEXT NOT NULL DEFAULT '',
-      pix_qr_code_base64 TEXT NOT NULL DEFAULT '',
-      pix_expiration TEXT,
-      period_start TEXT,
-      period_end TEXT,
-      firestore_synced INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
-    );
-
-    CREATE TABLE IF NOT EXISTS mp_webhook_events (
-      event_key TEXT PRIMARY KEY,
-      topic TEXT NOT NULL,
-      resource_id TEXT NOT NULL,
-      action TEXT NOT NULL DEFAULT '',
-      status_applied TEXT NOT NULL DEFAULT '',
-      company_id TEXT,
-      invoice_id TEXT,
-      processed_at TEXT NOT NULL
-    );
-
-    CREATE INDEX IF NOT EXISTS idx_users_company ON users(company_id);
-    CREATE INDEX IF NOT EXISTS idx_categories_company ON categories(company_id);
-    CREATE INDEX IF NOT EXISTS idx_products_company ON products(company_id);
-    CREATE INDEX IF NOT EXISTS idx_stock_company ON stock_movements(company_id);
-    CREATE INDEX IF NOT EXISTS idx_customers_company ON customers(company_id);
-    CREATE INDEX IF NOT EXISTS idx_suppliers_company ON suppliers(company_id);
-    CREATE INDEX IF NOT EXISTS idx_registers_company ON cash_registers(company_id);
-    CREATE INDEX IF NOT EXISTS idx_sales_company ON sales(company_id);
-    CREATE INDEX IF NOT EXISTS idx_sale_items_sale ON sale_items(sale_id);
-    CREATE INDEX IF NOT EXISTS idx_sub_invoices_company ON subscription_invoices(company_id);
-    CREATE INDEX IF NOT EXISTS idx_sub_invoices_extref ON subscription_invoices(external_reference);
-  `);
-
-  ensureSubscriptionColumns();
-  seedInitialData();
+  setPersistedSessionSecret(secret);
 }
 
-function ensureSubscriptionColumns(): void {
-  const cols = db.prepare("PRAGMA table_info('companies')").all() as Array<{ name: string }>;
+export async function initSchema(): Promise<void> {
+  if (initPromise) {
+    return initPromise;
+  }
+
+  initPromise = (async () => {
+    getBackend();
+
+    // Fast path for warm/subsequent serverless cold starts after initial schema migration
+    try {
+      const fastCheck = await db.get<{ schema_version?: number; session_secret?: string }>(
+        'SELECT schema_version, session_secret FROM platform_config WHERE id = 1'
+      );
+      if (fastCheck && Number(fastCheck.schema_version || 0) >= CURRENT_SCHEMA_VERSION) {
+        if (!hasEnvSessionSecret()) {
+          if (fastCheck.session_secret && fastCheck.session_secret.trim().length >= 32) {
+            setPersistedSessionSecret(fastCheck.session_secret.trim());
+          } else {
+            await ensurePersistedSessionSecret();
+          }
+        }
+        return;
+      }
+    } catch {
+      // Table or column does not exist yet — run full initialization/migration
+    }
+
+    await db.run('PRAGMA foreign_keys = ON');
+
+    await db.exec(`
+      CREATE TABLE IF NOT EXISTS platform_config (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        master_email TEXT NOT NULL DEFAULT '',
+        master_password_hash TEXT NOT NULL DEFAULT '',
+        master_salt TEXT NOT NULL DEFAULT '',
+        session_secret TEXT NOT NULL DEFAULT '',
+        schema_version INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS plans (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        slug TEXT NOT NULL UNIQUE,
+        price_monthly REAL NOT NULL DEFAULT 0,
+        max_users INTEGER NOT NULL DEFAULT 5,
+        max_products INTEGER NOT NULL DEFAULT 500,
+        max_monthly_sales INTEGER NOT NULL DEFAULT 2000,
+        default_features_json TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT ''
+      );
+
+      CREATE TABLE IF NOT EXISTS companies (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        trade_name TEXT NOT NULL,
+        document TEXT NOT NULL DEFAULT '',
+        segment TEXT NOT NULL DEFAULT 'variedades',
+        email TEXT NOT NULL DEFAULT '',
+        phone TEXT NOT NULL DEFAULT '',
+        address TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'active',
+        plan_id TEXT NOT NULL,
+        max_users INTEGER NOT NULL DEFAULT 5,
+        max_products INTEGER NOT NULL DEFAULT 500,
+        features_json TEXT NOT NULL,
+        theme_color TEXT NOT NULL DEFAULT '#0f766e',
+        logo_initials TEXT NOT NULL DEFAULT 'PD',
+        payment_methods_json TEXT NOT NULL,
+        receipt_footer TEXT NOT NULL DEFAULT 'Obrigado pela preferência!',
+        sidebar_order_json TEXT NOT NULL,
+        niche_settings_json TEXT NOT NULL,
+        last_access_at TEXT,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (plan_id) REFERENCES plans(id)
+      );
+
+      CREATE TABLE IF NOT EXISTS users (
+        id TEXT PRIMARY KEY,
+        company_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        username TEXT NOT NULL UNIQUE,
+        password_hash TEXT NOT NULL,
+        password_salt TEXT NOT NULL,
+        role TEXT NOT NULL DEFAULT 'cashier',
+        permissions_json TEXT NOT NULL,
+        active INTEGER NOT NULL DEFAULT 1,
+        last_login_at TEXT,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS categories (
+        id TEXT PRIMARY KEY,
+        company_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        type TEXT NOT NULL DEFAULT 'product',
+        color TEXT NOT NULL DEFAULT '#475569',
+        FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS products (
+        id TEXT PRIMARY KEY,
+        company_id TEXT NOT NULL,
+        category_id TEXT,
+        sku TEXT NOT NULL DEFAULT '',
+        barcode TEXT NOT NULL DEFAULT '',
+        name TEXT NOT NULL,
+        item_type TEXT NOT NULL DEFAULT 'product',
+        unit TEXT NOT NULL DEFAULT 'UN',
+        cost_price REAL NOT NULL DEFAULT 0,
+        sale_price REAL NOT NULL DEFAULT 0,
+        stock_qty REAL NOT NULL DEFAULT 0,
+        min_stock REAL NOT NULL DEFAULT 5,
+        attributes_json TEXT NOT NULL DEFAULT '{}',
+        active INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE,
+        FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE SET NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS stock_movements (
+        id TEXT PRIMARY KEY,
+        company_id TEXT NOT NULL,
+        product_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        user_name TEXT NOT NULL,
+        type TEXT NOT NULL,
+        quantity REAL NOT NULL,
+        previous_qty REAL NOT NULL,
+        new_qty REAL NOT NULL,
+        reason TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE,
+        FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS customers (
+        id TEXT PRIMARY KEY,
+        company_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        document TEXT NOT NULL DEFAULT '',
+        phone TEXT NOT NULL DEFAULT '',
+        email TEXT NOT NULL DEFAULT '',
+        address TEXT NOT NULL DEFAULT '',
+        notes TEXT NOT NULL DEFAULT '',
+        total_spent REAL NOT NULL DEFAULT 0,
+        visits_count INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS suppliers (
+        id TEXT PRIMARY KEY,
+        company_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        document TEXT NOT NULL DEFAULT '',
+        contact_name TEXT NOT NULL DEFAULT '',
+        phone TEXT NOT NULL DEFAULT '',
+        email TEXT NOT NULL DEFAULT '',
+        category TEXT NOT NULL DEFAULT '',
+        notes TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS cash_registers (
+        id TEXT PRIMARY KEY,
+        company_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        user_name TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'open',
+        opening_amount REAL NOT NULL DEFAULT 0,
+        closing_amount REAL,
+        expected_amount REAL NOT NULL DEFAULT 0,
+        total_sales_cash REAL NOT NULL DEFAULT 0,
+        total_sales_card REAL NOT NULL DEFAULT 0,
+        total_sales_pix REAL NOT NULL DEFAULT 0,
+        total_bleeds REAL NOT NULL DEFAULT 0,
+        total_supplies REAL NOT NULL DEFAULT 0,
+        notes TEXT NOT NULL DEFAULT '',
+        opened_at TEXT NOT NULL,
+        closed_at TEXT,
+        FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS cash_movements (
+        id TEXT PRIMARY KEY,
+        company_id TEXT NOT NULL,
+        register_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        user_name TEXT NOT NULL,
+        type TEXT NOT NULL,
+        amount REAL NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE,
+        FOREIGN KEY (register_id) REFERENCES cash_registers(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS sales (
+        id TEXT PRIMARY KEY,
+        company_id TEXT NOT NULL,
+        register_id TEXT,
+        user_id TEXT NOT NULL,
+        user_name TEXT NOT NULL,
+        customer_id TEXT,
+        customer_name TEXT,
+        sale_number INTEGER NOT NULL,
+        subtotal REAL NOT NULL,
+        discount REAL NOT NULL DEFAULT 0,
+        total REAL NOT NULL,
+        payment_method TEXT NOT NULL,
+        payment_details_json TEXT NOT NULL DEFAULT '{}',
+        status TEXT NOT NULL DEFAULT 'completed',
+        notes TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS sale_items (
+        id TEXT PRIMARY KEY,
+        company_id TEXT NOT NULL,
+        sale_id TEXT NOT NULL,
+        product_id TEXT,
+        product_name TEXT NOT NULL,
+        unit TEXT NOT NULL DEFAULT 'UN',
+        quantity REAL NOT NULL,
+        unit_price REAL NOT NULL,
+        total_price REAL NOT NULL,
+        FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE,
+        FOREIGN KEY (sale_id) REFERENCES sales(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS audit_logs (
+        id TEXT PRIMARY KEY,
+        company_id TEXT,
+        actor_name TEXT NOT NULL,
+        actor_role TEXT NOT NULL,
+        action TEXT NOT NULL,
+        details TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS subscription_invoices (
+        id TEXT PRIMARY KEY,
+        company_id TEXT NOT NULL,
+        plan_id TEXT NOT NULL,
+        plan_name TEXT NOT NULL,
+        amount REAL NOT NULL,
+        billing_type TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        mp_payment_id TEXT NOT NULL DEFAULT '',
+        mp_preference_id TEXT NOT NULL DEFAULT '',
+        mp_preapproval_id TEXT NOT NULL DEFAULT '',
+        external_reference TEXT NOT NULL,
+        checkout_url TEXT NOT NULL DEFAULT '',
+        pix_qr_code TEXT NOT NULL DEFAULT '',
+        pix_qr_code_base64 TEXT NOT NULL DEFAULT '',
+        pix_expiration TEXT,
+        period_start TEXT,
+        period_end TEXT,
+        firestore_synced INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS mp_webhook_events (
+        event_key TEXT PRIMARY KEY,
+        topic TEXT NOT NULL,
+        resource_id TEXT NOT NULL,
+        action TEXT NOT NULL DEFAULT '',
+        status_applied TEXT NOT NULL DEFAULT '',
+        company_id TEXT,
+        invoice_id TEXT,
+        processed_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS customer_credit_payments (
+        id TEXT PRIMARY KEY,
+        company_id TEXT NOT NULL,
+        customer_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        user_name TEXT NOT NULL,
+        amount REAL NOT NULL,
+        payment_method TEXT NOT NULL DEFAULT 'Dinheiro',
+        notes TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE,
+        FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_users_company ON users(company_id);
+      CREATE INDEX IF NOT EXISTS idx_categories_company ON categories(company_id);
+      CREATE INDEX IF NOT EXISTS idx_products_company ON products(company_id);
+      CREATE INDEX IF NOT EXISTS idx_stock_company ON stock_movements(company_id);
+      CREATE INDEX IF NOT EXISTS idx_customers_company ON customers(company_id);
+      CREATE INDEX IF NOT EXISTS idx_credit_payments_customer ON customer_credit_payments(company_id, customer_id);
+      CREATE INDEX IF NOT EXISTS idx_suppliers_company ON suppliers(company_id);
+      CREATE INDEX IF NOT EXISTS idx_registers_company ON cash_registers(company_id);
+      CREATE INDEX IF NOT EXISTS idx_sales_company ON sales(company_id);
+      CREATE INDEX IF NOT EXISTS idx_sale_items_sale ON sale_items(sale_id);
+      CREATE INDEX IF NOT EXISTS idx_sub_invoices_company ON subscription_invoices(company_id);
+      CREATE INDEX IF NOT EXISTS idx_sub_invoices_extref ON subscription_invoices(external_reference);
+    `);
+
+    await ensurePlatformColumns();
+    await ensureSubscriptionColumns();
+    await ensureOperationalColumns();
+    await seedInitialData();
+    await ensurePersistedSessionSecret();
+
+    await db.run('UPDATE platform_config SET schema_version = ? WHERE id = 1', CURRENT_SCHEMA_VERSION);
+    safeLogInfo('DB_READY', 'Banco de dados inicializado com sucesso.', {
+      mode: getDatabaseMode(),
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+    });
+  })().catch((err) => {
+    initPromise = null;
+    throw err;
+  });
+
+  return initPromise;
+}
+
+async function ensurePlatformColumns(): Promise<void> {
+  const cols = await db.all<{ name: string }>("PRAGMA table_info('platform_config')");
+  const existing = new Set(cols.map((c) => c.name));
+  if (!existing.has('session_secret')) {
+    await db.exec("ALTER TABLE platform_config ADD COLUMN session_secret TEXT NOT NULL DEFAULT ''");
+  }
+  if (!existing.has('schema_version')) {
+    await db.exec('ALTER TABLE platform_config ADD COLUMN schema_version INTEGER NOT NULL DEFAULT 0');
+  }
+}
+
+async function ensureOperationalColumns(): Promise<void> {
+  const custCols = await db.all<{ name: string }>("PRAGMA table_info('customers')");
+  const custSet = new Set(custCols.map((c) => c.name));
+  if (!custSet.has('credit_balance')) {
+    await db.exec('ALTER TABLE customers ADD COLUMN credit_balance REAL NOT NULL DEFAULT 0');
+  }
+  if (!custSet.has('credit_limit')) {
+    await db.exec('ALTER TABLE customers ADD COLUMN credit_limit REAL NOT NULL DEFAULT 0');
+  }
+
+  const regCols = await db.all<{ name: string }>("PRAGMA table_info('cash_registers')");
+  const regSet = new Set(regCols.map((c) => c.name));
+  if (!regSet.has('total_sales_debit')) {
+    await db.exec('ALTER TABLE cash_registers ADD COLUMN total_sales_debit REAL NOT NULL DEFAULT 0');
+  }
+  if (!regSet.has('total_sales_credit')) {
+    await db.exec('ALTER TABLE cash_registers ADD COLUMN total_sales_credit REAL NOT NULL DEFAULT 0');
+  }
+  if (!regSet.has('total_sales_crediario')) {
+    await db.exec('ALTER TABLE cash_registers ADD COLUMN total_sales_crediario REAL NOT NULL DEFAULT 0');
+  }
+  if (!regSet.has('closing_breakdown_json')) {
+    await db.exec("ALTER TABLE cash_registers ADD COLUMN closing_breakdown_json TEXT NOT NULL DEFAULT '{}'");
+  }
+
+  const saleCols = await db.all<{ name: string }>("PRAGMA table_info('sales')");
+  const saleSet = new Set(saleCols.map((c) => c.name));
+  if (!saleSet.has('client_sale_id')) {
+    await db.exec('ALTER TABLE sales ADD COLUMN client_sale_id TEXT');
+  }
+  await db.exec(
+    'CREATE UNIQUE INDEX IF NOT EXISTS idx_sales_company_client_id ON sales(company_id, client_sale_id) WHERE client_sale_id IS NOT NULL'
+  );
+}
+
+async function ensureSubscriptionColumns(): Promise<void> {
+  const cols = await db.all<{ name: string }>("PRAGMA table_info('companies')");
   const existing = new Set(cols.map((c) => c.name));
   const defaultExpiry = new Date(Date.now() + 30 * 86400_000).toISOString();
 
   if (!existing.has('subscription_status')) {
-    db.exec("ALTER TABLE companies ADD COLUMN subscription_status TEXT NOT NULL DEFAULT 'active'");
+    await db.exec("ALTER TABLE companies ADD COLUMN subscription_status TEXT NOT NULL DEFAULT 'active'");
   }
   if (!existing.has('subscription_expires_at')) {
-    db.exec('ALTER TABLE companies ADD COLUMN subscription_expires_at TEXT');
-    db.prepare('UPDATE companies SET subscription_expires_at = ? WHERE subscription_expires_at IS NULL').run(
-      defaultExpiry
-    );
+    await db.exec('ALTER TABLE companies ADD COLUMN subscription_expires_at TEXT');
   }
   if (!existing.has('mp_preapproval_id')) {
-    db.exec("ALTER TABLE companies ADD COLUMN mp_preapproval_id TEXT NOT NULL DEFAULT ''");
+    await db.exec("ALTER TABLE companies ADD COLUMN mp_preapproval_id TEXT NOT NULL DEFAULT ''");
   }
   if (!existing.has('mp_last_payment_id')) {
-    db.exec("ALTER TABLE companies ADD COLUMN mp_last_payment_id TEXT NOT NULL DEFAULT ''");
+    await db.exec("ALTER TABLE companies ADD COLUMN mp_last_payment_id TEXT NOT NULL DEFAULT ''");
   }
   if (!existing.has('subscription_synced_at')) {
-    db.exec('ALTER TABLE companies ADD COLUMN subscription_synced_at TEXT');
+    await db.exec('ALTER TABLE companies ADD COLUMN subscription_synced_at TEXT');
   }
 
-  const invCols = db.prepare("PRAGMA table_info('subscription_invoices')").all() as Array<{ name: string }>;
+  await db.run(
+    `UPDATE companies
+     SET subscription_expires_at = ?, subscription_synced_at = NULL
+     WHERE subscription_status IN ('active', 'trial')
+       AND (subscription_expires_at IS NULL OR TRIM(subscription_expires_at) = '')`,
+    defaultExpiry
+  );
+
+  const invCols = await db.all<{ name: string }>("PRAGMA table_info('subscription_invoices')");
   const existingInv = new Set(invCols.map((c) => c.name));
   if (!existingInv.has('pix_qr_code_base64')) {
-    db.exec("ALTER TABLE subscription_invoices ADD COLUMN pix_qr_code_base64 TEXT NOT NULL DEFAULT ''");
+    await db.exec("ALTER TABLE subscription_invoices ADD COLUMN pix_qr_code_base64 TEXT NOT NULL DEFAULT ''");
   }
 }
 
@@ -365,19 +754,20 @@ function daysAgoIso(days: number, hourOffset = 10): string {
   return d.toISOString();
 }
 
-function seedInitialData(): void {
+async function seedInitialData(): Promise<void> {
   const now = new Date().toISOString();
 
-  // Ensure singleton platform_config row exists
-  const cfg = db.prepare('SELECT id FROM platform_config WHERE id = 1').get();
+  const cfg = await db.get<{ id: number }>('SELECT id FROM platform_config WHERE id = 1');
   if (!cfg) {
-    db.prepare(
-      `INSERT INTO platform_config (id, master_email, master_password_hash, master_salt, updated_at)
-       VALUES (1, '', '', '', ?)`
-    ).run(now);
+    await db.run(
+      `INSERT INTO platform_config (id, master_email, master_password_hash, master_salt, session_secret, schema_version, updated_at)
+       VALUES (1, '', '', '', '', 0, ?)`,
+      now
+    );
   }
 
-  const planCount = (db.prepare('SELECT COUNT(*) as c FROM plans').get() as { c: number }).c;
+  const planCountRow = await db.get<{ c: number }>('SELECT COUNT(*) as c FROM plans');
+  const planCount = Number(planCountRow?.c || 0);
   if (planCount === 0) {
     const plansData = [
       {
@@ -415,12 +805,10 @@ function seedInitialData(): void {
       },
     ];
 
-    const insertPlan = db.prepare(`
-      INSERT INTO plans (id, name, slug, price_monthly, max_users, max_products, max_monthly_sales, default_features_json, description)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
     for (const p of plansData) {
-      insertPlan.run(
+      await db.run(
+        `INSERT INTO plans (id, name, slug, price_monthly, max_users, max_products, max_monthly_sales, default_features_json, description)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         p.id,
         p.name,
         p.slug,
@@ -434,13 +822,14 @@ function seedInitialData(): void {
     }
   }
 
-  const compCount = (db.prepare('SELECT COUNT(*) as c FROM companies').get() as { c: number }).c;
+  const compCountRow = await db.get<{ c: number }>('SELECT COUNT(*) as c FROM companies');
+  const compCount = Number(compCountRow?.c || 0);
   if (compCount === 0) {
-    seedSampleCompanies();
+    await seedSampleCompanies();
   }
 }
 
-function seedSampleCompanies(): void {
+async function seedSampleCompanies(): Promise<void> {
   const companiesSeed: Array<{
     id: string;
     name: string;
@@ -586,180 +975,216 @@ function seedSampleCompanies(): void {
     },
   ];
 
-  const insertCompany = db.prepare(`
-    INSERT INTO companies (
-      id, name, trade_name, document, segment, email, phone, address, status, plan_id,
-      max_users, max_products, features_json, theme_color, logo_initials,
-      payment_methods_json, receipt_footer, sidebar_order_json, niche_settings_json, last_access_at, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
+  const initialExpiresAt = new Date(Date.now() + 30 * 86400_000).toISOString();
 
-  const insertUser = db.prepare(`
-    INSERT INTO users (id, company_id, name, username, password_hash, password_salt, role, permissions_json, active, last_login_at, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
-  `);
+  await db.transaction(async (tx) => {
+    for (const c of companiesSeed) {
+      const createdAt = daysAgoIso(18, 9);
+      const lastAccess = daysAgoIso(0, 14);
 
-  const insertCat = db.prepare(`INSERT INTO categories (id, company_id, name, type, color) VALUES (?, ?, ?, ?, ?)`);
-  const insertProd = db.prepare(`
-    INSERT INTO products (id, company_id, category_id, sku, barcode, name, item_type, unit, cost_price, sale_price, stock_qty, min_stock, attributes_json, active, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', 1, ?)
-  `);
-  const insertCust = db.prepare(`
-    INSERT INTO customers (id, company_id, name, document, phone, email, address, notes, total_spent, visits_count, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, '', '', ?, ?, ?)
-  `);
-  const insertSupp = db.prepare(`
-    INSERT INTO suppliers (id, company_id, name, document, contact_name, phone, email, category, notes, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, '', ?, '', ?)
-  `);
-  const insertReg = db.prepare(`
-    INSERT INTO cash_registers (id, company_id, user_id, user_name, status, opening_amount, closing_amount, expected_amount, total_sales_cash, total_sales_card, total_sales_pix, total_bleeds, total_supplies, notes, opened_at, closed_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)
-  `);
-  const insertSale = db.prepare(`
-    INSERT INTO sales (id, company_id, register_id, user_id, user_name, customer_id, customer_name, sale_number, subtotal, discount, total, payment_method, payment_details_json, status, notes, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, '{}', 'completed', '', ?)
-  `);
-  const insertSaleItem = db.prepare(`
-    INSERT INTO sale_items (id, company_id, sale_id, product_id, product_name, unit, quantity, unit_price, total_price)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-
-  for (const c of companiesSeed) {
-    const createdAt = daysAgoIso(18, 9);
-    const lastAccess = daysAgoIso(0, 14);
-
-    insertCompany.run(
-      c.id,
-      c.name,
-      c.trade_name,
-      c.document,
-      c.segment,
-      c.email,
-      c.phone,
-      c.address,
-      c.plan_id,
-      c.max_users,
-      c.max_products,
-      JSON.stringify(DEFAULT_FEATURES),
-      c.theme_color,
-      c.logo_initials,
-      JSON.stringify(['Dinheiro', 'PIX', 'Cartão de Crédito', 'Cartão de Débito']),
-      `${c.trade_name} · Obrigado pela preferência!`,
-      JSON.stringify(DEFAULT_SIDEBAR_ORDER),
-      JSON.stringify(defaultNicheForSegment(c.segment)),
-      lastAccess,
-      createdAt
-    );
-
-    // Seed company owner with unguessable initial secret; Super Admin can impersonate or generate/reset credentials at any time
-    const ownerPass = hashPassword(crypto.randomBytes(24).toString('hex'));
-    const ownerId = `usr_${c.id}_owner`;
-    insertUser.run(
-      ownerId,
-      c.id,
-      c.ownerName,
-      c.ownerUsername,
-      ownerPass.hash,
-      ownerPass.salt,
-      'owner',
-      JSON.stringify(FULL_PERMISSIONS),
-      lastAccess,
-      createdAt
-    );
-
-    for (const cat of c.categories) {
-      insertCat.run(cat.id, c.id, cat.name, cat.type, cat.color);
-    }
-
-    const prodIds: string[] = [];
-    c.products.forEach((p, idx) => {
-      const pid = `prd_${c.id}_${idx + 1}`;
-      prodIds.push(pid);
-      insertProd.run(
-        pid,
+      await tx.run(
+        `INSERT INTO companies (
+          id, name, trade_name, document, segment, email, phone, address, status, plan_id,
+          subscription_status, subscription_expires_at,
+          max_users, max_products, features_json, theme_color, logo_initials,
+          payment_methods_json, receipt_footer, sidebar_order_json, niche_settings_json, last_access_at, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         c.id,
-        c.categories[p.catIdx]?.id || null,
-        p.sku,
-        p.barcode,
-        p.name,
-        p.item_type,
-        p.unit,
-        p.cost,
-        p.sale,
-        p.stock,
-        p.min,
+        c.name,
+        c.trade_name,
+        c.document,
+        c.segment,
+        c.email,
+        c.phone,
+        c.address,
+        c.plan_id,
+        initialExpiresAt,
+        c.max_users,
+        c.max_products,
+        JSON.stringify(DEFAULT_FEATURES),
+        c.theme_color,
+        c.logo_initials,
+        JSON.stringify(['Dinheiro', 'PIX', 'Cartão de Crédito', 'Cartão de Débito']),
+        `${c.trade_name} · Obrigado pela preferência!`,
+        JSON.stringify(DEFAULT_SIDEBAR_ORDER),
+        JSON.stringify(defaultNicheForSegment(c.segment)),
+        lastAccess,
         createdAt
       );
-    });
 
-    const custIds: string[] = [];
-    c.customers.forEach((cu, idx) => {
-      const cid = `cst_${c.id}_${idx + 1}`;
-      custIds.push(cid);
-      insertCust.run(cid, c.id, cu.name, cu.doc, cu.phone, cu.email, 185.4, 3, createdAt);
-    });
-
-    c.suppliers.forEach((su, idx) => {
-      insertSupp.run(`sup_${c.id}_${idx + 1}`, c.id, su.name, su.doc, su.contact, su.phone, su.category, createdAt);
-    });
-
-    // Open cash register for today
-    const regId = `reg_${c.id}_1`;
-    insertReg.run(
-      regId,
-      c.id,
-      ownerId,
-      c.ownerName,
-      'open',
-      250.0,
-      null,
-      412.5,
-      162.5,
-      248.0,
-      194.2,
-      'Turno Manhã / Tarde',
-      daysAgoIso(0, 8),
-      null
-    );
-
-    // Seed 6 realistic sales over the past 6 days
-    const paymentMethods = ['PIX', 'Cartão de Crédito', 'Dinheiro', 'Cartão de Débito', 'PIX', 'Cartão de Crédito'];
-    for (let sIdx = 0; sIdx < 6; sIdx++) {
-      const saleId = `sal_${c.id}_${sIdx + 1}`;
-      const p1 = c.products[sIdx % c.products.length];
-      const p2 = c.products[(sIdx + 1) % c.products.length];
-      const q1 = sIdx % 2 === 0 ? 2 : 1;
-      const q2 = 1;
-      const t1 = Number((p1.sale * q1).toFixed(2));
-      const t2 = Number((p2.sale * q2).toFixed(2));
-      const total = Number((t1 + t2).toFixed(2));
-      const saleDate = daysAgoIso(5 - sIdx, 10 + sIdx);
-
-      insertSale.run(
-        saleId,
-        c.id,
-        sIdx === 5 ? regId : null,
+      const ownerPass = hashPassword(crypto.randomBytes(24).toString('hex'));
+      const ownerId = `usr_${c.id}_owner`;
+      await tx.run(
+        `INSERT INTO users (id, company_id, name, username, password_hash, password_salt, role, permissions_json, active, last_login_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
         ownerId,
+        c.id,
         c.ownerName,
-        custIds[0] || null,
-        c.customers[0]?.name || null,
-        100 + sIdx + 1,
-        total,
-        total,
-        paymentMethods[sIdx],
-        saleDate
+        c.ownerUsername,
+        ownerPass.hash,
+        ownerPass.salt,
+        'owner',
+        JSON.stringify(FULL_PERMISSIONS),
+        lastAccess,
+        createdAt
       );
 
-      insertSaleItem.run(`si_${saleId}_1`, c.id, saleId, prodIds[sIdx % prodIds.length], p1.name, p1.unit, q1, p1.sale, t1);
-      insertSaleItem.run(`si_${saleId}_2`, c.id, saleId, prodIds[(sIdx + 1) % prodIds.length], p2.name, p2.unit, q2, p2.sale, t2);
-    }
-  }
+      for (const cat of c.categories) {
+        await tx.run(
+          'INSERT INTO categories (id, company_id, name, type, color) VALUES (?, ?, ?, ?, ?)',
+          cat.id,
+          c.id,
+          cat.name,
+          cat.type,
+          cat.color
+        );
+      }
 
-  db.prepare(
-    `INSERT INTO audit_logs (id, company_id, actor_name, actor_role, action, details, created_at)
-     VALUES (?, NULL, 'Sistema', 'system', 'Inicialização da Plataforma', 'Ambiente SaaS inicializado com 3 planos e 3 empresas de demonstração.', ?)`
-  ).run(`aud_${Date.now()}`, new Date().toISOString());
+      const prodIds: string[] = [];
+      for (let idx = 0; idx < c.products.length; idx++) {
+        const p = c.products[idx];
+        const pid = `prd_${c.id}_${idx + 1}`;
+        prodIds.push(pid);
+        await tx.run(
+          `INSERT INTO products (id, company_id, category_id, sku, barcode, name, item_type, unit, cost_price, sale_price, stock_qty, min_stock, attributes_json, active, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', 1, ?)`,
+          pid,
+          c.id,
+          c.categories[p.catIdx]?.id || null,
+          p.sku,
+          p.barcode,
+          p.name,
+          p.item_type,
+          p.unit,
+          p.cost,
+          p.sale,
+          p.stock,
+          p.min,
+          createdAt
+        );
+      }
+
+      const custIds: string[] = [];
+      for (let idx = 0; idx < c.customers.length; idx++) {
+        const cu = c.customers[idx];
+        const cid = `cst_${c.id}_${idx + 1}`;
+        custIds.push(cid);
+        await tx.run(
+          `INSERT INTO customers (id, company_id, name, document, phone, email, address, notes, total_spent, visits_count, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, '', '', ?, ?, ?)`,
+          cid,
+          c.id,
+          cu.name,
+          cu.doc,
+          cu.phone,
+          cu.email,
+          185.4,
+          3,
+          createdAt
+        );
+      }
+
+      for (let idx = 0; idx < c.suppliers.length; idx++) {
+        const su = c.suppliers[idx];
+        await tx.run(
+          `INSERT INTO suppliers (id, company_id, name, document, contact_name, phone, email, category, notes, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, '', ?, '', ?)`,
+          `sup_${c.id}_${idx + 1}`,
+          c.id,
+          su.name,
+          su.doc,
+          su.contact,
+          su.phone,
+          su.category,
+          createdAt
+        );
+      }
+
+      const regId = `reg_${c.id}_1`;
+      await tx.run(
+        `INSERT INTO cash_registers (id, company_id, user_id, user_name, status, opening_amount, closing_amount, expected_amount, total_sales_cash, total_sales_card, total_sales_pix, total_bleeds, total_supplies, notes, opened_at, closed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)`,
+        regId,
+        c.id,
+        ownerId,
+        c.ownerName,
+        'open',
+        250.0,
+        null,
+        412.5,
+        162.5,
+        248.0,
+        194.2,
+        'Turno Manhã / Tarde',
+        daysAgoIso(0, 8),
+        null
+      );
+
+      const paymentMethods = ['PIX', 'Cartão de Crédito', 'Dinheiro', 'Cartão de Débito', 'PIX', 'Cartão de Crédito'];
+      for (let sIdx = 0; sIdx < 6; sIdx++) {
+        const saleId = `sal_${c.id}_${sIdx + 1}`;
+        const p1 = c.products[sIdx % c.products.length];
+        const p2 = c.products[(sIdx + 1) % c.products.length];
+        const q1 = sIdx % 2 === 0 ? 2 : 1;
+        const q2 = 1;
+        const t1 = Number((p1.sale * q1).toFixed(2));
+        const t2 = Number((p2.sale * q2).toFixed(2));
+        const total = Number((t1 + t2).toFixed(2));
+        const saleDate = daysAgoIso(5 - sIdx, 10 + sIdx);
+
+        await tx.run(
+          `INSERT INTO sales (id, company_id, register_id, user_id, user_name, customer_id, customer_name, sale_number, subtotal, discount, total, payment_method, payment_details_json, status, notes, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, '{}', 'completed', '', ?)`,
+          saleId,
+          c.id,
+          sIdx === 5 ? regId : null,
+          ownerId,
+          c.ownerName,
+          custIds[0] || null,
+          c.customers[0]?.name || null,
+          100 + sIdx + 1,
+          total,
+          total,
+          paymentMethods[sIdx],
+          saleDate
+        );
+
+        await tx.run(
+          `INSERT INTO sale_items (id, company_id, sale_id, product_id, product_name, unit, quantity, unit_price, total_price)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `si_${saleId}_1`,
+          c.id,
+          saleId,
+          prodIds[sIdx % prodIds.length],
+          p1.name,
+          p1.unit,
+          q1,
+          p1.sale,
+          t1
+        );
+        await tx.run(
+          `INSERT INTO sale_items (id, company_id, sale_id, product_id, product_name, unit, quantity, unit_price, total_price)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `si_${saleId}_2`,
+          c.id,
+          saleId,
+          prodIds[(sIdx + 1) % prodIds.length],
+          p2.name,
+          p2.unit,
+          q2,
+          p2.sale,
+          t2
+        );
+      }
+    }
+
+    await tx.run(
+      `INSERT INTO audit_logs (id, company_id, actor_name, actor_role, action, details, created_at)
+       VALUES (?, NULL, 'Sistema', 'system', 'Inicialização da Plataforma', 'Ambiente SaaS inicializado com 3 planos e 3 empresas de demonstração.', ?)`,
+      `aud_${Date.now()}`,
+      new Date().toISOString()
+    );
+  });
 }
 
 export function mapCompanyRow(row: Record<string, unknown>): Company {
@@ -859,15 +1284,23 @@ export function mapPlanRow(row: Record<string, unknown>): Plan {
   };
 }
 
-export function logAudit(
+export async function logAudit(
   companyId: string | null,
   actorName: string,
   actorRole: string,
   action: string,
-  details: string
-): void {
-  db.prepare(
+  details: string,
+  executor: DbQueryExecutor = db
+): Promise<void> {
+  await executor.run(
     `INSERT INTO audit_logs (id, company_id, actor_name, actor_role, action, details, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`
-  ).run(`aud_${crypto.randomUUID()}`, companyId, actorName, actorRole, action, details, new Date().toISOString());
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    `aud_${crypto.randomUUID()}`,
+    companyId,
+    actorName,
+    actorRole,
+    action,
+    details,
+    new Date().toISOString()
+  );
 }

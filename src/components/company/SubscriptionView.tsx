@@ -6,16 +6,13 @@ import {
   Copy,
   CreditCard,
   ExternalLink,
-  QrCode,
   RefreshCw,
-  Repeat,
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
-import QRCode from 'qrcode';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFirebase } from '../../contexts/FirebaseContext';
-import { ApiError, apiFetch, formatBRL, formatDateTime, formatShortDate } from '../../lib/api';
+import { ApiError, apiFetch, formatBRL, formatDate, formatDateTime, formatShortDate } from '../../lib/api';
 import { listFaturasFirestore } from '../../services/firebase';
 import type { FaturaEmpresaDoc } from '../../services/firebase/types';
 import type { Company, MpReturnContext, Plan, SubscriptionInvoice, SubscriptionStatus } from '../../types/pos';
@@ -43,12 +40,10 @@ interface SubscriptionPayload {
   invoices: SubscriptionInvoice[];
 }
 
-type BillingType = 'pix' | 'recurring' | 'checkout';
-
 interface CredentialStatus {
   configured: boolean;
   tokenValid: boolean;
-  pixMethodActive: boolean;
+  pixMethodActive?: boolean;
   webhookSecretConfigured: boolean;
   environment: 'production' | 'sandbox' | 'unconfigured';
   message: string;
@@ -85,18 +80,11 @@ const INVOICE_STATUS_META: Record<SubscriptionInvoice['status'], { label: string
   refunded: { label: 'Reembolsado', cls: 'text-slate-500 dark:text-slate-400' },
 };
 
-const BILLING_METHOD_LABELS: Record<BillingType, string> = {
+const BILLING_METHOD_LABELS: Record<SubscriptionInvoice['billing_type'], string> = {
   pix: 'Pix Mensal',
   recurring: 'Assinatura Recorrente',
   checkout: 'Checkout Mercado Pago',
 };
-
-function sanitizeBase64Png(raw?: string): string | null {
-  if (!raw) return null;
-  const withoutPrefix = raw.trim().replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/i, '');
-  const cleaned = withoutPrefix.replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
-  return cleaned.length > 0 && /^[A-Za-z0-9+/=]+$/.test(cleaned) ? cleaned : null;
-}
 
 function sanitizeExternalUrl(raw?: string): string | null {
   if (!raw) return null;
@@ -123,10 +111,8 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
   const [notice, setNotice] = useState('');
   const [noticeTone, setNoticeTone] = useState<'success' | 'info' | 'warning'>('success');
 
-  const [billingType, setBillingType] = useState<BillingType>('pix');
   const [subData, setSubData] = useState<SubscriptionPayload | null>(null);
   const [activeInvoice, setActiveInvoice] = useState<SubscriptionInvoice | null>(null);
-  const [fallbackQrDataUrl, setFallbackQrDataUrl] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const [credentialStatus, setCredentialStatus] = useState<CredentialStatus | null>(null);
 
@@ -139,7 +125,7 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
   onCompanyUpdatedRef.current = onCompanyUpdated;
 
   const feedbackRef = useRef<HTMLDivElement | null>(null);
-  const pixPanelRef = useRef<HTMLElement | null>(null);
+  const checkoutPanelRef = useRef<HTMLElement | null>(null);
   const handledReturnKeyRef = useRef<string | null>(null);
 
   const scrollToElement = useCallback((el: HTMLElement | null) => {
@@ -149,64 +135,60 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
     });
   }, []);
 
-  const loadSubscription = useCallback(
-    async (options?: { preserveMessages?: boolean }) => {
-      setLoading(true);
-      if (!options?.preserveMessages) {
-        setError('');
-      }
-      try {
-        const current = companyRef.current;
-        const data = await apiFetch<SubscriptionPayload>(
-          `/api/mercadopago/subscription?companyId=${encodeURIComponent(current.id)}`
-        );
-        setSubData(data);
+  const loadSubscription = useCallback(async (options?: { preserveMessages?: boolean }) => {
+    setLoading(true);
+    if (!options?.preserveMessages) {
+      setError('');
+    }
+    try {
+      const current = companyRef.current;
+      const data = await apiFetch<SubscriptionPayload>(
+        `/api/mercadopago/subscription?companyId=${encodeURIComponent(current.id)}`
+      );
+      setSubData(data);
 
-        // Keep shell company summary aligned with latest subscription info without re-triggering loadSubscription
-        if (
-          data.company &&
-          (data.company.plan_id !== current.plan_id ||
-            data.company.subscription_status !== current.subscription_status ||
-            data.company.subscription_expires_at !== current.subscription_expires_at ||
-            data.company.max_users !== current.max_users ||
-            data.company.max_products !== current.max_products)
-        ) {
-          onCompanyUpdatedRef.current({
-            ...current,
-            plan_id: data.company.plan_id,
-            plan_name: data.company.plan_name,
-            subscription_status: data.company.subscription_status,
-            subscription_expires_at: data.company.subscription_expires_at,
-            max_users: data.company.max_users,
-            max_products: data.company.max_products,
-            subscription_synced_at: data.company.subscription_synced_at,
-          });
-        }
-
-        const firstPending = data.invoices.find((inv) => inv.status === 'pending');
-        setActiveInvoice((prev) => {
-          if (prev) {
-            const updatedPrev = data.invoices.find((i) => i.id === prev.id);
-            if (updatedPrev) {
-              return {
-                ...updatedPrev,
-                pix_qr_code: updatedPrev.pix_qr_code || prev.pix_qr_code,
-                pix_qr_code_base64: updatedPrev.pix_qr_code_base64 || prev.pix_qr_code_base64,
-                checkout_url: updatedPrev.checkout_url || prev.checkout_url,
-              };
-            }
-            return prev || firstPending || null;
-          }
-          return firstPending || null;
+      // Keep shell company summary aligned with latest subscription info without re-triggering loadSubscription
+      if (
+        data.company &&
+        (data.company.plan_id !== current.plan_id ||
+          data.company.subscription_status !== current.subscription_status ||
+          data.company.subscription_expires_at !== current.subscription_expires_at ||
+          data.company.subscription_synced_at !== current.subscription_synced_at ||
+          data.company.max_users !== current.max_users ||
+          data.company.max_products !== current.max_products)
+      ) {
+        onCompanyUpdatedRef.current({
+          ...current,
+          plan_id: data.company.plan_id,
+          plan_name: data.company.plan_name,
+          subscription_status: data.company.subscription_status,
+          subscription_expires_at: data.company.subscription_expires_at,
+          max_users: data.company.max_users,
+          max_products: data.company.max_products,
+          subscription_synced_at: data.company.subscription_synced_at,
         });
-      } catch (err) {
-        setError(err instanceof ApiError ? err.message : 'Erro ao carregar dados da assinatura.');
-      } finally {
-        setLoading(false);
       }
-    },
-    []
-  );
+
+      const firstPending = data.invoices.find((inv) => inv.status === 'pending');
+      setActiveInvoice((prev) => {
+        if (prev) {
+          const updatedPrev = data.invoices.find((i) => i.id === prev.id);
+          if (updatedPrev) {
+            return {
+              ...updatedPrev,
+              checkout_url: updatedPrev.checkout_url || prev.checkout_url,
+            };
+          }
+          return prev || firstPending || null;
+        }
+        return firstPending || null;
+      });
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Erro ao carregar dados da assinatura.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   const loadCredentialStatus = useCallback(async () => {
     try {
@@ -223,6 +205,18 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
     void loadSubscription();
     void loadCredentialStatus();
   }, [company.id, loadSubscription, loadCredentialStatus]);
+
+  useEffect(() => {
+    let lastRefresh = Date.now();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastRefresh > 10_000) {
+        lastRefresh = Date.now();
+        void loadSubscription({ preserveMessages: true });
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [loadSubscription]);
 
   const loadFirestoreFaturas = useCallback(async () => {
     if (!firebaseUser) {
@@ -245,88 +239,34 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
     void loadFirestoreFaturas();
   }, [loadFirestoreFaturas]);
 
-  const safePixBase64 = sanitizeBase64Png(activeInvoice?.pix_qr_code_base64);
   const safeCheckoutUrl = sanitizeExternalUrl(activeInvoice?.checkout_url);
 
-  useEffect(() => {
-    let cancelled = false;
-    const code = activeInvoice?.pix_qr_code?.trim();
-    if (!code || safePixBase64) {
-      setFallbackQrDataUrl(null);
-      return;
-    }
-    void QRCode.toDataURL(code, { width: 320, margin: 2 })
-      .then((url) => {
-        if (!cancelled) setFallbackQrDataUrl(url);
-      })
-      .catch(() => {
-        if (!cancelled) setFallbackQrDataUrl(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeInvoice?.pix_qr_code, safePixBase64]);
-
-  async function handleGenerateCharge(plan: Plan) {
+  async function handleGenerateCheckout(plan: Plan) {
     setCreatingPlanId(plan.id);
     setError('');
     setNotice('');
     try {
       const res = await apiFetch<{
         invoice: SubscriptionInvoice;
-        pix?: {
-          id?: string;
-          payment_id?: string;
-          status?: string;
-          qr_code?: string;
-          qr_code_base64?: string;
-          ticket_url?: string;
-          expiration?: string | null;
-        };
       }>('/api/mercadopago/create-checkout', {
         method: 'POST',
         body: JSON.stringify({
           companyId: company.id,
           planId: plan.id,
-          billingType,
+          billingType: 'checkout',
         }),
       });
 
-      const mergedInvoice: SubscriptionInvoice = {
-        ...res.invoice,
-        pix_qr_code: res.invoice.pix_qr_code || res.pix?.qr_code || '',
-        pix_qr_code_base64: res.invoice.pix_qr_code_base64 || res.pix?.qr_code_base64 || undefined,
-        checkout_url: res.invoice.checkout_url || res.pix?.ticket_url || '',
-        pix_expiration: res.invoice.pix_expiration ?? res.pix?.expiration ?? null,
-      };
-
-      setActiveInvoice(mergedInvoice);
-
-      if (billingType === 'pix') {
-        if (mergedInvoice.pix_qr_code || mergedInvoice.pix_qr_code_base64) {
-          setNoticeTone('info');
-          setNotice(
-            `Cobrança Pix gerada para o plano ${plan.name}. Escaneie o QR Code ou copie o código Copia e Cola abaixo.`
-          );
-        } else if (mergedInvoice.checkout_url) {
-          setNoticeTone('info');
-          setNotice(
-            `Cobrança Pix gerada para o plano ${plan.name}. Use o link "Abrir Ticket Pix" ou clique em Verificar Pagamento.`
-          );
-        } else {
-          setError(
-            'A cobrança foi criada, mas o Mercado Pago não retornou o QR Code Pix. Clique em "Verificar Pagamento" ou tente via Checkout MP.'
-          );
-        }
-      } else {
-        setNoticeTone('info');
-        setNotice(`Link de pagamento gerado para o plano ${plan.name}. Conclua o pagamento no Mercado Pago.`);
-      }
+      setActiveInvoice(res.invoice);
+      setNoticeTone('info');
+      setNotice(
+        `Link de pagamento gerado para o plano ${plan.name}. Clique em "Pagar no Checkout Seguro do Mercado Pago" abaixo para concluir.`
+      );
 
       await loadSubscription({ preserveMessages: true });
-      setTimeout(() => scrollToElement(pixPanelRef.current || feedbackRef.current), 60);
+      setTimeout(() => scrollToElement(checkoutPanelRef.current || feedbackRef.current), 60);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Não foi possível gerar a cobrança no Mercado Pago.');
+      setError(err instanceof ApiError ? err.message : 'Não foi possível gerar o link de pagamento no Mercado Pago.');
       setTimeout(() => scrollToElement(feedbackRef.current), 60);
     } finally {
       setCreatingPlanId(null);
@@ -383,7 +323,7 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
           );
         } else if (resolvedInvoiceStatus === 'rejected') {
           setError(
-            'Pagamento recusado pelo Mercado Pago. Gere uma nova cobrança ou escolha outra forma de pagamento.'
+            'Pagamento recusado pelo Mercado Pago. Gere uma nova cobrança ou escolha outra forma de pagamento no Checkout.'
           );
         } else if (resolvedInvoiceStatus === 'cancelled' || resolvedInvoiceStatus === 'refunded') {
           setNoticeTone('warning');
@@ -470,24 +410,34 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
       setTimeout(() => setCopiedCode(false), 2000);
     } else {
       setNoticeTone('info');
-      setNotice('Selecione o código exibido na caixa acima para copiar manualmente.');
+      setNotice('Não foi possível copiar automaticamente. Abra o botão "Pagar no Checkout Seguro do Mercado Pago".');
     }
   }
 
   const currentCompany = subData?.company;
   const subStatus: SubscriptionStatus = currentCompany?.subscription_status || company.subscription_status || 'active';
   const statusMeta = SUB_STATUS_META[subStatus] || SUB_STATUS_META.pending;
+  const syncedAt = currentCompany?.subscription_synced_at ?? company.subscription_synced_at ?? null;
+
+  const effectiveExpiresAt = useMemo(() => {
+    const raw = currentCompany?.subscription_expires_at ?? company.subscription_expires_at ?? null;
+    if (raw && !Number.isNaN(Date.parse(raw))) {
+      return raw;
+    }
+    if (subStatus === 'active' || subStatus === 'trial') {
+      return new Date(Date.now() + 30 * 86400_000).toISOString();
+    }
+    return null;
+  }, [currentCompany?.subscription_expires_at, company.subscription_expires_at, subStatus]);
 
   const daysRemaining = useMemo(() => {
-    const exp = currentCompany?.subscription_expires_at || company.subscription_expires_at;
-    if (!exp) return null;
-    const ms = Date.parse(exp) - Date.now();
+    if (!effectiveExpiresAt) return null;
+    const ms = Date.parse(effectiveExpiresAt) - Date.now();
     return Math.ceil(ms / 86400_000);
-  }, [currentCompany?.subscription_expires_at, company.subscription_expires_at]);
+  }, [effectiveExpiresAt]);
 
   const plans = subData?.plans || [];
   const invoices = subData?.invoices || [];
-  const pixQrImageSrc = safePixBase64 ? `data:image/png;base64,${safePixBase64}` : fallbackQrDataUrl;
 
   return (
     <div className="space-y-6 max-w-6xl">
@@ -496,7 +446,7 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
         <div>
           <h1 className="font-display text-xl font-bold">Assinatura, Planos e Faturas</h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Gerencie seu plano mensal no Up Vendas, gere cobranças via Pix ou Assinatura Recorrente e acompanhe suas faturas.
+            Gerencie seu plano mensal no Up Vendas, pague com segurança via Checkout Mercado Pago (Pix, cartão ou saldo) e acompanhe suas faturas.
           </p>
         </div>
         <button
@@ -513,47 +463,18 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
         </button>
       </div>
 
-      {credentialStatus && billingType === 'pix' && (!credentialStatus.tokenValid || !credentialStatus.pixMethodActive) && (
-        <div className="p-3.5 rounded-lg border border-amber-200 dark:border-amber-900/50 bg-amber-50 dark:bg-amber-950/30 text-xs text-amber-800 dark:text-amber-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-start gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-            <span>{credentialStatus.message}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              setBillingType('checkout');
-              setNoticeTone('info');
-              setNotice('Modo alterado para Checkout MP. Clique no plano desejado para gerar o link de pagamento.');
-            }}
-            className="px-3 py-1.5 rounded-md bg-amber-700 hover:bg-amber-800 text-white font-semibold whitespace-nowrap cursor-pointer self-start sm:self-auto"
-          >
-            Usar Checkout MP
-          </button>
+      {credentialStatus && (!credentialStatus.configured || !credentialStatus.tokenValid) && (
+        <div className="p-3.5 rounded-lg border border-amber-200 dark:border-amber-900/50 bg-amber-50 dark:bg-amber-950/30 text-xs text-amber-800 dark:text-amber-300 flex items-start gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>{credentialStatus.message}</span>
         </div>
       )}
 
       <div ref={feedbackRef} className="space-y-2">
         {error && (
-          <div className="p-3.5 rounded-lg border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 text-xs text-red-700 dark:text-red-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{error}</span>
-            </div>
-            {billingType === 'pix' && (
-              <button
-                type="button"
-                onClick={() => {
-                  setBillingType('checkout');
-                  setError('');
-                  setNoticeTone('info');
-                  setNotice('Modo alterado para Checkout MP. Clique no plano desejado para gerar o link de pagamento.');
-                }}
-                className="px-3 py-1.5 rounded-md bg-red-700 hover:bg-red-800 text-white font-semibold whitespace-nowrap cursor-pointer self-start sm:self-auto"
-              >
-                Usar Checkout MP
-              </button>
-            )}
+          <div className="p-3.5 rounded-lg border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 text-xs text-red-700 dark:text-red-300 flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{error}</span>
           </div>
         )}
 
@@ -597,7 +518,7 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                Empresa: <strong>{company.trade_name}</strong> · Integração protegida via Mercado Pago
+                Empresa: <strong>{company.trade_name}</strong> · Integração protegida via Checkout Mercado Pago
               </p>
             </div>
           </div>
@@ -605,8 +526,8 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
           <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
             <ShieldCheck className="w-4 h-4 text-teal-600 dark:text-teal-400" />
             <span>
-              {currentCompany?.subscription_synced_at
-                ? `Sincronizada no Firestore em ${formatDateTime(currentCompany.subscription_synced_at)}`
+              {syncedAt
+                ? `Sincronizada no Firestore em ${formatDateTime(syncedAt)}`
                 : 'Aguardando sincronização em nuvem pelo Painel Master'}
             </span>
           </div>
@@ -619,9 +540,7 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
               <span>Vencimento da Assinatura</span>
             </div>
             <div className="mt-1.5 font-mono text-sm font-bold">
-              {currentCompany?.subscription_expires_at
-                ? formatDateTime(currentCompany.subscription_expires_at)
-                : 'Sem vencimento definido'}
+              {effectiveExpiresAt ? formatDate(effectiveExpiresAt) : 'Sem vencimento definido'}
             </div>
             {daysRemaining !== null && (
               <div
@@ -630,8 +549,10 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
                 }`}
               >
                 {daysRemaining > 0
-                  ? `${daysRemaining} dia(s) restante(s) no ciclo atual`
-                  : 'Ciclo expirado — renove para manter acesso completo'}
+                  ? `Em ${daysRemaining} dia(s)`
+                  : daysRemaining === 0
+                    ? 'Vence hoje'
+                    : 'Ciclo expirado — renove para manter acesso completo'}
               </div>
             )}
           </div>
@@ -658,117 +579,50 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
         </div>
       </section>
 
-      {/* Active Checkout / Pix Panel */}
-      {activeInvoice &&
-        (activeInvoice.status === 'pending' ||
-          (activeInvoice.billing_type === 'pix' &&
-            Boolean(activeInvoice.pix_qr_code || pixQrImageSrc || safeCheckoutUrl))) && (
-          <section
-            ref={pixPanelRef}
-            className="p-6 rounded-xl border-2 border-teal-600/40 bg-white dark:bg-slate-900 space-y-4"
-          >
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-teal-700 dark:text-teal-400">
-                    {activeInvoice.status === 'approved' ? 'Cobrança Paga' : 'Cobrança em Aberto'} ·{' '}
-                    {BILLING_METHOD_LABELS[activeInvoice.billing_type]}
-                  </span>
-                  <span
-                    className={`px-2 py-0.5 rounded border text-[10px] font-semibold bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-700 ${(INVOICE_STATUS_META[activeInvoice.status] || INVOICE_STATUS_META.pending).cls}`}
-                  >
-                    Status: {(INVOICE_STATUS_META[activeInvoice.status] || INVOICE_STATUS_META.pending).label}
-                  </span>
-                </div>
-                <h3 className="font-display text-lg font-bold mt-0.5">
-                  Plano {activeInvoice.plan_name} · {formatBRL(activeInvoice.amount)}
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Fatura <span className="font-mono">{activeInvoice.id}</span>
-                  {activeInvoice.mp_payment_id ? (
-                    <>
-                      {' '}
-                      · Pagamento MP <span className="font-mono">#{activeInvoice.mp_payment_id}</span>
-                    </>
-                  ) : null}{' '}
-                  · Assim que o pagamento for aprovado, seu plano é renovado por +30 dias automaticamente.
-                </p>
-              </div>
-              {activeInvoice.status === 'pending' && (
-                <button
-                  type="button"
-                  onClick={() => void handleVerifyInvoice(activeInvoice.id)}
-                  disabled={verifyingId === activeInvoice.id}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer self-start"
+      {/* Active Checkout MP Panel */}
+      {activeInvoice && activeInvoice.status === 'pending' && (
+        <section
+          ref={checkoutPanelRef}
+          className="p-6 rounded-xl border-2 border-teal-600/40 bg-white dark:bg-slate-900 space-y-4"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-teal-700 dark:text-teal-400">
+                  Cobrança em Aberto · {BILLING_METHOD_LABELS[activeInvoice.billing_type] || 'Checkout Mercado Pago'}
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded border text-[10px] font-semibold bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-700 ${(INVOICE_STATUS_META[activeInvoice.status] || INVOICE_STATUS_META.pending).cls}`}
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${verifyingId === activeInvoice.id ? 'animate-spin' : ''}`} />
-                  <span>{verifyingId === activeInvoice.id ? 'Consultando...' : 'Verificar Pagamento'}</span>
-                </button>
-              )}
-            </div>
-
-            {activeInvoice.billing_type === 'pix' && (
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-5 pt-2">
-                {pixQrImageSrc && (
-                  <div className="md:col-span-4 flex flex-col items-center justify-center p-4 rounded-lg bg-white border border-slate-200">
-                    <img
-                      src={pixQrImageSrc}
-                      alt="QR Code Pix Mercado Pago"
-                      className="w-44 h-44 object-contain"
-                    />
-                    {activeInvoice.pix_expiration && (
-                      <span className="mt-2 text-[11px] text-slate-500">
-                        Expira em {formatDateTime(activeInvoice.pix_expiration)}
-                      </span>
-                    )}
-                  </div>
-                )}
-                <div className={`${pixQrImageSrc ? 'md:col-span-8' : 'md:col-span-12'} space-y-3`}>
-                  <div className="text-xs font-semibold">Pix Copia e Cola</div>
-                  <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 font-mono text-xs break-all max-h-28 overflow-y-auto select-all">
-                    {activeInvoice.pix_qr_code ||
-                      'Código Pix Copia e Cola não retornado pelo Mercado Pago. Use "Verificar Pagamento" ou o link abaixo.'}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {activeInvoice.pix_qr_code && (
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyText(activeInvoice.pix_qr_code)}
-                        className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                      >
-                        {copiedCode ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                        <span>{copiedCode ? 'Código Pix Copiado' : 'Copiar Código Pix'}</span>
-                      </button>
-                    )}
-                    {safeCheckoutUrl && (
-                      <a
-                        href={safeCheckoutUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                        <span>Abrir Ticket Pix</span>
-                      </a>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setBillingType('checkout');
-                        setNoticeTone('info');
-                        setNotice('Modo alterado para Checkout MP. Escolha o plano desejado para gerar o link de pagamento.');
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                    >
-                      <CreditCard className="w-3.5 h-3.5" />
-                      <span>Usar Checkout MP</span>
-                    </button>
-                  </div>
-                </div>
+                  Status: {(INVOICE_STATUS_META[activeInvoice.status] || INVOICE_STATUS_META.pending).label}
+                </span>
               </div>
-            )}
+              <h3 className="font-display text-lg font-bold mt-0.5">
+                Plano {activeInvoice.plan_name} · {formatBRL(activeInvoice.amount)}
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Fatura <span className="font-mono">{activeInvoice.id}</span>
+                {activeInvoice.mp_payment_id ? (
+                  <>
+                    {' '}
+                    · Pagamento MP <span className="font-mono">#{activeInvoice.mp_payment_id}</span>
+                  </>
+                ) : null}{' '}
+                · No Checkout MP você pode pagar com Pix, cartão ou saldo. Assim que aprovado, seu plano é renovado por +30 dias.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleVerifyInvoice(activeInvoice.id)}
+              disabled={verifyingId === activeInvoice.id}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer self-start"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${verifyingId === activeInvoice.id ? 'animate-spin' : ''}`} />
+              <span>{verifyingId === activeInvoice.id ? 'Consultando...' : 'Verificar Pagamento'}</span>
+            </button>
+          </div>
 
-          {activeInvoice.billing_type !== 'pix' && safeCheckoutUrl && (
+          {safeCheckoutUrl && (
             <div className="flex flex-wrap items-center gap-3 pt-2">
               <a
                 href={safeCheckoutUrl}
@@ -782,7 +636,7 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
               </a>
               <button
                 type="button"
-                onClick={() => handleCopyText(safeCheckoutUrl)}
+                onClick={() => void handleCopyText(safeCheckoutUrl)}
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 {copiedCode ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
@@ -793,54 +647,13 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
         </section>
       )}
 
-      {/* Plan Selection + Billing Type */}
+      {/* Plan Selection */}
       <section className="space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h2 className="font-display text-base font-bold">Escolher ou Renovar Plano Mensal</h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Selecione a forma de pagamento desejada e clique no plano para gerar a cobrança.
-            </p>
-          </div>
-
-          <div className="inline-flex p-1 rounded-lg bg-slate-200/70 dark:bg-slate-800 self-start">
-            <button
-              type="button"
-              onClick={() => setBillingType('pix')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
-                billingType === 'pix'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
-            >
-              <QrCode className="w-3.5 h-3.5" />
-              <span>Pix Mensal</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setBillingType('recurring')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
-                billingType === 'recurring'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
-            >
-              <Repeat className="w-3.5 h-3.5" />
-              <span>Recorrente</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setBillingType('checkout')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
-                billingType === 'checkout'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
-            >
-              <CreditCard className="w-3.5 h-3.5" />
-              <span>Checkout MP</span>
-            </button>
-          </div>
+        <div>
+          <h2 className="font-display text-base font-bold">Escolher ou Renovar Plano Mensal</h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Clique no plano desejado para gerar seu link de pagamento no Checkout Mercado Pago (aceita Pix, cartão e saldo).
+          </p>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
@@ -897,19 +710,22 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
                 <button
                   type="button"
                   disabled={Boolean(creatingPlanId)}
-                  onClick={() => void handleGenerateCharge(plan)}
+                  onClick={() => void handleGenerateCheckout(plan)}
                   style={isCurrent ? { backgroundColor: company.theme_color } : undefined}
-                  className={`mt-6 w-full py-2.5 px-4 rounded-lg text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 ${
+                  className={`mt-6 w-full py-2.5 px-4 rounded-lg text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 inline-flex items-center justify-center gap-2 ${
                     isCurrent
                       ? 'text-white hover:opacity-90'
                       : 'bg-slate-900 dark:bg-teal-700 hover:bg-slate-800 dark:hover:bg-teal-600 text-white'
                   }`}
                 >
-                  {isCreating
-                    ? 'Gerando cobrança...'
-                    : isCurrent
-                      ? `Renovar via ${BILLING_METHOD_LABELS[billingType]}`
-                      : `Mudar para ${plan.name}`}
+                  <CreditCard className="w-3.5 h-3.5" />
+                  <span>
+                    {isCreating
+                      ? 'Gerando Checkout MP...'
+                      : isCurrent
+                        ? 'Renovar via Checkout MP'
+                        : `Assinar ${plan.name} via Checkout MP`}
+                  </span>
                 </button>
               </div>
             );
@@ -987,7 +803,7 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
                               type="button"
                               onClick={() => {
                                 setActiveInvoice(inv);
-                                setTimeout(() => scrollToElement(pixPanelRef.current), 60);
+                                setTimeout(() => scrollToElement(checkoutPanelRef.current), 60);
                               }}
                               className="px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 font-medium hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                             >

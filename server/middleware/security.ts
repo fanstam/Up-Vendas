@@ -18,6 +18,9 @@ function buildAllowedOrigins(req: Request): Set<string> {
   const envAppUrl = normalizeOrigin(process.env.APP_URL || '');
   if (envAppUrl) allowed.add(envAppUrl);
 
+  const publicAppUrl = normalizeOrigin(process.env.PUBLIC_APP_URL || '');
+  if (publicAppUrl) allowed.add(publicAppUrl);
+
   const extra = (process.env.ALLOWED_ORIGINS || '').split(',');
   for (const item of extra) {
     const norm = normalizeOrigin(item);
@@ -49,7 +52,7 @@ function buildAllowedOrigins(req: Request): Set<string> {
 export function securityHeaders(req: Request, res: Response, next: NextFunction): void {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(self)');
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=(), payment=(self)');
   res.setHeader('X-DNS-Prefetch-Control', 'off');
   res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');

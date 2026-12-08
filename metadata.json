@@ -1,6 +1,6 @@
 {
   "name": "Orbe PDV",
   "description": "Sistema PDV Universal Multiempresa (SaaS) com Frente de Caixa, Controle de Estoque, Caixa Financeiro e Painel Administrativo Master.",
-  "requestFramePermissions": [],
+  "requestFramePermissions": ["camera"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

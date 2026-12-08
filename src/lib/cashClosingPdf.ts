@@ -20,6 +20,12 @@ const MOVEMENT_TYPE_LABELS: Record<CashMovement['type'], string> = {
   closing: 'Fechamento',
 };
 
+function formatPdfDiff(diff: number): string {
+  const rounded = Number(diff.toFixed(2));
+  if (Math.abs(rounded) < 0.01) return 'Exato (R$ 0,00)';
+  return rounded > 0 ? `Sobra (+ ${formatBRL(rounded)})` : `Falta (- ${formatBRL(Math.abs(rounded))})`;
+}
+
 export function downloadCashClosingPdf(company: Company, report: CashClosingReport): void {
   const { register, movements, salesSummary } = report;
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
@@ -86,24 +92,26 @@ export function downloadCashClosingPdf(company: Company, report: CashClosingRepo
   doc.text(`Emitido em: ${formatDateTime(new Date().toISOString())}`, margin, y);
   y += 7;
 
-  // Financial Summary Box
   const closingVal = register.closing_amount ?? register.expected_amount;
   const diff = Number((closingVal - register.expected_amount).toFixed(2));
-  const diffLabel =
-    Math.abs(diff) < 0.01
-      ? 'Caixa exato (R$ 0,00)'
-      : diff > 0
-        ? `Sobra de ${formatBRL(diff)}`
-        : `Falta de ${formatBRL(Math.abs(diff))}`;
+  const debitTotal = Number(register.total_sales_debit ?? 0);
+  const creditTotal = Number(register.total_sales_credit ?? register.total_sales_card ?? 0);
+  const crediarioTotal = Number(register.total_sales_crediario ?? 0);
 
   const summaryRows: Array<[string, string, boolean?]> = [
     ['Fundo de Troco (Abertura)', formatBRL(register.opening_amount)],
     ['Vendas em Dinheiro', formatBRL(register.total_sales_cash)],
     ['Vendas em PIX', formatBRL(register.total_sales_pix)],
-    ['Vendas em Cartao (Credito/Debito)', formatBRL(register.total_sales_card)],
-    ['Suprimentos (+)', `+ ${formatBRL(register.total_supplies)}`],
-    ['Sangrias (-)', `- ${formatBRL(register.total_bleeds)}`],
+    ['Vendas em Cartao de Debito', formatBRL(debitTotal)],
+    ['Vendas em Cartao de Credito', formatBRL(creditTotal)],
   ];
+
+  if (crediarioTotal > 0) {
+    summaryRows.push(['Vendas Crediario / Fiado (A prazo)', formatBRL(crediarioTotal)]);
+  }
+
+  summaryRows.push(['Suprimentos (+)', `+ ${formatBRL(register.total_supplies)}`]);
+  summaryRows.push(['Sangrias (-)', `- ${formatBRL(register.total_bleeds)}`]);
 
   if (salesSummary) {
     summaryRows.push([
@@ -112,9 +120,11 @@ export function downloadCashClosingPdf(company: Company, report: CashClosingRepo
     ]);
   }
 
-  summaryRows.push(['Saldo Esperado na Gaveta (Dinheiro)', formatBRL(register.expected_amount), true]);
-  summaryRows.push(['Valor Conferido no Fechamento', formatBRL(closingVal), true]);
-  summaryRows.push(['Diferenca / Conferencia', diffLabel, true]);
+  if (!register.closing_breakdown) {
+    summaryRows.push(['Saldo Esperado na Gaveta (Dinheiro)', formatBRL(register.expected_amount), true]);
+    summaryRows.push(['Valor Conferido no Fechamento', formatBRL(closingVal), true]);
+    summaryRows.push(['Diferenca / Conferencia', formatPdfDiff(diff), true]);
+  }
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10);
@@ -133,6 +143,54 @@ export function downloadCashClosingPdf(company: Company, report: CashClosingRepo
     doc.text(label, margin, y + 3);
     doc.text(value, pageWidth - margin, y + 3, { align: 'right' });
     y += 6.5;
+  }
+
+  if (register.closing_breakdown) {
+    const bd = register.closing_breakdown;
+    y += 5;
+    ensureSpace(34);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.setTextColor(15, 23, 42);
+    doc.text('Conferencia por Forma de Pagamento', margin, y);
+    y += 5;
+
+    doc.setFontSize(8.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text('Forma', margin, y);
+    doc.text('Esperado', margin + 64, y, { align: 'right' });
+    doc.text('Conferido', margin + 105, y, { align: 'right' });
+    doc.text('Diferenca', pageWidth - margin, y, { align: 'right' });
+    y += 2;
+    doc.setDrawColor(203, 213, 225);
+    doc.line(margin, y, pageWidth - margin, y);
+    y += 4.5;
+
+    const methodRows: Array<[string, { expected: number; counted: number; diff: number }, boolean?]> = [
+      ['Dinheiro (Gaveta)', bd.cash],
+      ['PIX', bd.pix],
+      ['Cartao Debito', bd.debit],
+      ['Cartao Credito', bd.credit],
+      [
+        'TOTAL GERAL',
+        { expected: bd.total_expected, counted: bd.total_counted, diff: bd.total_diff },
+        true,
+      ],
+    ];
+
+    for (const [label, item, bold] of methodRows) {
+      ensureSpace(7);
+      doc.setFont('helvetica', bold ? 'bold' : 'normal');
+      doc.setFontSize(9);
+      doc.setTextColor(bold ? 15 : 51, bold ? 23 : 65, bold ? 42 : 85);
+      doc.text(label, margin, y);
+      doc.text(formatBRL(item.expected), margin + 64, y, { align: 'right' });
+      doc.text(formatBRL(item.counted), margin + 105, y, { align: 'right' });
+      doc.text(formatPdfDiff(item.diff), pageWidth - margin, y, { align: 'right' });
+      y += 5.5;
+      doc.setDrawColor(241, 245, 249);
+      doc.line(margin, y - 1.5, pageWidth - margin, y - 1.5);
+    }
   }
 
   if (register.notes) {

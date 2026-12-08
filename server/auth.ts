@@ -2,9 +2,29 @@ import crypto from 'crypto';
 import type { NextFunction, Request, Response } from 'express';
 
 const EPHEMERAL_SECRET = crypto.randomBytes(32).toString('hex');
+let persistedFallbackSecret = '';
+
+function normalizeEnvSecret(raw: string | undefined): string {
+  const cleaned = (raw || '').trim().replace(/^["']|["']$/g, '').trim();
+  if (!cleaned || /^(MY_|undefined|null)$/i.test(cleaned)) {
+    return '';
+  }
+  return cleaned;
+}
+
+export function hasEnvSessionSecret(): boolean {
+  return Boolean(normalizeEnvSecret(process.env.SESSION_SECRET));
+}
+
+export function setPersistedSessionSecret(secret: string): void {
+  const cleaned = secret.trim();
+  if (cleaned.length >= 32) {
+    persistedFallbackSecret = cleaned;
+  }
+}
 
 function getSigningSecret(): string {
-  return process.env.SESSION_SECRET?.trim() || EPHEMERAL_SECRET;
+  return normalizeEnvSecret(process.env.SESSION_SECRET) || persistedFallbackSecret || EPHEMERAL_SECRET;
 }
 
 export interface TokenPayload {

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { DemoPosScreen } from './components/DemoPosScreen';
 import { LoginScreen } from './components/LoginScreen';
 import { CompanyShell } from './components/company/CompanyShell';
 import { MasterDashboard } from './components/master/MasterDashboard';
@@ -49,6 +50,7 @@ export default function App() {
 
   const [session, setSession] = useState<AuthSession | null>(null);
   const [restoringSession, setRestoringSession] = useState<boolean>(true);
+  const [demoOpen, setDemoOpen] = useState<boolean>(false);
   const [mpReturn, setMpReturn] = useState<MpReturnContext | null>(() => parseMpReturnFromUrl());
 
   useEffect(() => {
@@ -108,6 +110,7 @@ export default function App() {
   function handleAuthenticated(nextSession: AuthSession) {
     if (!nextSession || !nextSession.token) return;
     setAuthToken(nextSession.token);
+    setDemoOpen(false);
     setSession(nextSession);
   }
 
@@ -165,12 +168,29 @@ export default function App() {
     );
   }
 
+  if (!session && demoOpen) {
+    return (
+      <DemoPosScreen
+        darkMode={darkMode}
+        onToggleTheme={() => setDarkMode((d) => !d)}
+        onExitDemo={() => setDemoOpen(false)}
+        onStartFreeTrial={() => {
+          setDemoOpen(false);
+          setTimeout(() => {
+            document.getElementById('planos')?.scrollIntoView({ behavior: 'smooth' });
+          }, 60);
+        }}
+      />
+    );
+  }
+
   if (!session) {
     return (
       <LoginScreen
         darkMode={darkMode}
         onToggleTheme={() => setDarkMode((d) => !d)}
         onAuthenticated={handleAuthenticated}
+        onOpenDemo={() => setDemoOpen(true)}
         mpReturn={mpReturn}
       />
     );

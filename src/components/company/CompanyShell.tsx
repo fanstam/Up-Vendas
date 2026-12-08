@@ -2,12 +2,15 @@ import {
   ArrowLeft,
   BarChart3,
   Boxes,
+  CheckCircle2,
+  CloudUpload,
   CreditCard,
   LayoutDashboard,
   LogOut,
   Menu,
   Moon,
   Package,
+  RefreshCw,
   Settings,
   ShoppingCart,
   Sun,
@@ -15,11 +18,14 @@ import {
   UserCheck,
   Users,
   Wallet,
+  WifiOff,
   X,
 } from 'lucide-react';
 import React, { useEffect, useMemo, useState } from 'react';
+import { useOfflineSalesSync } from '../../hooks/useOfflineSalesSync';
 import { type AuthSession, type Company, type MpReturnContext, SEGMENT_LABELS } from '../../types/pos';
 import { FullscreenButton } from '../FullscreenButton';
+import { PWAInstallButton } from '../PWAInstallButton';
 import { CashRegisterView } from './CashRegisterView';
 import { CustomersSuppliersView } from './CustomersSuppliersView';
 import { EmployeesView } from './EmployeesView';
@@ -70,6 +76,16 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
 }) => {
   const company = session.company!;
   const user = session.user!;
+
+  const {
+    isOnline,
+    pendingCount,
+    syncing,
+    syncMessage,
+    syncError,
+    dismissMessage,
+    runSync,
+  } = useOfflineSalesSync(company.id);
 
   const visibleMenu = useMemo(() => {
     const features = company.features;
@@ -260,7 +276,35 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-2.5 shrink-0">
+            <div className="flex items-center gap-2 shrink-0">
+              {!isOnline && (
+                <span
+                  title="Sem internet — vendas estão sendo salvas localmente"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 text-xs font-medium whitespace-nowrap"
+                >
+                  <WifiOff className="w-3.5 h-3.5" />
+                  <span className="hidden md:inline">Offline</span>
+                </span>
+              )}
+
+              {pendingCount > 0 && (
+                <button
+                  type="button"
+                  disabled={!isOnline || syncing}
+                  onClick={() => void runSync()}
+                  title={isOnline ? 'Clique para sincronizar vendas pendentes' : 'Aguardando retorno da internet'}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 text-xs font-semibold whitespace-nowrap cursor-pointer disabled:cursor-default"
+                >
+                  {syncing ? (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <CloudUpload className="w-3.5 h-3.5" />
+                  )}
+                  <span>{pendingCount} pendente(s)</span>
+                </button>
+              )}
+
+              <PWAInstallButton />
               <FullscreenButton />
               <button
                 type="button"
@@ -284,7 +328,24 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
             </div>
           </header>
 
-          <main className="flex-1 p-4 lg:p-8 overflow-y-auto">
+          <main className="flex-1 p-4 lg:p-8 overflow-y-auto print:p-0 print:overflow-visible">
+            {effectiveTab !== 'pos' && syncMessage && (
+              <div className="mb-4 p-3.5 rounded-xl border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50 dark:bg-emerald-950/30 text-xs text-emerald-800 dark:text-emerald-200 flex items-center justify-between gap-3 no-print">
+                <span className="inline-flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>{syncMessage}</span>
+                </span>
+                <button type="button" onClick={dismissMessage} className="underline cursor-pointer">
+                  Fechar
+                </button>
+              </div>
+            )}
+            {effectiveTab !== 'pos' && syncError && (
+              <div className="mb-4 p-3.5 rounded-xl border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 text-xs text-red-700 dark:text-red-300 no-print">
+                {syncError}
+              </div>
+            )}
+
             {effectiveTab === 'dashboard' && <OverviewView company={company} onNavigate={setActiveTab} />}
             {effectiveTab === 'pos' && <PosView company={company} onNavigate={setActiveTab} />}
             {effectiveTab === 'products' && <ProductsView company={company} />}

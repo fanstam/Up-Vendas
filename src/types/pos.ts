@@ -203,6 +203,20 @@ export interface Customer {
   notes: string;
   total_spent: number;
   visits_count: number;
+  credit_balance?: number;
+  credit_limit?: number;
+  created_at: string;
+}
+
+export interface CustomerCreditPayment {
+  id: string;
+  company_id: string;
+  customer_id: string;
+  user_id: string;
+  user_name: string;
+  amount: number;
+  payment_method: string;
+  notes: string;
   created_at: string;
 }
 
@@ -219,6 +233,23 @@ export interface Supplier {
   created_at: string;
 }
 
+export interface CashMethodReconciliation {
+  expected: number;
+  counted: number;
+  diff: number;
+}
+
+export interface CashClosingBreakdown {
+  cash: CashMethodReconciliation;
+  pix: CashMethodReconciliation;
+  debit: CashMethodReconciliation;
+  credit: CashMethodReconciliation;
+  crediario?: number;
+  total_expected: number;
+  total_counted: number;
+  total_diff: number;
+}
+
 export interface CashRegister {
   id: string;
   company_id: string;
@@ -230,9 +261,13 @@ export interface CashRegister {
   expected_amount: number;
   total_sales_cash: number;
   total_sales_card: number;
+  total_sales_debit?: number;
+  total_sales_credit?: number;
   total_sales_pix: number;
+  total_sales_crediario?: number;
   total_bleeds: number;
   total_supplies: number;
+  closing_breakdown?: CashClosingBreakdown | null;
   notes: string;
   opened_at: string;
   closed_at: string | null;
@@ -270,6 +305,8 @@ export interface Sale {
   user_name: string;
   customer_id: string | null;
   customer_name: string | null;
+  client_sale_id?: string | null;
+  offline_pending?: boolean;
   sale_number: number;
   subtotal: number;
   discount: number;
@@ -280,6 +317,9 @@ export interface Sale {
     change_amount?: number;
     installments?: number;
     table_reference?: string;
+    card_fee_percent?: number;
+    card_fee_amount?: number;
+    card_fee_mode?: 'gross_up' | 'simple';
     mixed_payments?: Array<{
       method: string;
       amount: number;

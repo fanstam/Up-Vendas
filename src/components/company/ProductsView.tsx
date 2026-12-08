@@ -1,7 +1,23 @@
-import { Edit3, FolderPlus, Plus, Search, Trash2, X } from 'lucide-react';
-import React, { useCallback, useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  Barcode,
+  Calculator,
+  Camera,
+  CheckCircle2,
+  Edit3,
+  FolderPlus,
+  Loader2,
+  Plus,
+  Repeat,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, apiFetch, formatBRL } from '../../lib/api';
+import { playScannerBeep } from '../../lib/scannerAudio';
 import type { Category, Company, Product, ProductAttributes } from '../../types/pos';
+import { BarcodeCameraScanner } from './BarcodeCameraScanner';
 
 interface ProductsViewProps {
   company: Company;
@@ -29,13 +45,29 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ company }) => {
   const [costPrice, setCostPrice] = useState(0);
   const [salePrice, setSalePrice] = useState(0);
   const [stockQty, setStockQty] = useState(0);
+  const [restockQty, setRestockQty] = useState(0);
   const [minStock, setMinStock] = useState(5);
   const [attrs, setAttrs] = useState<ProductAttributes>({});
   const [saving, setSaving] = useState(false);
 
+  // Fast Barcode Flow & Continuous Mode
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [checkingBarcode, setCheckingBarcode] = useState(false);
+  const [duplicateMatch, setDuplicateMatch] = useState<Product | null>(null);
+  const [barcodeStatus, setBarcodeStatus] = useState('');
+  const [continuousMode, setContinuousMode] = useState(false);
+  const [modalError, setModalError] = useState('');
+  const [modalNotice, setModalNotice] = useState('');
+  const [feeHelperOpen, setFeeHelperOpen] = useState(false);
+  const [feeHelperPercent, setFeeHelperPercent] = useState('3.49');
+
   // Category Form
   const [catName, setCatName] = useState('');
   const [catType, setCatType] = useState<'product' | 'service'>('product');
+
+  const barcodeInputRef = useRef<HTMLInputElement | null>(null);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const restockInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -57,23 +89,43 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ company }) => {
     loadData();
   }, [loadData]);
 
-  function openNewModal() {
+  function resetNewFormFields(preserveDefaults?: { keepCategoryId?: string; keepItemType?: 'product' | 'service'; keepUnit?: string; keepMinStock?: number }) {
     setEditing(null);
     setName('');
     setSku('');
     setBarcode('');
-    setCategoryId(categories[0]?.id || '');
-    setItemType('product');
-    setUnit(company.segment === 'acougue' ? 'KG' : 'UN');
+    setCategoryId(preserveDefaults?.keepCategoryId ?? categories[0]?.id ?? '');
+    setItemType(preserveDefaults?.keepItemType ?? 'product');
+    setUnit(preserveDefaults?.keepUnit ?? (company.segment === 'acougue' ? 'KG' : 'UN'));
     setCostPrice(0);
     setSalePrice(0);
     setStockQty(0);
-    setMinStock(5);
+    setRestockQty(0);
+    setMinStock(preserveDefaults?.keepMinStock ?? 5);
     setAttrs({});
-    setModalOpen(true);
+    setDuplicateMatch(null);
+    setBarcodeStatus('');
+    setModalError('');
   }
 
-  function openEditModal(p: Product) {
+  function closeProductModal() {
+    setCameraOpen(false);
+    setModalOpen(false);
+  }
+
+  function openNewModal() {
+    resetNewFormFields();
+    setContinuousMode(false);
+    setModalNotice('');
+    setFeeHelperOpen(false);
+    setCameraOpen(false);
+    setModalOpen(true);
+    requestAnimationFrame(() => {
+      setTimeout(() => barcodeInputRef.current?.focus(), 40);
+    });
+  }
+
+  function openEditModal(p: Product, options?: { focusRestock?: boolean }) {
     setEditing(p);
     setName(p.name);
     setSku(p.sku);
@@ -84,26 +136,108 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ company }) => {
     setCostPrice(p.cost_price);
     setSalePrice(p.sale_price);
     setStockQty(p.stock_qty);
+    setRestockQty(0);
     setMinStock(p.min_stock);
     setAttrs(p.attributes || {});
+    setDuplicateMatch(null);
+    setBarcodeStatus('');
+    setModalError('');
+    setModalNotice('');
+    setCameraOpen(false);
     setModalOpen(true);
+    if (options?.focusRestock && p.item_type === 'product') {
+      requestAnimationFrame(() => {
+        setTimeout(() => {
+          restockInputRef.current?.focus();
+          restockInputRef.current?.select();
+        }, 50);
+      });
+    }
   }
+
+  const lookupExistingBarcode = useCallback(
+    async (rawCode: string): Promise<Product | null> => {
+      const code = rawCode.trim();
+      if (!code) return null;
+
+      const localMatch = products.find(
+        (p) => p.barcode.trim().toLowerCase() === code.toLowerCase() && p.id !== editing?.id
+      );
+      if (localMatch) return localMatch;
+
+      try {
+        const res = await apiFetch<{ found: boolean; product: Product | null }>(
+          `/api/company/products/by-barcode?code=${encodeURIComponent(code)}`
+        );
+        if (res.found && res.product && res.product.id !== editing?.id) {
+          return res.product;
+        }
+      } catch {
+        // Keep local match fallback if lookup request fails transiently
+      }
+      return null;
+    },
+    [products, editing?.id]
+  );
+
+  const handleBarcodeResolved = useCallback(
+    async (rawCode: string, options: { moveFocus: boolean; playSound: boolean; keepCameraState?: boolean }) => {
+      const code = rawCode.trim();
+      setBarcode(code);
+      setModalError('');
+      setModalNotice('');
+
+      if (!code) {
+        setDuplicateMatch(null);
+        setBarcodeStatus('');
+        return;
+      }
+
+      setCheckingBarcode(true);
+      try {
+        const existing = await lookupExistingBarcode(code);
+        if (existing) {
+          if (options.playSound) playScannerBeep('duplicate');
+          if (!options.keepCameraState) setCameraOpen(false);
+          setDuplicateMatch(existing);
+          setBarcodeStatus('');
+          return;
+        }
+
+        if (options.playSound) playScannerBeep('success');
+        if (!options.keepCameraState) setCameraOpen(false);
+        setDuplicateMatch(null);
+        setBarcodeStatus(`Código ${code} pronto! Preencha o nome, preço e estoque.`);
+        if (options.moveFocus && !editing) {
+          requestAnimationFrame(() => {
+            nameInputRef.current?.focus();
+          });
+        }
+      } finally {
+        setCheckingBarcode(false);
+      }
+    },
+    [editing, lookupExistingBarcode]
+  );
 
   async function handleSaveProduct(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
     setError('');
+    setModalError('');
+    setModalNotice('');
     try {
       const payload = {
         name,
         sku,
-        barcode,
+        barcode: barcode.trim(),
         category_id: categoryId || null,
         item_type: itemType,
         unit,
         cost_price: Number(costPrice),
         sale_price: Number(salePrice),
         stock_qty: Number(stockQty),
+        restock_qty: editing && itemType === 'product' ? Number(restockQty || 0) : 0,
         min_stock: Number(minStock),
         attributes: attrs,
       };
@@ -112,16 +246,41 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ company }) => {
           method: 'PATCH',
           body: JSON.stringify(payload),
         });
+        closeProductModal();
+        await loadData();
       } else {
-        await apiFetch('/api/company/products', {
+        const created = await apiFetch<Product>('/api/company/products', {
           method: 'POST',
           body: JSON.stringify(payload),
         });
+        await loadData();
+
+        if (continuousMode) {
+          resetNewFormFields({
+            keepCategoryId: categoryId,
+            keepItemType: itemType,
+            keepUnit: unit,
+            keepMinStock: minStock,
+          });
+          setModalNotice(`"${created.name}" salvo com sucesso! Bipe o próximo código de barras.`);
+          requestAnimationFrame(() => {
+            setTimeout(() => barcodeInputRef.current?.focus(), 40);
+          });
+        } else {
+          closeProductModal();
+        }
       }
-      setModalOpen(false);
-      await loadData();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Erro ao salvar item.');
+      if (err instanceof ApiError) {
+        const existingProd = err.data?.existingProduct as Product | undefined;
+        if (err.status === 409 && existingProd) {
+          const full = products.find((p) => p.id === existingProd.id) || existingProd;
+          setDuplicateMatch(full);
+        }
+        setModalError(err.message);
+      } else {
+        setModalError('Erro ao salvar item.');
+      }
     } finally {
       setSaving(false);
     }
@@ -318,19 +477,154 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ company }) => {
               <h3 className="font-display text-lg font-bold">
                 {editing ? `Editar ${editing.name}` : 'Novo Produto ou Serviço'}
               </h3>
-              <button type="button" onClick={() => setModalOpen(false)}>
+              <button type="button" onClick={closeProductModal} className="cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <form onSubmit={handleSaveProduct} className="mt-4 space-y-4">
+              {modalNotice && (
+                <div className="p-3 rounded-lg border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50 dark:bg-emerald-950/30 text-xs text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>{modalNotice}</span>
+                </div>
+              )}
+
+              {modalError && (
+                <div className="p-3 rounded-lg border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 text-xs text-red-700 dark:text-red-300">
+                  {modalError}
+                </div>
+              )}
+
+              {/* Quick Barcode Scanner Section */}
+              <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="product-barcode-input" className="inline-flex items-center gap-1.5 text-xs font-semibold">
+                    <Barcode className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+                    <span>Código de Barras (EAN) · Leitor USB/Bluetooth ou Câmera</span>
+                  </label>
+                  {checkingBarcode && (
+                    <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                      <span>Verificando...</span>
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    id="product-barcode-input"
+                    ref={barcodeInputRef}
+                    value={barcode}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setBarcode(val);
+                      setBarcodeStatus('');
+                      if (duplicateMatch && val.trim().toLowerCase() !== duplicateMatch.barcode.trim().toLowerCase()) {
+                        setDuplicateMatch(null);
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        void handleBarcodeResolved(barcode, { moveFocus: true, playSound: true });
+                      }
+                    }}
+                    onBlur={() => {
+                      if (!editing && barcode.trim() && !cameraOpen) {
+                        void handleBarcodeResolved(barcode, {
+                          moveFocus: false,
+                          playSound: false,
+                          keepCameraState: true,
+                        });
+                      }
+                    }}
+                    placeholder="Bipe o produto aqui ou digite e tecle Enter"
+                    className="flex-1 px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setCameraOpen((prev) => !prev)}
+                    className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                      cameraOpen
+                        ? 'border-teal-600 bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300'
+                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <Camera className="w-4 h-4" />
+                    <span>{cameraOpen ? 'Fechar Câmera' : 'Ler com Câmera'}</span>
+                  </button>
+                </div>
+
+                {cameraOpen && (
+                  <BarcodeCameraScanner
+                    onDetected={(code) => {
+                      void handleBarcodeResolved(code, { moveFocus: true, playSound: true });
+                    }}
+                    onClose={() => setCameraOpen(false)}
+                  />
+                )}
+
+                {duplicateMatch && (
+                  <div className="p-3 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-xs text-amber-900 dark:text-amber-200 space-y-2">
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                      <div>
+                        <div className="font-semibold">
+                          Produto já cadastrado com o código {duplicateMatch.barcode}:
+                        </div>
+                        <div className="mt-0.5">
+                          <strong>{duplicateMatch.name}</strong> · Preço: {formatBRL(duplicateMatch.sale_price)} ·
+                          Estoque atual:{' '}
+                          <span className="font-mono font-semibold">
+                            {duplicateMatch.stock_qty} {duplicateMatch.unit}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-2 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(duplicateMatch, { focusRestock: true })}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-amber-700 hover:bg-amber-800 text-white font-semibold cursor-pointer"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        <span>Abrir para Editar / Repor Estoque</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBarcode('');
+                          setDuplicateMatch(null);
+                          setBarcodeStatus('');
+                          barcodeInputRef.current?.focus();
+                        }}
+                        className="px-3 py-1.5 rounded-md border border-amber-300 dark:border-amber-700 hover:bg-amber-100 dark:hover:bg-amber-900/40 font-medium cursor-pointer"
+                      >
+                        Ler Outro Código
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {barcodeStatus && !duplicateMatch && (
+                  <div className="inline-flex items-center gap-1.5 text-[11px] font-medium text-teal-700 dark:text-teal-400">
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>{barcodeStatus}</span>
+                  </div>
+                )}
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium mb-1">Nome *</label>
+                  <label className="block text-xs font-medium mb-1">Nome do Produto *</label>
                   <input
+                    ref={nameInputRef}
                     required
                     value={name}
                     onChange={(e) => setName(e.target.value)}
+                    placeholder="Ex: Café Torrado 500g"
                     className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
                   />
                 </div>
@@ -374,14 +668,6 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ company }) => {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium mb-1">Código de Barras (EAN)</label>
-                  <input
-                    value={barcode}
-                    onChange={(e) => setBarcode(e.target.value)}
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 font-mono"
-                  />
-                </div>
-                <div>
                   <label className="block text-xs font-medium mb-1">Unidade (UN, KG, CX, L, SRV)</label>
                   <input
                     value={unit}
@@ -401,7 +687,18 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ company }) => {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium mb-1">Preço de Venda (R$) *</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-medium">Preço de Venda (R$) *</label>
+                    <button
+                      type="button"
+                      onClick={() => setFeeHelperOpen((prev) => !prev)}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold hover:underline cursor-pointer"
+                      style={{ color: company.theme_color }}
+                    >
+                      <Calculator className="w-3 h-3" />
+                      <span>Repassar taxa</span>
+                    </button>
+                  </div>
                   <input
                     required
                     type="number"
@@ -411,10 +708,53 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ company }) => {
                     onChange={(e) => setSalePrice(Number(e.target.value))}
                     className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 font-mono"
                   />
+                  {feeHelperOpen && (
+                    <div className="mt-2 p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 space-y-2 text-[11px]">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-600 dark:text-slate-300">Taxa da maquininha (%):</span>
+                        <input
+                          type="number"
+                          min={0.1}
+                          max={30}
+                          step="0.01"
+                          value={feeHelperPercent}
+                          onChange={(e) => setFeeHelperPercent(e.target.value)}
+                          className="w-20 px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono text-right"
+                        />
+                      </div>
+                      {(() => {
+                        const pct = Math.min(30, Math.max(0, Number(feeHelperPercent || 0)));
+                        const base = Number(salePrice || 0);
+                        const suggested = pct > 0 && pct < 100 && base > 0 ? Number((base / (1 - pct / 100)).toFixed(2)) : 0;
+                        return (
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-slate-500">
+                              Para receber {formatBRL(base)} líquido:{' '}
+                              <strong className="font-mono text-slate-900 dark:text-slate-100">
+                                {formatBRL(suggested)}
+                              </strong>
+                            </span>
+                            {suggested > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSalePrice(suggested);
+                                  setFeeHelperOpen(false);
+                                }}
+                                className="px-2 py-1 rounded bg-teal-700 hover:bg-teal-800 text-white font-semibold cursor-pointer whitespace-nowrap"
+                              >
+                                Aplicar
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  )}
                 </div>
                 {itemType === 'product' && (
                   <>
-                    {!editing && (
+                    {!editing ? (
                       <div>
                         <label className="block text-xs font-medium mb-1">Estoque Inicial</label>
                         <input
@@ -423,6 +763,22 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ company }) => {
                           min={0}
                           value={stockQty}
                           onChange={(e) => setStockQty(Number(e.target.value))}
+                          className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 font-mono"
+                        />
+                      </div>
+                    ) : (
+                      <div>
+                        <label className="block text-xs font-medium mb-1">
+                          Repor Estoque (+) · Atual: <span className="font-mono">{stockQty} {unit}</span>
+                        </label>
+                        <input
+                          ref={restockInputRef}
+                          type="number"
+                          step="0.001"
+                          min={0}
+                          value={restockQty}
+                          onChange={(e) => setRestockQty(Number(e.target.value))}
+                          placeholder="0"
                           className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 font-mono"
                         />
                       </div>
@@ -514,22 +870,47 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ company }) => {
                 </div>
               )}
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  style={{ backgroundColor: company.theme_color }}
-                  className="px-4 py-2 rounded-lg text-white text-xs font-semibold cursor-pointer"
-                >
-                  {saving ? 'Salvando...' : 'Salvar Item'}
-                </button>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-slate-200 dark:border-slate-800">
+                {!editing ? (
+                  <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={continuousMode}
+                      onChange={(e) => setContinuousMode(e.target.checked)}
+                      className="rounded border-slate-300 dark:border-slate-600 text-teal-600 focus:ring-teal-500"
+                    />
+                    <Repeat className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                    <span>Cadastrar próximo em seguida</span>
+                  </label>
+                ) : (
+                  <div />
+                )}
+
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={closeProductModal}
+                    className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold cursor-pointer"
+                  >
+                    {continuousMode && !editing ? 'Fechar' : 'Cancelar'}
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={saving || Boolean(duplicateMatch)}
+                    style={{ backgroundColor: company.theme_color }}
+                    className="px-4 py-2 rounded-lg text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    {saving
+                      ? 'Salvando...'
+                      : editing
+                        ? restockQty > 0
+                          ? 'Salvar e Repor Estoque'
+                          : 'Salvar Alterações'
+                        : continuousMode
+                          ? 'Salvar e Próximo'
+                          : 'Salvar Item'}
+                  </button>
+                </div>
               </div>
             </form>
           </div>
@@ -542,7 +923,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ company }) => {
           <div className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
               <h3 className="font-display text-lg font-bold">Categorias do Negócio</h3>
-              <button type="button" onClick={() => setCatModalOpen(false)}>
+              <button type="button" onClick={() => setCatModalOpen(false)} className="cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>

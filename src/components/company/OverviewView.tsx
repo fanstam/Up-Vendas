@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowRight, ShoppingCart, Wallet } from 'lucide-react';
+import { AlertTriangle, ArrowRight, ShoppingCart, TrendingUp, Users, Wallet } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { ApiError, apiFetch, formatBRL, formatDateTime, formatShortDate } from '../../lib/api';
 import type { Company } from '../../types/pos';
@@ -18,6 +18,8 @@ interface CompanyDashboardData {
     lowStockCount: number;
     productsCount: number;
     customersCount: number;
+    totalReceivable?: number;
+    debtorsCount?: number;
   };
   activeRegister: {
     id: string;
@@ -35,7 +37,7 @@ interface CompanyDashboardData {
   }>;
   revenueByDay: Array<{ date: string; sales_count: number; revenue: number }>;
   paymentBreakdown: Array<{ payment_method: string; count: number; total: number }>;
-  topProducts: Array<{ product_name: string; qty_sold: number; revenue: number }>;
+  topProducts: Array<{ product_name: string; unit?: string; qty_sold: number; revenue: number }>;
   recentSales: Array<{
     id: string;
     sale_number: number;
@@ -65,7 +67,10 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ company, onNavigate 
     return (
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {[1, 2, 3, 4].map((i) => (
-          <div key={i} className="h-28 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 animate-pulse" />
+          <div
+            key={i}
+            className="h-28 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 animate-pulse"
+          />
         ))}
       </div>
     );
@@ -80,6 +85,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ company, onNavigate 
   }
 
   const maxDayRev = Math.max(1, ...data.revenueByDay.map((d) => d.revenue));
+  const maxTopQty = Math.max(1, ...data.topProducts.map((t) => Number(t.qty_sold || 0)));
+  const totalReceivable = Number(data.kpis.totalReceivable || 0);
+  const debtorsCount = Number(data.kpis.debtorsCount || 0);
 
   return (
     <div className="space-y-6">
@@ -139,12 +147,27 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ company, onNavigate 
         </div>
 
         <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Ticket Médio</div>
-          <div className="mt-2 font-display text-2xl font-bold tabular-nums">
-            {formatBRL(data.kpis.avgTicket)}
+          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Crediário a Receber</div>
+          <div
+            className={`mt-2 font-display text-2xl font-bold tabular-nums ${
+              totalReceivable > 0 ? 'text-amber-600 dark:text-amber-400' : ''
+            }`}
+          >
+            {formatBRL(totalReceivable)}
           </div>
-          <div className="mt-1.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-            {data.kpis.customersCount} clientes cadastrados
+          <div className="mt-1.5 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+            <span>{debtorsCount} cliente(s) em aberto</span>
+            {company.features.customers && (
+              <button
+                type="button"
+                onClick={() => onNavigate('customers')}
+                className="font-semibold hover:underline inline-flex items-center gap-1 cursor-pointer"
+                style={{ color: company.theme_color }}
+              >
+                <Users className="w-3 h-3" />
+                <span>Cobrar</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -158,49 +181,110 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ company, onNavigate 
             {data.kpis.lowStockCount}
           </div>
           <div className="mt-1.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-            {data.kpis.productsCount} itens no catálogo
+            Ticket médio: {formatBRL(data.kpis.avgTicket)}
           </div>
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Revenue Bar Chart */}
-        <div className="lg:col-span-7 p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-          <h2 className="font-display text-base font-bold">Evolução de Vendas (Últimos Dias)</h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mb-6">
-            Receita diária das vendas concluídas
-          </p>
-          {data.revenueByDay.length === 0 ? (
-            <div className="h-44 flex items-center justify-center text-xs text-slate-500">
-              Realize vendas no PDV para visualizar o gráfico de desempenho.
+        {/* Left: Revenue Bar Chart + Top Selling Products Ranking */}
+        <div className="lg:col-span-7 space-y-6">
+          <div className="p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+            <h2 className="font-display text-base font-bold">Evolução de Vendas (Últimos Dias)</h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mb-6">
+              Receita diária das vendas concluídas
+            </p>
+            {data.revenueByDay.length === 0 ? (
+              <div className="h-44 flex items-center justify-center text-xs text-slate-500">
+                Realize vendas no PDV para visualizar o gráfico de desempenho.
+              </div>
+            ) : (
+              <div className="h-48 flex items-end gap-2">
+                {data.revenueByDay.map((d) => {
+                  const h = Math.max(8, Math.round((d.revenue / maxDayRev) * 100));
+                  return (
+                    <div key={d.date} className="flex-1 flex flex-col items-center gap-2 min-w-0 group">
+                      <div className="text-[11px] font-mono tabular-nums text-slate-500 opacity-0 group-hover:opacity-100 transition-opacity truncate">
+                        {formatBRL(d.revenue)}
+                      </div>
+                      <div className="w-full h-32 flex items-end justify-center">
+                        <div
+                          style={{ height: `${h}%`, backgroundColor: company.theme_color }}
+                          className="w-full max-w-[30px] rounded-t-md"
+                          title={`${formatShortDate(d.date)}: ${formatBRL(d.revenue)} (${d.sales_count} vendas)`}
+                        />
+                      </div>
+                      <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                        {formatShortDate(d.date)}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Ranking dos Produtos Mais Vendidos */}
+          <div className="p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="font-display text-base font-bold flex items-center gap-2">
+                <TrendingUp className="w-4 h-4" style={{ color: company.theme_color }} />
+                <span>Ranking dos Produtos Mais Vendidos</span>
+              </h2>
+              <button
+                type="button"
+                onClick={() => onNavigate('reports')}
+                className="text-xs font-semibold hover:underline inline-flex items-center gap-1 cursor-pointer"
+                style={{ color: company.theme_color }}
+              >
+                <span>Ver relatórios</span>
+                <ArrowRight className="w-3 h-3" />
+              </button>
             </div>
-          ) : (
-            <div className="h-48 flex items-end gap-2">
-              {data.revenueByDay.map((d) => {
-                const h = Math.max(8, Math.round((d.revenue / maxDayRev) * 100));
-                return (
-                  <div key={d.date} className="flex-1 flex flex-col items-center gap-2 min-w-0 group">
-                    <div className="text-[11px] font-mono tabular-nums text-slate-500 opacity-0 group-hover:opacity-100 transition-opacity truncate">
-                      {formatBRL(d.revenue)}
+            {data.topProducts.length === 0 ? (
+              <div className="py-6 text-xs text-slate-500 text-center">
+                Registre vendas para montar o ranking dos campeões de venda.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {data.topProducts.map((tp, idx) => {
+                  const pct = Math.max(6, Math.round((Number(tp.qty_sold || 0) / maxTopQty) * 100));
+                  return (
+                    <div key={tp.product_name} className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-3 text-xs">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className={`w-5 h-5 rounded-md font-mono font-bold text-[11px] flex items-center justify-center shrink-0 ${
+                              idx === 0
+                                ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                                : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                            }`}
+                          >
+                            #{idx + 1}
+                          </span>
+                          <span className="font-semibold truncate">{tp.product_name}</span>
+                        </div>
+                        <div className="shrink-0 font-mono tabular-nums text-right">
+                          <span className="font-bold">{tp.qty_sold}</span>{' '}
+                          <span className="text-slate-500">{tp.unit || 'UN'}</span> ·{' '}
+                          <span className="font-semibold">{formatBRL(tp.revenue)}</span>
+                        </div>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                        <div
+                          style={{ width: `${pct}%`, backgroundColor: company.theme_color }}
+                          className="h-full rounded-full"
+                        />
+                      </div>
                     </div>
-                    <div className="w-full h-32 flex items-end justify-center">
-                      <div
-                        style={{ height: `${h}%`, backgroundColor: company.theme_color }}
-                        className="w-full max-w-[30px] rounded-t-md"
-                        title={`${formatShortDate(d.date)}: ${formatBRL(d.revenue)} (${d.sales_count} vendas)`}
-                      />
-                    </div>
-                    <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                      {formatShortDate(d.date)}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
 
-        {/* Payment Breakdown & Low Stock */}
+        {/* Right: Payment Breakdown & Visual Low Stock Alerts */}
         <div className="lg:col-span-5 space-y-6">
           <div className="p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
             <h2 className="font-display text-base font-bold mb-4">Formas de Pagamento</h2>
@@ -234,11 +318,17 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ company, onNavigate 
             )}
           </div>
 
-          <div className="p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+          <div
+            className={`p-6 rounded-xl border bg-white dark:bg-slate-900 ${
+              data.lowStockProducts.length > 0
+                ? 'border-amber-300 dark:border-amber-900/60'
+                : 'border-slate-200 dark:border-slate-800'
+            }`}
+          >
             <div className="flex items-center justify-between mb-3">
               <h2 className="font-display text-base font-bold flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 text-amber-500" />
-                <span>Estoque Baixo</span>
+                <span>Alertas de Estoque Mínimo</span>
               </h2>
               <button
                 type="button"
@@ -246,22 +336,53 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ company, onNavigate 
                 className="text-xs font-semibold hover:underline inline-flex items-center gap-1 cursor-pointer"
                 style={{ color: company.theme_color }}
               >
-                <span>Gerenciar</span>
+                <span>Repor</span>
                 <ArrowRight className="w-3 h-3" />
               </button>
             </div>
             {data.lowStockProducts.length === 0 ? (
               <div className="text-xs text-slate-500">Todos os produtos estão acima do estoque mínimo.</div>
             ) : (
-              <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
-                {data.lowStockProducts.slice(0, 4).map((p) => (
-                  <div key={p.id} className="py-2 flex items-center justify-between gap-2">
-                    <span className="truncate font-medium">{p.name}</span>
-                    <span className="font-mono tabular-nums text-amber-600 dark:text-amber-400 shrink-0">
-                      {p.stock_qty} / mín {p.min_stock} {p.unit}
-                    </span>
-                  </div>
-                ))}
+              <div className="space-y-2.5 text-xs">
+                {data.lowStockProducts.slice(0, 6).map((p) => {
+                  const isOut = p.stock_qty <= 0;
+                  const fillPct =
+                    p.min_stock > 0 ? Math.min(100, Math.max(4, Math.round((p.stock_qty / p.min_stock) * 100))) : 0;
+
+                  return (
+                    <div
+                      key={p.id}
+                      className={`p-2.5 rounded-lg border ${
+                        isOut
+                          ? 'border-red-200 dark:border-red-900/50 bg-red-50/70 dark:bg-red-950/20'
+                          : 'border-amber-200 dark:border-amber-900/40 bg-amber-50/60 dark:bg-amber-950/20'
+                      } space-y-1.5`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate font-semibold">{p.name}</span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase shrink-0 ${
+                            isOut
+                              ? 'bg-red-600 text-white'
+                              : 'bg-amber-600 text-white'
+                          }`}
+                        >
+                          {isOut ? 'Esgotado' : 'Mínimo'}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                        <span>Atual: {p.stock_qty} {p.unit}</span>
+                        <span>Mínimo: {p.min_stock} {p.unit}</span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-white/80 dark:bg-slate-800 overflow-hidden">
+                        <div
+                          style={{ width: `${isOut ? 4 : fillPct}%` }}
+                          className={`h-full rounded-full ${isOut ? 'bg-red-600' : 'bg-amber-500'}`}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
