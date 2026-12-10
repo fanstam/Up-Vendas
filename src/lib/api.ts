@@ -14,13 +14,72 @@ export class ApiError extends Error {
   hint?: string;
   data?: Record<string, unknown>;
 
-  constructor(message: string, status: number, data?: Record<string, unknown>) {
+  constructor(
+    message: string,
+    status: number,
+    data?: Record<string, unknown>,
+    fallbackCode?: string,
+    fallbackHint?: string
+  ) {
     super(message);
     this.status = status;
     this.data = data;
-    this.code = typeof data?.code === 'string' ? data.code : undefined;
-    this.hint = typeof data?.hint === 'string' ? data.hint : undefined;
+
+    const nestedErr =
+      data?.error && typeof data.error === 'object' && !Array.isArray(data.error)
+        ? (data.error as Record<string, unknown>)
+        : undefined;
+
+    this.code =
+      typeof data?.code === 'string' && data.code.trim()
+        ? data.code.trim()
+        : typeof nestedErr?.code === 'string' && nestedErr.code.trim()
+          ? nestedErr.code.trim()
+          : fallbackCode;
+
+    this.hint =
+      typeof data?.hint === 'string' && data.hint.trim()
+        ? data.hint.trim()
+        : fallbackHint;
   }
+}
+
+function summarizeNonJsonError(status: number, text: string, contentType: string): {
+  message: string;
+  code: string;
+  hint: string;
+} {
+  const plain = text
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (/FUNCTION_INVOCATION_FAILED/i.test(plain)) {
+    return {
+      message: `Falha na execução da função serverless na Vercel (HTTP ${status} — FUNCTION_INVOCATION_FAILED).`,
+      code: 'VERCEL_FUNCTION_INVOCATION_FAILED',
+      hint: 'Abra Deployments > Logs (Functions /api) na Vercel para ver o stack trace de inicialização e confira TURSO_DATABASE_URL, TURSO_AUTH_TOKEN e SESSION_SECRET.',
+    };
+  }
+
+  if (/ERR_MODULE_NOT_FOUND|Cannot find module|Cannot find package/i.test(plain)) {
+    return {
+      message: `Erro ao carregar dependência da API na Vercel (HTTP ${status}).`,
+      code: 'VERCEL_MODULE_NOT_FOUND',
+      hint: 'Verifique os Function Logs de /api na Vercel para confirmar o módulo não encontrado no build.',
+    };
+  }
+
+  const snippet = plain && !contentType.includes('text/html') ? plain.slice(0, 180) : '';
+  return {
+    message: snippet
+      ? `Falha no servidor (HTTP ${status}): ${snippet}`
+      : `Falha no servidor (HTTP ${status}) sem resposta JSON válida.`,
+    code: `VERCEL_HTTP_${status}_NON_JSON`,
+    hint: 'Verifique os Function Logs de /api na Vercel e confirme TURSO_DATABASE_URL, TURSO_AUTH_TOKEN e SESSION_SECRET nas variáveis de ambiente.',
+  };
 }
 
 export async function apiFetch<T>(
@@ -60,17 +119,16 @@ export async function apiFetch<T>(
       parsed = JSON.parse(text);
     } catch {
       if (!res.ok) {
-        const fallbackMsg =
-          res.status >= 500
-            ? `Falha no servidor (HTTP ${res.status}). Verifique a conexão com o banco Turso e as variáveis de ambiente na Vercel.`
-            : `Erro HTTP ${res.status}`;
-        throw new ApiError(fallbackMsg, res.status);
+        const info = summarizeNonJsonError(res.status, text, contentType);
+        throw new ApiError(info.message, res.status, undefined, info.code, info.hint);
       }
       throw new ApiError(
         contentType.includes('text/html')
           ? 'O servidor retornou HTML em vez de JSON. Atualize a página e tente novamente.'
           : 'Resposta inválida do servidor (formato JSON esperado).',
-        res.status
+        res.status,
+        undefined,
+        'INVALID_JSON_RESPONSE'
       );
     }
   }
@@ -81,17 +139,47 @@ export async function apiFetch<T>(
       : undefined;
 
   if (!res.ok) {
-    const message =
+    const nestedErr =
+      parsedRecord?.error && typeof parsedRecord.error === 'object' && !Array.isArray(parsedRecord.error)
+        ? (parsedRecord.error as Record<string, unknown>)
+        : undefined;
+
+    const rawErrorString =
       typeof parsedRecord?.error === 'string' && parsedRecord.error.trim()
-        ? parsedRecord.error
-        : res.status >= 500
-          ? `Falha no servidor (HTTP ${res.status}). Verifique a conexão com o banco de dados.`
-          : `Erro HTTP ${res.status}`;
-    throw new ApiError(message, res.status, parsedRecord);
+        ? parsedRecord.error.trim()
+        : typeof nestedErr?.message === 'string' && nestedErr.message.trim()
+          ? nestedErr.message.trim()
+          : typeof parsedRecord?.message === 'string' && parsedRecord.message.trim()
+            ? parsedRecord.message.trim()
+            : '';
+
+    const rawCode =
+      typeof parsedRecord?.code === 'string' && parsedRecord.code.trim()
+        ? parsedRecord.code.trim()
+        : typeof nestedErr?.code === 'string' && nestedErr.code.trim()
+          ? nestedErr.code.trim()
+          : !text
+            ? `VERCEL_HTTP_${res.status}_EMPTY`
+            : `HTTP_${res.status}`;
+
+    const message = rawErrorString
+      ? nestedErr
+        ? `Falha na plataforma/função serverless (HTTP ${res.status}): ${rawErrorString}`
+        : rawErrorString
+      : !text
+        ? `Falha no servidor (HTTP ${res.status}) com resposta vazia.`
+        : `Falha no servidor (HTTP ${res.status}).`;
+
+    const fallbackHint =
+      nestedErr || !text || res.status >= 500
+        ? 'Verifique os Function Logs de /api na Vercel e confirme TURSO_DATABASE_URL, TURSO_AUTH_TOKEN e SESSION_SECRET.'
+        : undefined;
+
+    throw new ApiError(message, res.status, parsedRecord, rawCode, fallbackHint);
   }
 
   if (!text || parsed === undefined) {
-    throw new ApiError('Resposta vazia do servidor.', res.status);
+    throw new ApiError('Resposta vazia do servidor.', res.status, undefined, 'EMPTY_RESPONSE');
   }
 
   return parsed as T;

@@ -1,7 +1,6 @@
 import { createClient as createLibsqlClient, type Client as LibsqlClient, type InValue } from '@libsql/client/web';
 import crypto from 'crypto';
 import fs from 'fs';
-import { createRequire } from 'module';
 import path from 'path';
 import type {
   BusinessSegment,
@@ -136,6 +135,10 @@ export function classifyDatabaseError(err: unknown): ClassifiedDatabaseError {
     };
   }
 
+  const errName =
+    err && typeof err === 'object' && 'name' in err && typeof (err as { name?: unknown }).name === 'string'
+      ? (err as { name: string }).name
+      : '';
   const rawCode =
     err && typeof err === 'object' && 'code' in err && typeof (err as { code?: unknown }).code === 'string'
       ? (err as { code: string }).code
@@ -145,7 +148,30 @@ export function classifyDatabaseError(err: unknown): ClassifiedDatabaseError {
     err && typeof err === 'object' && 'cause' in err && (err as { cause?: unknown }).cause instanceof Error
       ? (err as { cause: Error }).cause.message
       : '';
-  const combined = `${rawCode} ${rawMessage} ${causeMsg}`.toLowerCase();
+  const combined = `${errName} ${rawCode} ${rawMessage} ${causeMsg}`.toLowerCase();
+
+  if (
+    combined.includes('url_scheme_not_supported') ||
+    combined.includes('url_invalid') ||
+    combined.includes('err_invalid_url') ||
+    combined.includes('invalid url')
+  ) {
+    return {
+      status: 503,
+      code: 'TURSO_URL_INVALID',
+      message: 'A variável TURSO_DATABASE_URL está inválida ou usa protocolo não suportado.',
+      hint: 'Use libsql://seu-banco-sua-org.turso.io ou https://seu-banco-sua-org.turso.io nas Environment Variables da Vercel.',
+    };
+  }
+
+  if (combined.includes('websockets_not_supported')) {
+    return {
+      status: 503,
+      code: 'TURSO_WEBSOCKET_UNSUPPORTED',
+      message: 'O ambiente serverless não suportou WebSocket para a URL configurada no Turso.',
+      hint: 'Altere TURSO_DATABASE_URL de wss:// para https:// (ou libsql://) nas Environment Variables da Vercel.',
+    };
+  }
 
   if (
     combined.includes('401') ||
@@ -180,6 +206,20 @@ export function classifyDatabaseError(err: unknown): ClassifiedDatabaseError {
   }
 
   if (
+    combined.includes('certificate') ||
+    combined.includes('err_tls') ||
+    combined.includes('ssl') ||
+    combined.includes('tls')
+  ) {
+    return {
+      status: 503,
+      code: 'TURSO_TLS_ERROR',
+      message: 'Erro TLS/SSL ao conectar ao banco Turso.',
+      hint: 'Confirme se TURSO_DATABASE_URL aponta para o domínio oficial *.turso.io via libsql:// ou https://.',
+    };
+  }
+
+  if (
     combined.includes('fetch failed') ||
     combined.includes('enotfound') ||
     combined.includes('econnrefused') ||
@@ -189,13 +229,17 @@ export function classifyDatabaseError(err: unknown): ClassifiedDatabaseError {
     combined.includes('websocket') ||
     combined.includes('network') ||
     combined.includes('socket') ||
-    combined.includes('http status 502') ||
-    combined.includes('http status 503') ||
-    combined.includes('http status 504')
+    combined.includes('http_status') ||
+    combined.includes('http status') ||
+    combined.includes('server_error') ||
+    combined.includes('proto_error') ||
+    errName === 'LibsqlError'
   ) {
+    const safeLibsqlSuffix =
+      rawCode && /^[A-Z0-9_]{3,32}$/.test(rawCode) ? `TURSO_${rawCode}` : 'TURSO_CONNECTION_FAILED';
     return {
       status: 503,
-      code: 'TURSO_CONNECTION_FAILED',
+      code: safeLibsqlSuffix,
       message: 'Não foi possível conectar ao banco Turso a partir da função serverless.',
       hint: 'Verifique TURSO_DATABASE_URL, TURSO_AUTH_TOKEN e se o banco Turso não está pausado ou com restrição de rede.',
     };
@@ -285,9 +329,10 @@ function withLocalTxLock<T>(fn: () => Promise<T>): Promise<T> {
   return next;
 }
 
-function getBackend():
+async function getBackend(): Promise<
   | { kind: 'turso'; client: LibsqlClient }
-  | { kind: 'sqlite'; sqlite: BetterSqliteLike } {
+  | { kind: 'sqlite'; sqlite: BetterSqliteLike }
+> {
   const turso = getTursoConfig();
   if (turso) {
     validateTursoConfig(turso);
@@ -313,8 +358,14 @@ function getBackend():
   }
 
   if (!localSqliteInstance) {
-    const req = createRequire(import.meta.url);
-    const BetterSqlite3 = req('better-sqlite3') as new (filePath: string) => BetterSqliteLike;
+    const sqlitePkg = 'better-sqlite3';
+    const sqliteMod = (await import(/* @vite-ignore */ sqlitePkg)) as {
+      default?: new (filePath: string) => BetterSqliteLike;
+    };
+    const BetterSqlite3 =
+      typeof sqliteMod.default === 'function'
+        ? sqliteMod.default
+        : (sqliteMod as unknown as new (filePath: string) => BetterSqliteLike);
     const dataDir = path.resolve(process.cwd(), 'data');
     fs.mkdirSync(dataDir, { recursive: true });
     const dbPath = path.join(dataDir, 'orbe_pdv.db');
@@ -352,7 +403,7 @@ export const db: DbAdapter = {
   },
 
   async get<T = Record<string, unknown>>(sql: string, ...args: unknown[]): Promise<T | undefined> {
-    const backend = getBackend();
+    const backend = await getBackend();
     if (backend.kind === 'turso') {
       const res = await backend.client.execute({ sql, args: args.map(toSqlArg) });
       const rows = normalizeLibsqlRows<T>(res as unknown as { columns: string[]; rows: Array<Record<string, unknown>> });
@@ -362,7 +413,7 @@ export const db: DbAdapter = {
   },
 
   async all<T = Record<string, unknown>>(sql: string, ...args: unknown[]): Promise<T[]> {
-    const backend = getBackend();
+    const backend = await getBackend();
     if (backend.kind === 'turso') {
       const res = await backend.client.execute({ sql, args: args.map(toSqlArg) });
       return normalizeLibsqlRows<T>(res as unknown as { columns: string[]; rows: Array<Record<string, unknown>> });
@@ -371,7 +422,7 @@ export const db: DbAdapter = {
   },
 
   async run(sql: string, ...args: unknown[]): Promise<DbRunResult> {
-    const backend = getBackend();
+    const backend = await getBackend();
     if (backend.kind === 'turso') {
       const res = await backend.client.execute({ sql, args: args.map(toSqlArg) });
       return {
@@ -383,7 +434,7 @@ export const db: DbAdapter = {
   },
 
   async exec(sql: string): Promise<void> {
-    const backend = getBackend();
+    const backend = await getBackend();
     if (backend.kind === 'turso') {
       await backend.client.executeMultiple(sql);
       return;
@@ -392,7 +443,7 @@ export const db: DbAdapter = {
   },
 
   async transaction<T>(fn: (tx: DbQueryExecutor) => Promise<T>): Promise<T> {
-    const backend = getBackend();
+    const backend = await getBackend();
     if (backend.kind === 'turso') {
       const tx = await backend.client.transaction('write');
       const txExecutor: DbQueryExecutor = {
@@ -530,7 +581,7 @@ async function ensurePersistedSessionSecret(): Promise<void> {
 }
 
 export async function ensureMasterConfigTables(): Promise<void> {
-  getBackend();
+  await getBackend();
   await db.exec(`
     CREATE TABLE IF NOT EXISTS platform_config (
       id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -572,7 +623,7 @@ export async function initSchema(): Promise<void> {
   }
 
   initPromise = (async () => {
-    getBackend();
+    await getBackend();
 
     // Fast path for warm/subsequent serverless cold starts after initial schema migration
     try {

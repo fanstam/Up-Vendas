@@ -53,9 +53,20 @@ export function createApiApp(): Express {
 
   app.use(
     '/api',
-    asyncHandler(async (_req, _res, next) => {
-      await initSchema();
-      next();
+    asyncHandler(async (_req, res, next) => {
+      try {
+        await initSchema();
+        next();
+      } catch (err) {
+        safeLogError('API_DB_INIT_ERROR', err);
+        if (res.headersSent) return;
+        const classified = classifyDatabaseError(err);
+        res.status(classified.status).json({
+          error: classified.message,
+          code: classified.code,
+          ...(classified.hint ? { hint: classified.hint } : {}),
+        });
+      }
     })
   );
 

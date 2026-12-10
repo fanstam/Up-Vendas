@@ -220,6 +220,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         setMasterStatusError({
           message: 'Não foi possível verificar o status do acesso Master no servidor.',
           code: 'MASTER_STATUS_UNREACHABLE',
+          hint: 'Verifique sua conexão com a internet ou os logs da função /api na Vercel.',
         });
       }
     } finally {
