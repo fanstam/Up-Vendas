@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type Response } from 'express';
 import {
   type AuthenticatedRequest,
   clearSessionCookie,
@@ -9,10 +9,17 @@ import {
   timingSafeStringEqual,
   verifyPassword,
 } from '../auth';
-import { db, logAudit, mapCompanyRow, mapUserRow } from '../db';
+import {
+  classifyDatabaseError,
+  db,
+  ensureMasterSetupReady,
+  logAudit,
+  mapCompanyRow,
+  mapUserRow,
+} from '../db';
 import { createRateLimiter } from '../middleware/security';
 import { asyncHandler } from '../utils/asyncHandler';
-import { isValidEmail, safeLogInfo, safeLogWarn } from '../utils/safeLog';
+import { isValidEmail, safeLogError, safeLogInfo, safeLogWarn } from '../utils/safeLog';
 
 export const authRouter = Router();
 
@@ -37,6 +44,17 @@ function normalizeEnvCredential(raw: string | undefined, keyName?: string): stri
     return '';
   }
   return cleaned;
+}
+
+function respondMasterRouteError(res: Response, err: unknown, logTag: string): void {
+  safeLogError(logTag, err);
+  if (res.headersSent) return;
+  const classified = classifyDatabaseError(err);
+  res.status(classified.status).json({
+    error: classified.message,
+    code: classified.code,
+    ...(classified.hint ? { hint: classified.hint } : {}),
+  });
 }
 
 async function getMasterConfig(): Promise<{
@@ -67,13 +85,18 @@ async function getMasterConfig(): Promise<{
 authRouter.get(
   '/master-status',
   asyncHandler(async (_req, res) => {
-    const cfg = await getMasterConfig();
-    res.json({
-      envConfigured: Boolean(cfg.envPassword),
-      requireEmail: Boolean(cfg.envPassword && cfg.envEmail),
-      claimed: cfg.claimed || Boolean(cfg.envPassword),
-      masterEmail: cfg.storedEmail || '',
-    });
+    try {
+      await ensureMasterSetupReady();
+      const cfg = await getMasterConfig();
+      res.json({
+        envConfigured: Boolean(cfg.envPassword),
+        requireEmail: Boolean(cfg.envPassword && cfg.envEmail),
+        claimed: cfg.claimed || Boolean(cfg.envPassword),
+        masterEmail: cfg.storedEmail || '',
+      });
+    } catch (err) {
+      respondMasterRouteError(res, err, 'AUTH_MASTER_STATUS_ERROR');
+    }
   })
 );
 
@@ -81,60 +104,134 @@ authRouter.post(
   '/master-claim',
   authRateLimiter,
   asyncHandler(async (req, res) => {
-    const cfg = await getMasterConfig();
-    if (cfg.envPassword || cfg.claimed) {
-      res.status(409).json({
-        error: 'O acesso Master Admin já foi configurado. Utilize o login normalmente.',
+    try {
+      if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+        res.status(400).json({
+          error: 'Dados de entrada inválidos. Envie e-mail e senha no corpo JSON da requisição.',
+          code: 'INVALID_BODY',
+        });
+        return;
+      }
+
+      const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+      const password = typeof req.body.password === 'string' ? req.body.password : '';
+      const confirmCandidate =
+        typeof req.body.confirmPassword === 'string'
+          ? req.body.confirmPassword
+          : typeof req.body.passwordConfirm === 'string'
+            ? req.body.passwordConfirm
+            : undefined;
+
+      if (!email) {
+        res.status(400).json({
+          error: 'Informe o e-mail do Administrador Master.',
+          code: 'EMAIL_REQUIRED',
+        });
+        return;
+      }
+
+      if (!isValidEmail(email)) {
+        res.status(400).json({
+          error: 'Informe um e-mail válido para o Administrador Master.',
+          code: 'INVALID_EMAIL',
+        });
+        return;
+      }
+
+      if (!password || password.length < 6) {
+        res.status(400).json({
+          error: 'A senha Master deve ter pelo menos 6 caracteres.',
+          code: 'PASSWORD_TOO_SHORT',
+        });
+        return;
+      }
+
+      if (password.length > 128) {
+        res.status(400).json({
+          error: 'A senha Master não pode ultrapassar 128 caracteres.',
+          code: 'PASSWORD_TOO_LONG',
+        });
+        return;
+      }
+
+      if (confirmCandidate !== undefined && confirmCandidate !== password) {
+        res.status(400).json({
+          error: 'A confirmação de senha não confere com a senha Master informada.',
+          code: 'PASSWORD_MISMATCH',
+        });
+        return;
+      }
+
+      await ensureMasterSetupReady();
+
+      const cfg = await getMasterConfig();
+      if (cfg.envPassword || cfg.claimed) {
+        res.status(409).json({
+          error: 'O acesso Master Admin já foi configurado. Utilize o login normalmente.',
+          code: 'MASTER_ALREADY_CONFIGURED',
+        });
+        return;
+      }
+
+      const { hash, salt } = hashPassword(password);
+      const now = new Date().toISOString();
+
+      await db.run(
+        `INSERT OR IGNORE INTO platform_config (id, master_email, master_password_hash, master_salt, session_secret, schema_version, updated_at)
+         VALUES (1, '', '', '', '', 0, ?)`,
+        now
+      );
+
+      const result = await db.run(
+        `UPDATE platform_config
+         SET master_email = ?, master_password_hash = ?, master_salt = ?, updated_at = ?
+         WHERE id = 1 AND (master_password_hash = '' OR master_password_hash IS NULL)`,
+        email,
+        hash,
+        salt,
+        now
+      );
+
+      if (result.changes === 0) {
+        res.status(409).json({
+          error: 'O acesso Master Admin já foi reivindicado.',
+          code: 'MASTER_ALREADY_CLAIMED',
+        });
+        return;
+      }
+
+      try {
+        await logAudit(
+          null,
+          email,
+          'master',
+          'Configuração Inicial Master',
+          'Credencial Master Admin registrada na plataforma.'
+        );
+      } catch (auditErr) {
+        safeLogWarn('AUTH_MASTER_CLAIM_AUDIT_WARN', 'Configuração Master salva, mas falha ao gravar log de auditoria.', {
+          reason: auditErr instanceof Error ? auditErr.message : String(auditErr),
+        });
+      }
+
+      safeLogInfo('AUTH_MASTER_CLAIM', 'Credencial Master Admin configurada.', { email });
+
+      const token = signToken({
+        sub: 'master',
+        mode: 'master',
+        role: 'master',
+        email,
       });
-      return;
+
+      setSessionCookie(res, token);
+      res.json({
+        mode: 'master',
+        token,
+        masterEmail: email,
+      });
+    } catch (err) {
+      respondMasterRouteError(res, err, 'AUTH_MASTER_CLAIM_ERROR');
     }
-
-    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-    const password = typeof req.body?.password === 'string' ? req.body.password : '';
-
-    if (!isValidEmail(email)) {
-      res.status(400).json({ error: 'Informe um e-mail válido para o Administrador Master.' });
-      return;
-    }
-    if (password.length < 6) {
-      res.status(400).json({ error: 'A senha Master deve ter pelo menos 6 caracteres.' });
-      return;
-    }
-
-    const { hash, salt } = hashPassword(password);
-    const now = new Date().toISOString();
-
-    const result = await db.run(
-      `UPDATE platform_config
-       SET master_email = ?, master_password_hash = ?, master_salt = ?, updated_at = ?
-       WHERE id = 1 AND (master_password_hash = '' OR master_password_hash IS NULL)`,
-      email,
-      hash,
-      salt,
-      now
-    );
-
-    if (result.changes === 0) {
-      res.status(409).json({ error: 'O acesso Master Admin já foi reivindicado.' });
-      return;
-    }
-
-    await logAudit(null, email, 'master', 'Configuração Inicial Master', 'Credencial Master Admin registrada na plataforma.');
-    safeLogInfo('AUTH_MASTER_CLAIM', 'Credencial Master Admin configurada.', { email });
-
-    const token = signToken({
-      sub: 'master',
-      mode: 'master',
-      role: 'master',
-      email,
-    });
-
-    setSessionCookie(res, token);
-    res.json({
-      mode: 'master',
-      token,
-      masterEmail: email,
-    });
   })
 );
 
@@ -142,64 +239,94 @@ authRouter.post(
   '/master-login',
   authRateLimiter,
   asyncHandler(async (req, res) => {
-    const cfg = await getMasterConfig();
-    if (!cfg.envPassword && !cfg.claimed) {
-      res.status(403).json({
-        error: 'Acesso Master ainda não configurado. Defina a senha inicial primeiro.',
-        needsClaim: true,
+    try {
+      if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+        res.status(400).json({
+          error: 'Dados de entrada inválidos para autenticação Master.',
+          code: 'INVALID_BODY',
+        });
+        return;
+      }
+
+      await ensureMasterSetupReady();
+      const cfg = await getMasterConfig();
+      if (!cfg.envPassword && !cfg.claimed) {
+        res.status(403).json({
+          error: 'Acesso Master ainda não configurado. Defina a senha inicial primeiro.',
+          code: 'MASTER_NOT_CONFIGURED',
+          needsClaim: true,
+        });
+        return;
+      }
+
+      const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+      const password = typeof req.body.password === 'string' ? req.body.password : '';
+
+      if (!password) {
+        res.status(400).json({
+          error: 'Informe a senha de Administrador Master.',
+          code: 'PASSWORD_REQUIRED',
+        });
+        return;
+      }
+
+      if (cfg.envPassword && cfg.envEmail && !email) {
+        res.status(400).json({
+          error: 'Informe o e-mail do Administrador Master.',
+          code: 'EMAIL_REQUIRED',
+        });
+        return;
+      }
+
+      let valid = false;
+      if (cfg.envPassword) {
+        valid = timingSafeStringEqual(password, cfg.envPassword);
+        if (valid && cfg.envEmail && email !== cfg.envEmail) {
+          valid = false;
+        }
+      } else {
+        valid = verifyPassword(password, cfg.storedHash, cfg.storedSalt);
+        if (valid && cfg.storedEmail && email && email !== cfg.storedEmail) {
+          valid = false;
+        }
+      }
+
+      if (!valid) {
+        safeLogWarn('AUTH_MASTER_DENIED', 'Tentativa inválida de login Master.');
+        res.status(401).json({
+          error: 'Credenciais Master inválidas.',
+          code: 'INVALID_MASTER_CREDENTIALS',
+        });
+        return;
+      }
+
+      const resolvedEmail = email || cfg.envEmail || cfg.storedEmail || 'master@upvendas.com';
+      try {
+        await logAudit(null, resolvedEmail, 'master', 'Login Master', 'Acesso autenticado ao Painel Administrativo Master.');
+      } catch (auditErr) {
+        safeLogWarn('AUTH_MASTER_LOGIN_AUDIT_WARN', 'Login Master realizado, mas falha ao gravar log de auditoria.', {
+          reason: auditErr instanceof Error ? auditErr.message : String(auditErr),
+        });
+      }
+
+      safeLogInfo('AUTH_MASTER_LOGIN', 'Sessão Master iniciada.', { email: resolvedEmail });
+
+      const token = signToken({
+        sub: 'master',
+        mode: 'master',
+        role: 'master',
+        email: resolvedEmail,
       });
-      return;
+
+      setSessionCookie(res, token);
+      res.json({
+        mode: 'master',
+        token,
+        masterEmail: resolvedEmail,
+      });
+    } catch (err) {
+      respondMasterRouteError(res, err, 'AUTH_MASTER_LOGIN_ERROR');
     }
-
-    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-    const password = typeof req.body?.password === 'string' ? req.body.password : '';
-
-    if (!password) {
-      res.status(400).json({ error: 'Informe a senha de Administrador Master.' });
-      return;
-    }
-
-    if (cfg.envPassword && cfg.envEmail && !email) {
-      res.status(400).json({ error: 'Informe o e-mail do Administrador Master.' });
-      return;
-    }
-
-    let valid = false;
-    if (cfg.envPassword) {
-      valid = timingSafeStringEqual(password, cfg.envPassword);
-      if (valid && cfg.envEmail && email !== cfg.envEmail) {
-        valid = false;
-      }
-    } else {
-      valid = verifyPassword(password, cfg.storedHash, cfg.storedSalt);
-      if (valid && cfg.storedEmail && email && email !== cfg.storedEmail) {
-        valid = false;
-      }
-    }
-
-    if (!valid) {
-      safeLogWarn('AUTH_MASTER_DENIED', 'Tentativa inválida de login Master.');
-      res.status(401).json({ error: 'Credenciais Master inválidas.' });
-      return;
-    }
-
-    const resolvedEmail = email || cfg.envEmail || cfg.storedEmail || 'master@upvendas.com';
-    await logAudit(null, resolvedEmail, 'master', 'Login Master', 'Acesso autenticado ao Painel Administrativo Master.');
-    safeLogInfo('AUTH_MASTER_LOGIN', 'Sessão Master iniciada.', { email: resolvedEmail });
-
-    const token = signToken({
-      sub: 'master',
-      mode: 'master',
-      role: 'master',
-      email: resolvedEmail,
-    });
-
-    setSessionCookie(res, token);
-    res.json({
-      mode: 'master',
-      token,
-      masterEmail: resolvedEmail,
-    });
   })
 );
 

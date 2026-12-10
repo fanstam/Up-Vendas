@@ -10,12 +10,16 @@ export function getAuthToken(): string | null {
 
 export class ApiError extends Error {
   status: number;
+  code?: string;
+  hint?: string;
   data?: Record<string, unknown>;
 
   constructor(message: string, status: number, data?: Record<string, unknown>) {
     super(message);
     this.status = status;
     this.data = data;
+    this.code = typeof data?.code === 'string' ? data.code : undefined;
+    this.hint = typeof data?.hint === 'string' ? data.hint : undefined;
   }
 }
 
@@ -56,7 +60,11 @@ export async function apiFetch<T>(
       parsed = JSON.parse(text);
     } catch {
       if (!res.ok) {
-        throw new ApiError(`Erro HTTP ${res.status}`, res.status);
+        const fallbackMsg =
+          res.status >= 500
+            ? `Falha no servidor (HTTP ${res.status}). Verifique a conexão com o banco Turso e as variáveis de ambiente na Vercel.`
+            : `Erro HTTP ${res.status}`;
+        throw new ApiError(fallbackMsg, res.status);
       }
       throw new ApiError(
         contentType.includes('text/html')
@@ -73,11 +81,13 @@ export async function apiFetch<T>(
       : undefined;
 
   if (!res.ok) {
-    throw new ApiError(
-      typeof parsedRecord?.error === 'string' ? parsedRecord.error : `Erro HTTP ${res.status}`,
-      res.status,
-      parsedRecord
-    );
+    const message =
+      typeof parsedRecord?.error === 'string' && parsedRecord.error.trim()
+        ? parsedRecord.error
+        : res.status >= 500
+          ? `Falha no servidor (HTTP ${res.status}). Verifique a conexão com o banco de dados.`
+          : `Erro HTTP ${res.status}`;
+    throw new ApiError(message, res.status, parsedRecord);
   }
 
   if (!text || parsed === undefined) {

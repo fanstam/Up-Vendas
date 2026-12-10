@@ -156,8 +156,15 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [masterPassword, setMasterPassword] = useState('');
   const [masterConfirm, setMasterConfirm] = useState('');
   const [masterStatus, setMasterStatus] = useState<MasterStatus | null>(null);
+  const [masterStatusLoading, setMasterStatusLoading] = useState(true);
+  const [masterStatusError, setMasterStatusError] = useState<{
+    message: string;
+    code?: string;
+    hint?: string;
+  } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [errorMeta, setErrorMeta] = useState<{ code?: string; hint?: string } | null>(null);
   const [firebaseModalOpen, setFirebaseModalOpen] = useState(false);
   const [legalModalOpen, setLegalModalOpen] = useState(false);
   const [legalInitialTab, setLegalInitialTab] = useState<LegalPolicyId>('terms');
@@ -193,22 +200,41 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     }
   }
 
+  async function loadMasterStatus() {
+    setMasterStatusLoading(true);
+    setMasterStatusError(null);
+    try {
+      const status = await apiFetch<MasterStatus>('/api/auth/master-status');
+      setMasterStatus(status);
+      if (status.masterEmail) {
+        setMasterEmail(status.masterEmail);
+      }
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setMasterStatusError({
+          message: err.message,
+          code: err.code,
+          hint: err.hint,
+        });
+      } else {
+        setMasterStatusError({
+          message: 'Não foi possível verificar o status do acesso Master no servidor.',
+          code: 'MASTER_STATUS_UNREACHABLE',
+        });
+      }
+    } finally {
+      setMasterStatusLoading(false);
+    }
+  }
+
   useEffect(() => {
-    apiFetch<MasterStatus>('/api/auth/master-status')
-      .then((status) => {
-        setMasterStatus(status);
-        if (status.masterEmail) {
-          setMasterEmail(status.masterEmail);
-        }
-      })
-      .catch(() => {
-        setMasterStatus({ envConfigured: false, requireEmail: false, claimed: false, masterEmail: '' });
-      });
+    void loadMasterStatus();
   }, []);
 
   async function handleCompanySubmit(e: React.FormEvent) {
     e.preventDefault();
     setError('');
+    setErrorMeta(null);
     setLoading(true);
     try {
       const res = await apiFetch<{
@@ -230,7 +256,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         company: res.company,
       });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Não foi possível entrar. Verifique seus dados.');
+      if (err instanceof ApiError) {
+        setError(err.message);
+        setErrorMeta(err.code || err.hint ? { code: err.code, hint: err.hint } : null);
+      } else {
+        setError('Não foi possível entrar. Verifique seus dados e conexão.');
+      }
     } finally {
       setLoading(false);
     }
@@ -239,7 +270,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   async function handleMasterSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError('');
+    setErrorMeta(null);
     const needsClaim = masterStatus && !masterStatus.claimed && !masterStatus.envConfigured;
+
+    if (needsClaim && masterPassword.length < 6) {
+      setError('A senha Master deve ter pelo menos 6 caracteres.');
+      return;
+    }
 
     if (needsClaim && masterPassword !== masterConfirm) {
       setError('As senhas digitadas não conferem.');
@@ -249,16 +286,23 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     setLoading(true);
     try {
       const endpoint = needsClaim ? '/api/auth/master-claim' : '/api/auth/master-login';
+      const payload = needsClaim
+        ? {
+            email: masterEmail,
+            password: masterPassword,
+            confirmPassword: masterConfirm,
+          }
+        : {
+            email: masterEmail,
+            password: masterPassword,
+          };
       const res = await apiFetch<{
         mode: 'master';
         token: string;
         masterEmail: string;
       }>(endpoint, {
         method: 'POST',
-        body: JSON.stringify({
-          email: masterEmail,
-          password: masterPassword,
-        }),
+        body: JSON.stringify(payload),
       });
       if (!res || typeof res.token !== 'string' || !res.token) {
         throw new ApiError('Resposta de autenticação Master inválida do servidor.', 502);
@@ -269,7 +313,15 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         masterEmail: res.masterEmail,
       });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Erro ao autenticar como Master Admin.');
+      if (err instanceof ApiError) {
+        setError(err.message);
+        setErrorMeta(err.code || err.hint ? { code: err.code, hint: err.hint } : null);
+        if (err.status === 409) {
+          void loadMasterStatus();
+        }
+      } else {
+        setError('Não foi possível comunicar com o servidor para concluir a autenticação Master.');
+      }
     } finally {
       setLoading(false);
     }
@@ -607,6 +659,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   onClick={() => {
                     setTab('company');
                     setError('');
+                    setErrorMeta(null);
                   }}
                   className={`flex-1 flex items-center justify-center gap-2 py-2.5 px-3 rounded-md text-xs sm:text-sm font-bold transition-colors whitespace-nowrap cursor-pointer ${
                     tab === 'company'
@@ -622,6 +675,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   onClick={() => {
                     setTab('master');
                     setError('');
+                    setErrorMeta(null);
                   }}
                   className={`flex-1 flex items-center justify-center gap-2 py-2.5 px-3 rounded-md text-xs sm:text-sm font-bold transition-colors whitespace-nowrap cursor-pointer ${
                     tab === 'master'
@@ -642,8 +696,19 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               )}
 
               {error && (
-                <div className="mb-5 p-3.5 rounded-lg border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 text-sm font-medium text-red-700 dark:text-red-300">
-                  {error}
+                <div
+                  role="alert"
+                  className="mb-5 p-3.5 rounded-lg border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 text-sm font-medium text-red-700 dark:text-red-300 space-y-1.5"
+                >
+                  <p className="font-semibold">{error}</p>
+                  {errorMeta?.hint && (
+                    <p className="text-xs text-red-600 dark:text-red-300/90 leading-relaxed">{errorMeta.hint}</p>
+                  )}
+                  {errorMeta?.code && (
+                    <p className="text-[11px] font-mono uppercase tracking-wide text-red-600/90 dark:text-red-400">
+                      Código: {errorMeta.code}
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -711,6 +776,39 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     </button>
                   </div>
                 </form>
+              ) : masterStatusLoading && !masterStatus ? (
+                <div className="space-y-3 py-4">
+                  <p className="text-sm font-medium text-[#334155] dark:text-slate-300">
+                    Verificando status da Configuração Inicial Master...
+                  </p>
+                </div>
+              ) : masterStatusError && !masterStatus ? (
+                <div className="space-y-4">
+                  <div
+                    role="alert"
+                    className="p-4 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 text-sm text-[#0F172A] dark:text-amber-100 space-y-2"
+                  >
+                    <p className="font-bold">Não foi possível consultar a Configuração Inicial Master</p>
+                    <p className="text-sm text-[#334155] dark:text-amber-200">{masterStatusError.message}</p>
+                    {masterStatusError.hint && (
+                      <p className="text-xs text-[#334155] dark:text-amber-300/90 leading-relaxed">
+                        {masterStatusError.hint}
+                      </p>
+                    )}
+                    {masterStatusError.code && (
+                      <p className="text-[11px] font-mono uppercase tracking-wide text-amber-800 dark:text-amber-300">
+                        Código: {masterStatusError.code}
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void loadMasterStatus()}
+                    className="w-full py-2.5 px-4 rounded-lg bg-[#0F172A] dark:bg-emerald-600 hover:bg-slate-800 dark:hover:bg-emerald-700 text-white text-sm font-bold transition-colors cursor-pointer"
+                  >
+                    Verificar conexão novamente
+                  </button>
+                </div>
               ) : (
                 <form onSubmit={handleMasterSubmit} className="space-y-4">
                   <div>

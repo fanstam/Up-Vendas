@@ -35,7 +35,7 @@ export function redactSensitiveText(raw: unknown): string {
     .replace(/TEST-[A-Za-z0-9_-]{8,}/g, 'TEST-[REDACTED]')
     .replace(/v1=[a-fA-F0-9]{32,}/g, 'v1=[REDACTED]')
     .replace(
-      /((?:MP_ACCESS_TOKEN|MP_WEBHOOK_SECRET|SESSION_SECRET|SUPER_ADMIN_PASSWORD|password|token|secret)\s*[:=]\s*)["']?[^"'\s,;]+["']?/gi,
+      /((?:MP_ACCESS_TOKEN|MP_WEBHOOK_SECRET|SESSION_SECRET|SUPER_ADMIN_PASSWORD|TURSO_AUTH_TOKEN|LIBSQL_AUTH_TOKEN|authToken|password|token|secret)\s*[:=]\s*)["']?[^"'\s,;]+["']?/gi,
       '$1[REDACTED]'
     );
   return text.slice(0, 600);

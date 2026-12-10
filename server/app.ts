@@ -1,5 +1,5 @@
 import express, { type Express } from 'express';
-import { DatabaseConfigError, getDatabaseMode, initSchema } from './db';
+import { classifyDatabaseError, DatabaseConfigError, getDatabaseMode, initSchema } from './db';
 import { securityHeaders, strictCors } from './middleware/security';
 import { authRouter } from './routes/authRoutes';
 import { companyRouter } from './routes/companyRoutes';
@@ -7,6 +7,12 @@ import { masterRouter } from './routes/masterRoutes';
 import { mercadoPagoRouter } from './routes/mercadoPagoRoutes';
 import { asyncHandler } from './utils/asyncHandler';
 import { safeLogError } from './utils/safeLog';
+
+function isKnownDatabaseFailure(err: unknown): boolean {
+  if (err instanceof DatabaseConfigError) return true;
+  const classified = classifyDatabaseError(err);
+  return classified.code !== 'DB_QUERY_FAILED';
+}
 
 export function createApiApp(): Express {
   const app = express();
@@ -24,12 +30,24 @@ export function createApiApp(): Express {
   app.get(
     '/api/health',
     asyncHandler(async (_req, res) => {
-      await initSchema();
-      res.json({
-        ok: true,
-        db: getDatabaseMode(),
-        timestamp: new Date().toISOString(),
-      });
+      try {
+        await initSchema();
+        res.json({
+          ok: true,
+          db: getDatabaseMode(),
+          timestamp: new Date().toISOString(),
+        });
+      } catch (err) {
+        safeLogError('API_HEALTH_ERROR', err);
+        const classified = classifyDatabaseError(err);
+        res.status(classified.status).json({
+          ok: false,
+          db: getDatabaseMode(),
+          error: classified.message,
+          code: classified.code,
+          ...(classified.hint ? { hint: classified.hint } : {}),
+        });
+      }
     })
   );
 
@@ -47,7 +65,7 @@ export function createApiApp(): Express {
   app.use('/api/mercadopago', mercadoPagoRouter);
 
   app.use('/api', (_req, res) => {
-    res.status(404).json({ error: 'Rota de API não encontrada.' });
+    res.status(404).json({ error: 'Rota de API não encontrada.', code: 'API_NOT_FOUND' });
   });
 
   return app;
@@ -58,19 +76,44 @@ export function attachErrorHandler(app: Express): void {
     safeLogError('SERVER_UNHANDLED_ERROR', err, { path: req.path, method: req.method });
     if (res.headersSent) return;
 
+    const errRecord = err && typeof err === 'object' ? (err as Record<string, unknown>) : null;
+    if (errRecord?.type === 'entity.parse.failed' || (err instanceof SyntaxError && errRecord?.status === 400)) {
+      const payload = { error: 'Corpo JSON da requisição inválido.', code: 'INVALID_JSON' };
+      if (req.path.startsWith('/api')) {
+        res.status(400).json(payload);
+        return;
+      }
+      res.status(400).send(payload.error);
+      return;
+    }
+
+    if (isKnownDatabaseFailure(err)) {
+      const classified = classifyDatabaseError(err);
+      if (req.path.startsWith('/api')) {
+        res.status(classified.status).json({
+          error: classified.message,
+          code: classified.code,
+          ...(classified.hint ? { hint: classified.hint } : {}),
+        });
+        return;
+      }
+      res.status(classified.status).send(classified.message);
+      return;
+    }
+
     const status =
-      err && typeof err === 'object' && 'status' in err && typeof (err as { status?: unknown }).status === 'number'
-        ? (err as { status: number }).status
+      errRecord && typeof errRecord.status === 'number' && errRecord.status >= 400 && errRecord.status < 600
+        ? errRecord.status
         : 500;
     const rawMsg = err instanceof Error && err.message ? err.message : 'Erro interno no servidor.';
-    const isSafeConfigError = err instanceof DatabaseConfigError;
     const message =
-      process.env.NODE_ENV === 'production' && status >= 500 && !isSafeConfigError
-        ? 'Erro interno no servidor.'
-        : rawMsg;
+      process.env.NODE_ENV === 'production' && status >= 500 ? 'Erro interno no servidor.' : rawMsg;
 
     if (req.path.startsWith('/api')) {
-      res.status(status).json({ error: message });
+      res.status(status).json({
+        error: message,
+        code: status >= 500 ? 'INTERNAL_SERVER_ERROR' : 'REQUEST_ERROR',
+      });
       return;
     }
     res.status(status).send(message);

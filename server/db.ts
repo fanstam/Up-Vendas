@@ -22,10 +22,23 @@ const CURRENT_SCHEMA_VERSION = 4;
 
 export class DatabaseConfigError extends Error {
   status: number;
-  constructor(message: string, status = 503) {
+  code: string;
+  hint?: string;
+
+  constructor(message: string, status = 503, code = 'DB_CONFIG_ERROR', hint?: string) {
     super(message);
+    this.name = 'DatabaseConfigError';
     this.status = status;
+    this.code = code;
+    this.hint = hint;
   }
+}
+
+export interface ClassifiedDatabaseError {
+  status: number;
+  code: string;
+  message: string;
+  hint?: string;
 }
 
 export interface DbRunResult {
@@ -45,19 +58,180 @@ export interface DbAdapter extends DbQueryExecutor {
   isCloud(): boolean;
 }
 
-function cleanEnvValue(raw: string | undefined): string {
-  const cleaned = (raw || '').trim().replace(/^["']|["']$/g, '').trim();
-  if (!cleaned || /^(MY_|undefined|null)$/i.test(cleaned)) {
+export function isVercelRuntime(): boolean {
+  return process.env.VERCEL === '1' || Boolean(process.env.VERCEL_ENV);
+}
+
+function cleanEnvValue(raw: string | undefined, keyName?: string): string {
+  let cleaned = (raw || '').trim();
+  if (keyName) {
+    cleaned = cleaned.replace(new RegExp(`^${keyName}\\s*=\\s*`, 'i'), '').trim();
+  }
+  if (
+    (cleaned.startsWith('"') && cleaned.endsWith('"') && cleaned.length >= 2) ||
+    (cleaned.startsWith("'") && cleaned.endsWith("'") && cleaned.length >= 2)
+  ) {
+    cleaned = cleaned.slice(1, -1).trim();
+  }
+  if (!cleaned || /^(MY_|undefined|null|none|changeme)$/i.test(cleaned)) {
     return '';
   }
   return cleaned;
 }
 
 function getTursoConfig(): { url: string; authToken: string } | null {
-  const url = cleanEnvValue(process.env.TURSO_DATABASE_URL || process.env.LIBSQL_URL);
+  const url = cleanEnvValue(
+    process.env.TURSO_DATABASE_URL || process.env.LIBSQL_URL,
+    process.env.TURSO_DATABASE_URL ? 'TURSO_DATABASE_URL' : 'LIBSQL_URL'
+  );
   if (!url) return null;
-  const authToken = cleanEnvValue(process.env.TURSO_AUTH_TOKEN || process.env.LIBSQL_AUTH_TOKEN);
+  const authToken = cleanEnvValue(
+    process.env.TURSO_AUTH_TOKEN || process.env.LIBSQL_AUTH_TOKEN,
+    process.env.TURSO_AUTH_TOKEN ? 'TURSO_AUTH_TOKEN' : 'LIBSQL_AUTH_TOKEN'
+  );
   return { url, authToken };
+}
+
+function validateTursoConfig(turso: { url: string; authToken: string }): void {
+  let parsed: URL;
+  try {
+    parsed = new URL(turso.url);
+  } catch {
+    throw new DatabaseConfigError(
+      'A variável TURSO_DATABASE_URL está em formato inválido.',
+      503,
+      'TURSO_URL_INVALID',
+      'Use a URL completa gerada pelo Turso (ex.: libsql://seu-banco-sua-org.turso.io ou https://seu-banco-sua-org.turso.io).'
+    );
+  }
+
+  const allowedProtocols = new Set(['libsql:', 'https:', 'http:', 'wss:', 'ws:']);
+  if (!allowedProtocols.has(parsed.protocol) || !parsed.hostname) {
+    throw new DatabaseConfigError(
+      'Protocolo de conexão inválido em TURSO_DATABASE_URL.',
+      503,
+      'TURSO_URL_PROTOCOL_INVALID',
+      'TURSO_DATABASE_URL deve iniciar com libsql:// ou https:// (ex.: libsql://seu-banco-sua-org.turso.io).'
+    );
+  }
+
+  const isLocalHost = parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost';
+  if (!isLocalHost && !turso.authToken) {
+    throw new DatabaseConfigError(
+      'A variável TURSO_AUTH_TOKEN não está configurada para autenticar no banco Turso.',
+      503,
+      'TURSO_TOKEN_MISSING',
+      'Defina TURSO_AUTH_TOKEN nas Environment Variables da Vercel e faça um novo Redeploy.'
+    );
+  }
+}
+
+export function classifyDatabaseError(err: unknown): ClassifiedDatabaseError {
+  if (err instanceof DatabaseConfigError) {
+    return {
+      status: err.status,
+      code: err.code,
+      message: err.message,
+      hint: err.hint,
+    };
+  }
+
+  const rawCode =
+    err && typeof err === 'object' && 'code' in err && typeof (err as { code?: unknown }).code === 'string'
+      ? (err as { code: string }).code
+      : '';
+  const rawMessage = err instanceof Error ? err.message : String(err || '');
+  const causeMsg =
+    err && typeof err === 'object' && 'cause' in err && (err as { cause?: unknown }).cause instanceof Error
+      ? (err as { cause: Error }).cause.message
+      : '';
+  const combined = `${rawCode} ${rawMessage} ${causeMsg}`.toLowerCase();
+
+  if (
+    combined.includes('401') ||
+    combined.includes('403') ||
+    combined.includes('unauthorized') ||
+    combined.includes('forbidden') ||
+    combined.includes('invalid token') ||
+    combined.includes('token expired') ||
+    combined.includes('jwt') ||
+    combined.includes('authentication')
+  ) {
+    return {
+      status: 503,
+      code: 'TURSO_AUTH_FAILED',
+      message: 'Falha de autenticação ao conectar ao banco Turso (TURSO_AUTH_TOKEN inválido ou expirado).',
+      hint: 'Gere um novo token no painel/CLI do Turso, atualize TURSO_AUTH_TOKEN na Vercel e faça Redeploy.',
+    };
+  }
+
+  if (
+    combined.includes('404') ||
+    combined.includes('no such database') ||
+    combined.includes('database not found') ||
+    combined.includes('tenant not found')
+  ) {
+    return {
+      status: 503,
+      code: 'TURSO_DB_NOT_FOUND',
+      message: 'Banco Turso não encontrado para a URL informada em TURSO_DATABASE_URL.',
+      hint: 'Confirme se TURSO_DATABASE_URL na Vercel corresponde exatamente à URL do banco ativo no Turso.',
+    };
+  }
+
+  if (
+    combined.includes('fetch failed') ||
+    combined.includes('enotfound') ||
+    combined.includes('econnrefused') ||
+    combined.includes('etimedout') ||
+    combined.includes('econnreset') ||
+    combined.includes('hrana') ||
+    combined.includes('websocket') ||
+    combined.includes('network') ||
+    combined.includes('socket') ||
+    combined.includes('http status 502') ||
+    combined.includes('http status 503') ||
+    combined.includes('http status 504')
+  ) {
+    return {
+      status: 503,
+      code: 'TURSO_CONNECTION_FAILED',
+      message: 'Não foi possível conectar ao banco Turso a partir da função serverless.',
+      hint: 'Verifique TURSO_DATABASE_URL, TURSO_AUTH_TOKEN e se o banco Turso não está pausado ou com restrição de rede.',
+    };
+  }
+
+  if (
+    combined.includes('no such table') ||
+    combined.includes('no such column') ||
+    combined.includes('sql_input_error') ||
+    combined.includes('sqlite_error') ||
+    combined.includes('syntax error')
+  ) {
+    return {
+      status: 500,
+      code: 'TURSO_SCHEMA_ERROR',
+      message: 'Estrutura do banco de dados incompleta ou incompatível ao consultar a configuração inicial.',
+      hint: 'Tente novamente em alguns segundos; se persistir, verifique os logs da função na Vercel.',
+    };
+  }
+
+  if (combined.includes('unique constraint') || combined.includes('constraint failed')) {
+    return {
+      status: 409,
+      code: 'DB_CONSTRAINT_CONFLICT',
+      message: 'Registro conflitante já existente no banco de dados.',
+    };
+  }
+
+  return {
+    status: 500,
+    code: 'DB_QUERY_FAILED',
+    message: 'Falha ao acessar o banco de dados na nuvem.',
+    hint: isVercelRuntime()
+      ? 'Verifique TURSO_DATABASE_URL, TURSO_AUTH_TOKEN e SESSION_SECRET nas Environment Variables da Vercel.'
+      : undefined,
+  };
 }
 
 function toSqlArg(value: unknown): InValue {
@@ -96,6 +270,7 @@ interface BetterSqliteLike {
 }
 
 let libsqlInstance: LibsqlClient | null = null;
+let libsqlConfigKey = '';
 let localSqliteInstance: BetterSqliteLike | null = null;
 let localTxChain: Promise<void> = Promise.resolve();
 let initPromise: Promise<void> | null = null;
@@ -115,19 +290,25 @@ function getBackend():
   | { kind: 'sqlite'; sqlite: BetterSqliteLike } {
   const turso = getTursoConfig();
   if (turso) {
-    if (!libsqlInstance) {
+    validateTursoConfig(turso);
+    const configKey = `${turso.url}::${turso.authToken}`;
+    if (!libsqlInstance || libsqlConfigKey !== configKey) {
       libsqlInstance = createLibsqlClient({
         url: turso.url,
         authToken: turso.authToken || undefined,
       });
+      libsqlConfigKey = configKey;
       resolvedMode = 'turso';
     }
     return { kind: 'turso', client: libsqlInstance };
   }
 
-  if (process.env.VERCEL === '1' || Boolean(process.env.VERCEL_ENV)) {
+  if (isVercelRuntime()) {
     throw new DatabaseConfigError(
-      'Banco de dados em nuvem não configurado na Vercel. Defina TURSO_DATABASE_URL e TURSO_AUTH_TOKEN nas Environment Variables.'
+      'Banco de dados Turso não configurado na Vercel (TURSO_DATABASE_URL ausente).',
+      503,
+      'TURSO_ENV_MISSING',
+      'Adicione TURSO_DATABASE_URL e TURSO_AUTH_TOKEN nas Environment Variables da Vercel e faça Redeploy.'
     );
   }
 
@@ -148,7 +329,7 @@ function getBackend():
 
 export function getDatabaseMode(): 'turso' | 'sqlite' | 'unconfigured' {
   if (resolvedMode) return resolvedMode;
-  return getTursoConfig() ? 'turso' : process.env.VERCEL ? 'unconfigured' : 'sqlite';
+  return getTursoConfig() ? 'turso' : isVercelRuntime() ? 'unconfigured' : 'sqlite';
 }
 
 function makeLocalExecutor(sqlite: BetterSqliteLike): DbQueryExecutor {
@@ -313,12 +494,19 @@ async function ensurePersistedSessionSecret(): Promise<void> {
     return;
   }
 
-  if (process.env.VERCEL === '1' || process.env.NODE_ENV === 'production') {
+  if (isVercelRuntime() || process.env.NODE_ENV === 'production') {
     safeLogWarn(
       'AUTH_SESSION_SECRET_FALLBACK',
       'SESSION_SECRET não definido no ambiente; utilizando segredo persistido em platform_config.'
     );
   }
+
+  const now = new Date().toISOString();
+  await db.run(
+    `INSERT OR IGNORE INTO platform_config (id, master_email, master_password_hash, master_salt, session_secret, schema_version, updated_at)
+     VALUES (1, '', '', '', '', 0, ?)`,
+    now
+  );
 
   const row = await db.get<{ session_secret?: string }>('SELECT session_secret FROM platform_config WHERE id = 1');
   let secret = typeof row?.session_secret === 'string' ? row.session_secret.trim() : '';
@@ -327,9 +515,10 @@ async function ensurePersistedSessionSecret(): Promise<void> {
     secret = crypto.randomBytes(48).toString('hex');
     await db.run(
       `UPDATE platform_config
-       SET session_secret = ?
+       SET session_secret = ?, updated_at = ?
        WHERE id = 1 AND (session_secret IS NULL OR TRIM(session_secret) = '')`,
-      secret
+      secret,
+      now
     );
     const reloaded = await db.get<{ session_secret?: string }>('SELECT session_secret FROM platform_config WHERE id = 1');
     if (reloaded?.session_secret && reloaded.session_secret.trim().length >= 32) {
@@ -338,6 +527,43 @@ async function ensurePersistedSessionSecret(): Promise<void> {
   }
 
   setPersistedSessionSecret(secret);
+}
+
+export async function ensureMasterConfigTables(): Promise<void> {
+  getBackend();
+  await db.exec(`
+    CREATE TABLE IF NOT EXISTS platform_config (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      master_email TEXT NOT NULL DEFAULT '',
+      master_password_hash TEXT NOT NULL DEFAULT '',
+      master_salt TEXT NOT NULL DEFAULT '',
+      session_secret TEXT NOT NULL DEFAULT '',
+      schema_version INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS audit_logs (
+      id TEXT PRIMARY KEY,
+      company_id TEXT,
+      actor_name TEXT NOT NULL,
+      actor_role TEXT NOT NULL,
+      action TEXT NOT NULL,
+      details TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+  `);
+  await ensurePlatformColumns();
+  await db.run(
+    `INSERT OR IGNORE INTO platform_config (id, master_email, master_password_hash, master_salt, session_secret, schema_version, updated_at)
+     VALUES (1, '', '', '', '', 0, ?)`,
+    new Date().toISOString()
+  );
+  await ensurePersistedSessionSecret();
+}
+
+export async function ensureMasterSetupReady(): Promise<void> {
+  await initSchema();
+  await ensureMasterConfigTables();
 }
 
 export async function initSchema(): Promise<void> {
@@ -367,7 +593,11 @@ export async function initSchema(): Promise<void> {
       // Table or column does not exist yet — run full initialization/migration
     }
 
-    await db.run('PRAGMA foreign_keys = ON');
+    try {
+      await db.run('PRAGMA foreign_keys = ON');
+    } catch {
+      // Remote libSQL HTTP endpoints may reject connection-scoped PRAGMA; DDL remains safe
+    }
 
     await db.exec(`
       CREATE TABLE IF NOT EXISTS platform_config (
@@ -759,14 +989,11 @@ function daysAgoIso(days: number, hourOffset = 10): string {
 async function seedInitialData(): Promise<void> {
   const now = new Date().toISOString();
 
-  const cfg = await db.get<{ id: number }>('SELECT id FROM platform_config WHERE id = 1');
-  if (!cfg) {
-    await db.run(
-      `INSERT INTO platform_config (id, master_email, master_password_hash, master_salt, session_secret, schema_version, updated_at)
-       VALUES (1, '', '', '', '', 0, ?)`,
-      now
-    );
-  }
+  await db.run(
+    `INSERT OR IGNORE INTO platform_config (id, master_email, master_password_hash, master_salt, session_secret, schema_version, updated_at)
+     VALUES (1, '', '', '', '', 0, ?)`,
+    now
+  );
 
   const planCountRow = await db.get<{ c: number }>('SELECT COUNT(*) as c FROM plans');
   const planCount = Number(planCountRow?.c || 0);
@@ -809,7 +1036,7 @@ async function seedInitialData(): Promise<void> {
 
     for (const p of plansData) {
       await db.run(
-        `INSERT INTO plans (id, name, slug, price_monthly, max_users, max_products, max_monthly_sales, default_features_json, description)
+        `INSERT OR IGNORE INTO plans (id, name, slug, price_monthly, max_users, max_products, max_monthly_sales, default_features_json, description)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         p.id,
         p.name,
@@ -827,7 +1054,14 @@ async function seedInitialData(): Promise<void> {
   const compCountRow = await db.get<{ c: number }>('SELECT COUNT(*) as c FROM companies');
   const compCount = Number(compCountRow?.c || 0);
   if (compCount === 0) {
-    await seedSampleCompanies();
+    try {
+      await seedSampleCompanies();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message.toLowerCase() : '';
+      if (!msg.includes('unique constraint')) {
+        throw err;
+      }
+    }
   }
 }
 
@@ -1051,6 +1285,11 @@ async function seedSampleCompanies(): Promise<void> {
   const initialExpiresAt = new Date(Date.now() + 30 * 86400_000).toISOString();
 
   await db.transaction(async (tx) => {
+    const existingCheck = await tx.get<{ c: number }>('SELECT COUNT(*) as c FROM companies');
+    if (Number(existingCheck?.c || 0) > 0) {
+      return;
+    }
+
     for (const c of companiesSeed) {
       const createdAt = daysAgoIso(18, 9);
       const lastAccess = daysAgoIso(0, 14);
