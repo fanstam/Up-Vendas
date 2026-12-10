@@ -42,8 +42,12 @@ function parseMpReturnFromUrl(): MpReturnContext | null {
 
 export default function App() {
   const [darkMode, setDarkMode] = useState<boolean>(() => {
-    if (typeof window !== 'undefined' && window.matchMedia) {
-      return window.matchMedia('(prefers-color-scheme: dark)').matches;
+    if (typeof window !== 'undefined') {
+      try {
+        return window.localStorage.getItem('upvendas_theme') === 'dark';
+      } catch {
+        return false;
+      }
     }
     return false;
   });
@@ -59,6 +63,11 @@ export default function App() {
       root.classList.add('dark');
     } else {
       root.classList.remove('dark');
+    }
+    try {
+      window.localStorage.setItem('upvendas_theme', darkMode ? 'dark' : 'light');
+    } catch {
+      // Ignore storage quota errors
     }
   }, [darkMode]);
 
@@ -162,7 +171,7 @@ export default function App() {
 
   if (restoringSession) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300 text-sm">
+      <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] dark:bg-slate-950 text-[#334155] dark:text-slate-300 text-base font-medium">
         Restaurando sessão do Up Vendas...
       </div>
     );

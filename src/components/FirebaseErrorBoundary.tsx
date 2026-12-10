@@ -32,18 +32,18 @@ export class FirebaseErrorBoundary extends React.Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen flex items-center justify-center p-6 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-          <div className="max-w-md w-full p-6 rounded-xl border border-red-200 dark:border-red-900/50 bg-white dark:bg-slate-900 space-y-4">
-            <h2 className="font-display text-lg font-bold text-red-700 dark:text-red-400">
+        <div className="min-h-screen flex items-center justify-center p-6 bg-[#F8FAFC] dark:bg-slate-950 text-[#0F172A] dark:text-slate-100">
+          <div className="max-w-md w-full p-6 rounded-xl border border-red-300 dark:border-red-900/50 bg-white dark:bg-slate-900 space-y-4 shadow-sm">
+            <h2 className="font-display text-lg font-extrabold text-red-700 dark:text-red-400">
               Erro de Permissão ou Conexão
             </h2>
-            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+            <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-300 leading-relaxed">
               {this.state.message}
             </p>
             <button
               type="button"
               onClick={() => this.setState({ hasError: false, message: '' })}
-              className="px-4 py-2 rounded-lg bg-slate-900 dark:bg-teal-700 text-white text-xs font-semibold cursor-pointer"
+              className="px-4 py-2 rounded-lg bg-[#0F172A] hover:bg-slate-800 dark:bg-emerald-700 dark:hover:bg-emerald-600 text-white text-xs sm:text-sm font-bold cursor-pointer"
             >
               Tentar novamente
             </button>

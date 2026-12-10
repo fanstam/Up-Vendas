@@ -129,14 +129,14 @@ export const BarcodeCameraScanner: React.FC<BarcodeCameraScannerProps> = ({ onDe
   return (
     <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-950 text-white overflow-hidden">
       <div className="px-3.5 py-2.5 bg-slate-900 border-b border-slate-800 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-xs font-semibold">
-          <Camera className="w-4 h-4 text-teal-400" />
+        <div className="flex items-center gap-2 text-xs font-bold">
+          <Camera className="w-4 h-4 text-emerald-400" />
           <span>Aponte a câmera traseira para o código de barras</span>
         </div>
         <button
           type="button"
           onClick={onClose}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium text-slate-300 hover:bg-slate-800 cursor-pointer"
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-semibold text-slate-200 hover:bg-slate-800 cursor-pointer"
         >
           <X className="w-3.5 h-3.5" />
           <span>Fechar câmera</span>
@@ -147,8 +147,8 @@ export const BarcodeCameraScanner: React.FC<BarcodeCameraScannerProps> = ({ onDe
         <div id={regionId} className="w-full" />
 
         {starting && !camError && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-950/90 text-xs text-slate-300">
-            <Loader2 className="w-5 h-5 animate-spin text-teal-400" />
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-950/90 text-xs font-medium text-slate-200">
+            <Loader2 className="w-5 h-5 animate-spin text-emerald-400" />
             <span>Iniciando câmera traseira...</span>
           </div>
         )}

@@ -79,8 +79,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ company }) => {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="font-display text-xl font-bold">Controle de Estoque e Movimentações</h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[#0F172A] dark:text-slate-100">
+            Controle de Estoque e Movimentações
+          </h1>
+          <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400 mt-0.5">
             {products.length} produtos monitorados · {lowCount} em nível mínimo ou zerado
           </p>
         </div>
@@ -88,10 +90,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ company }) => {
           <button
             type="button"
             onClick={() => setFilterLowOnly(!filterLowOnly)}
-            className={`px-3 py-2 rounded-lg border text-xs font-semibold cursor-pointer ${
+            className={`px-3.5 py-2 rounded-lg border text-xs sm:text-sm font-semibold cursor-pointer ${
               filterLowOnly
-                ? 'border-amber-500 bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300'
-                : 'border-slate-200 dark:border-slate-700'
+                ? 'border-amber-500 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300'
+                : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
             }`}
           >
             {filterLowOnly ? 'Mostrando Estoque Baixo' : `Ver Estoque Baixo (${lowCount})`}
@@ -101,67 +103,69 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ company }) => {
             onClick={() => setModalOpen(true)}
             disabled={products.length === 0}
             style={{ backgroundColor: company.theme_color }}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-white text-xs sm:text-sm font-bold disabled:opacity-50 cursor-pointer shadow-xs"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
+            <RefreshCw className="w-4 h-4" />
             <span>Nova Movimentação</span>
           </button>
         </div>
       </div>
 
       {error && (
-        <div className="p-3.5 rounded-lg border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 text-xs text-red-700 dark:text-red-300">
+        <div className="p-3.5 rounded-lg border border-red-300 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 text-xs sm:text-sm font-semibold text-red-800 dark:text-red-300">
           {error}
         </div>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 font-display text-sm font-bold flex items-center gap-2">
+        <div className="lg:col-span-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
+          <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 font-display text-sm sm:text-base font-extrabold text-[#0F172A] dark:text-slate-100 flex items-center gap-2">
             <PackageCheck className="w-4 h-4" />
             <span>Saldos Atuais</span>
           </div>
           <div className="overflow-x-auto max-h-[460px] overflow-y-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500">
-                  <th className="py-2.5 px-5 font-medium">Produto</th>
-                  <th className="py-2.5 px-3 font-medium text-right">Atual</th>
-                  <th className="py-2.5 px-3 font-medium text-right">Mínimo</th>
-                  <th className="py-2.5 px-5 font-medium text-right">Ação</th>
+                <tr className="border-b border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60 text-xs font-bold uppercase tracking-wider text-[#334155] dark:text-slate-300">
+                  <th className="py-2.5 px-5">Produto</th>
+                  <th className="py-2.5 px-3 text-right">Atual</th>
+                  <th className="py-2.5 px-3 text-right">Mínimo</th>
+                  <th className="py-2.5 px-5 text-right">Ação</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+              <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-xs sm:text-sm">
                 {loading ? (
                   <tr>
-                    <td colSpan={4} className="py-6 text-center text-slate-500">
+                    <td colSpan={4} className="py-6 text-center font-medium text-[#334155] dark:text-slate-400">
                       Carregando...
                     </td>
                   </tr>
                 ) : displayedProducts.length === 0 ? (
                   <tr>
-                    <td colSpan={4} className="py-6 text-center text-slate-500">
+                    <td colSpan={4} className="py-6 text-center font-medium text-[#334155] dark:text-slate-400">
                       Nenhum produto encontrado.
                     </td>
                   </tr>
                 ) : (
                   displayedProducts.map((p) => (
-                    <tr key={p.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                      <td className="py-2.5 px-5">
-                        <div className="font-semibold text-sm">{p.name}</div>
-                        <div className="font-mono text-slate-500">{p.sku}</div>
+                    <tr key={p.id} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40">
+                      <td className="py-3 px-5">
+                        <div className="font-bold text-sm text-[#0F172A] dark:text-slate-100">{p.name}</div>
+                        <div className="text-xs font-mono font-medium text-[#334155] dark:text-slate-400">{p.sku}</div>
                       </td>
                       <td
-                        className={`py-2.5 px-3 text-right font-mono tabular-nums font-semibold ${
-                          p.stock_qty <= p.min_stock ? 'text-amber-600 dark:text-amber-400' : ''
+                        className={`py-3 px-3 text-right font-mono tabular-nums font-bold ${
+                          p.stock_qty <= p.min_stock
+                            ? 'text-amber-700 dark:text-amber-400'
+                            : 'text-[#0F172A] dark:text-slate-100'
                         }`}
                       >
                         {p.stock_qty} {p.unit}
                       </td>
-                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-500">
+                      <td className="py-3 px-3 text-right font-mono tabular-nums font-medium text-[#334155] dark:text-slate-400">
                         {p.min_stock} {p.unit}
                       </td>
-                      <td className="py-2.5 px-5 text-right">
+                      <td className="py-3 px-5 text-right">
                         <button
                           type="button"
                           onClick={() => {
@@ -170,7 +174,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ company }) => {
                             setQuantity(1);
                             setModalOpen(true);
                           }}
-                          className="text-xs font-semibold hover:underline cursor-pointer"
+                          className="text-xs sm:text-sm font-bold hover:underline cursor-pointer"
                           style={{ color: company.theme_color }}
                         >
                           Ajustar
@@ -184,34 +188,34 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ company }) => {
           </div>
         </div>
 
-        <div className="lg:col-span-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 font-display text-sm font-bold">
+        <div className="lg:col-span-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
+          <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 font-display text-sm sm:text-base font-extrabold text-[#0F172A] dark:text-slate-100">
             Histórico de Movimentações
           </div>
           <div className="overflow-x-auto max-h-[460px] overflow-y-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500">
-                  <th className="py-2.5 px-4 font-medium">Data</th>
-                  <th className="py-2.5 px-3 font-medium">Produto / Motivo</th>
-                  <th className="py-2.5 px-4 font-medium text-right">Qtd / Saldo</th>
+                <tr className="border-b border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60 text-xs font-bold uppercase tracking-wider text-[#334155] dark:text-slate-300">
+                  <th className="py-2.5 px-4">Data</th>
+                  <th className="py-2.5 px-3">Produto / Motivo</th>
+                  <th className="py-2.5 px-4 text-right">Qtd / Saldo</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+              <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-xs sm:text-sm">
                 {movements.length === 0 ? (
                   <tr>
-                    <td colSpan={3} className="py-8 text-center text-slate-500">
+                    <td colSpan={3} className="py-8 text-center font-medium text-[#334155] dark:text-slate-400">
                       Sem movimentações registradas.
                     </td>
                   </tr>
                 ) : (
                   movements.map((m) => (
-                    <tr key={m.id}>
-                      <td className="py-2.5 px-4 font-mono text-slate-500 whitespace-nowrap">
+                    <tr key={m.id} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40">
+                      <td className="py-3 px-4 font-mono text-xs font-medium text-[#334155] dark:text-slate-400 whitespace-nowrap">
                         {formatDateTime(m.created_at)}
                       </td>
-                      <td className="py-2.5 px-3">
-                        <div className="font-semibold flex items-center gap-1.5">
+                      <td className="py-3 px-3">
+                        <div className="font-bold text-[#0F172A] dark:text-slate-100 flex items-center gap-1.5">
                           {m.type === 'entry' ? (
                             <ArrowUpCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                           ) : (
@@ -219,16 +223,16 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ company }) => {
                           )}
                           <span>{m.product_name}</span>
                         </div>
-                        <div className="text-slate-500">
+                        <div className="text-xs font-medium text-[#334155] dark:text-slate-400">
                           {m.reason} · {m.user_name}
                         </div>
                       </td>
-                      <td className="py-2.5 px-4 text-right font-mono tabular-nums whitespace-nowrap">
-                        <div>
+                      <td className="py-3 px-4 text-right font-mono tabular-nums whitespace-nowrap">
+                        <div className="font-bold text-[#0F172A] dark:text-slate-100">
                           {m.type === 'entry' ? '+' : m.type === 'adjustment' ? '=' : '-'}
                           {m.quantity} {m.product_unit}
                         </div>
-                        <div className="text-slate-500">
+                        <div className="text-xs font-medium text-[#334155] dark:text-slate-400">
                           {m.previous_qty} → {m.new_qty}
                         </div>
                       </td>
@@ -245,19 +249,25 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ company }) => {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
           <div className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
-              <h3 className="font-display text-lg font-bold">Registrar Movimentação</h3>
-              <button type="button" onClick={() => setModalOpen(false)}>
+              <h3 className="font-display text-lg font-extrabold text-[#0F172A] dark:text-slate-100">
+                Registrar Movimentação
+              </h3>
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="text-[#0F172A] dark:text-slate-200 cursor-pointer"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
             <form onSubmit={handleSubmitMovement} className="mt-4 space-y-4">
               <div>
-                <label className="block text-xs font-medium mb-1">Produto</label>
+                <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Produto</label>
                 <select
                   required
                   value={selectedProductId}
                   onChange={(e) => setSelectedProductId(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                  className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 >
                   {products.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -268,11 +278,11 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ company }) => {
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium mb-1">Tipo</label>
+                  <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Tipo</label>
                   <select
                     value={movType}
                     onChange={(e) => setMovType(e.target.value as 'entry' | 'exit' | 'adjustment')}
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   >
                     <option value="entry">Entrada (+)</option>
                     <option value="exit">Saída / Perda (-)</option>
@@ -280,7 +290,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ company }) => {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium mb-1">Quantidade</label>
+                  <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Quantidade</label>
                   <input
                     required
                     type="number"
@@ -288,24 +298,26 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ company }) => {
                     min={0}
                     value={quantity}
                     onChange={(e) => setQuantity(Number(e.target.value))}
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 font-mono"
+                    className="w-full px-3 py-2 text-sm font-bold text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-medium mb-1">Motivo / Observação</label>
+                <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
+                  Motivo / Observação
+                </label>
                 <input
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
                   placeholder="Ex: Compra nota fiscal #412, perda, inventário..."
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                  className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold"
+                  className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-semibold text-[#0F172A] dark:text-slate-200 cursor-pointer"
                 >
                   Cancelar
                 </button>
@@ -313,7 +325,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ company }) => {
                   type="submit"
                   disabled={saving}
                   style={{ backgroundColor: company.theme_color }}
-                  className="px-4 py-2 rounded-lg text-white text-xs font-semibold cursor-pointer"
+                  className="px-4 py-2 rounded-lg text-white text-xs sm:text-sm font-bold cursor-pointer"
                 >
                   {saving ? 'Registrando...' : 'Confirmar'}
                 </button>

@@ -106,20 +106,24 @@ export const ReportsSalesView: React.FC<ReportsSalesViewProps> = ({ company }) =
       <div className={selectedSale ? 'space-y-6 no-print' : 'space-y-6'}>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h1 className="font-display text-xl font-bold">Relatórios e Histórico de Vendas</h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[#0F172A] dark:text-slate-100">
+              Relatórios e Histórico de Vendas
+            </h1>
+            <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400">
               Desempenho por período, formas de pagamento, categorias e equipe.
             </p>
           </div>
           <div className="flex items-center gap-2.5">
-            <div className="flex items-center gap-1 p-1 bg-slate-200/60 dark:bg-slate-800 rounded-lg">
+            <div className="flex items-center gap-1 p-1 bg-slate-200/80 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
               {[7, 30, 90].map((d) => (
                 <button
                   key={d}
                   type="button"
                   onClick={() => setDays(d)}
-                  className={`px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer ${
-                    days === d ? 'bg-white dark:bg-slate-900 shadow-xs' : 'text-slate-600 dark:text-slate-400'
+                  className={`px-3 py-1.5 rounded-md text-xs font-bold cursor-pointer ${
+                    days === d
+                      ? 'bg-white dark:bg-slate-900 text-[#0F172A] dark:text-white shadow-xs'
+                      : 'text-[#334155] dark:text-slate-400 hover:text-[#0F172A]'
                   }`}
                 >
                   {d} dias
@@ -129,7 +133,7 @@ export const ReportsSalesView: React.FC<ReportsSalesViewProps> = ({ company }) =
             <button
               type="button"
               onClick={handleExportCsv}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Exportar CSV</span>
@@ -138,7 +142,7 @@ export const ReportsSalesView: React.FC<ReportsSalesViewProps> = ({ company }) =
         </div>
 
         {error && (
-          <div className="p-3.5 rounded-lg border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 text-xs text-red-700 dark:text-red-300">
+          <div className="p-3.5 rounded-lg border border-red-300 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 text-xs sm:text-sm font-medium text-red-800 dark:text-red-300">
             {error}
           </div>
         )}
@@ -146,68 +150,82 @@ export const ReportsSalesView: React.FC<ReportsSalesViewProps> = ({ company }) =
         {report && (
           <>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-                <div className="text-xs text-slate-500">Faturamento ({days}d)</div>
-                <div className="mt-2 font-display text-2xl font-bold tabular-nums">
+              <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
+                <div className="text-xs font-bold text-[#334155] dark:text-slate-400">Faturamento ({days}d)</div>
+                <div className="mt-2 font-display text-2xl font-extrabold text-[#0F172A] dark:text-slate-100 tabular-nums">
                   {formatBRL(report.summary.total_revenue)}
                 </div>
               </div>
-              <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-                <div className="text-xs text-slate-500">Vendas Concluídas</div>
-                <div className="mt-2 font-display text-2xl font-bold tabular-nums">{report.summary.total_sales}</div>
+              <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
+                <div className="text-xs font-bold text-[#334155] dark:text-slate-400">Vendas Concluídas</div>
+                <div className="mt-2 font-display text-2xl font-extrabold text-[#0F172A] dark:text-slate-100 tabular-nums">
+                  {report.summary.total_sales}
+                </div>
               </div>
-              <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-                <div className="text-xs text-slate-500">Ticket Médio</div>
-                <div className="mt-2 font-display text-2xl font-bold tabular-nums">
+              <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
+                <div className="text-xs font-bold text-[#334155] dark:text-slate-400">Ticket Médio</div>
+                <div className="mt-2 font-display text-2xl font-extrabold text-[#0F172A] dark:text-slate-100 tabular-nums">
                   {formatBRL(report.summary.avg_ticket)}
                 </div>
               </div>
-              <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-                <div className="text-xs text-slate-500">Descontos Concedidos</div>
-                <div className="mt-2 font-display text-2xl font-bold tabular-nums">
+              <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
+                <div className="text-xs font-bold text-[#334155] dark:text-slate-400">Descontos Concedidos</div>
+                <div className="mt-2 font-display text-2xl font-extrabold text-[#0F172A] dark:text-slate-100 tabular-nums">
                   {formatBRL(report.summary.total_discounts)}
                 </div>
               </div>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-                <h3 className="font-display text-sm font-bold mb-3">Por Forma de Pagamento</h3>
-                <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+              <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
+                <h3 className="font-display text-sm font-extrabold text-[#0F172A] dark:text-slate-100 mb-3">
+                  Por Forma de Pagamento
+                </h3>
+                <div className="divide-y divide-slate-200 dark:divide-slate-800 text-xs sm:text-sm">
                   {report.byPayment.map((p) => (
                     <div key={p.payment_method} className="py-2.5 flex justify-between">
-                      <span>
+                      <span className="font-medium text-[#334155] dark:text-slate-300">
                         {p.payment_method} ({p.count})
                       </span>
-                      <span className="font-mono font-semibold tabular-nums">{formatBRL(p.total)}</span>
+                      <span className="font-mono font-bold text-[#0F172A] dark:text-slate-100 tabular-nums">
+                        {formatBRL(p.total)}
+                      </span>
                     </div>
                   ))}
                 </div>
               </div>
 
-              <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-                <h3 className="font-display text-sm font-bold mb-3">Desempenho por Operador</h3>
-                <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+              <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
+                <h3 className="font-display text-sm font-extrabold text-[#0F172A] dark:text-slate-100 mb-3">
+                  Desempenho por Operador
+                </h3>
+                <div className="divide-y divide-slate-200 dark:divide-slate-800 text-xs sm:text-sm">
                   {report.byEmployee.map((e) => (
                     <div key={e.user_name} className="py-2.5 flex justify-between">
-                      <span>
+                      <span className="font-medium text-[#334155] dark:text-slate-300">
                         {e.user_name} ({e.sales_count} vendas)
                       </span>
-                      <span className="font-mono font-semibold tabular-nums">{formatBRL(e.revenue)}</span>
+                      <span className="font-mono font-bold text-[#0F172A] dark:text-slate-100 tabular-nums">
+                        {formatBRL(e.revenue)}
+                      </span>
                     </div>
                   ))}
                 </div>
               </div>
 
-              <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-                <h3 className="font-display text-sm font-bold mb-3">Receita por Categoria</h3>
-                <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+              <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
+                <h3 className="font-display text-sm font-extrabold text-[#0F172A] dark:text-slate-100 mb-3">
+                  Receita por Categoria
+                </h3>
+                <div className="divide-y divide-slate-200 dark:divide-slate-800 text-xs sm:text-sm">
                   {report.byCategory.map((c) => (
                     <div key={c.category_name} className="py-2.5 flex justify-between">
-                      <span>
+                      <span className="font-medium text-[#334155] dark:text-slate-300">
                         {c.category_name} ({c.items_sold} un)
                       </span>
-                      <span className="font-mono font-semibold tabular-nums">{formatBRL(c.revenue)}</span>
+                      <span className="font-mono font-bold text-[#0F172A] dark:text-slate-100 tabular-nums">
+                        {formatBRL(c.revenue)}
+                      </span>
                     </div>
                   ))}
                 </div>
@@ -217,51 +235,59 @@ export const ReportsSalesView: React.FC<ReportsSalesViewProps> = ({ company }) =
         )}
 
         {/* Sales Ledger */}
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
-          <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 font-display text-base font-bold">
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
+          <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 font-display text-base font-extrabold text-[#0F172A] dark:text-slate-100">
             Histórico de Transações
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500">
-                  <th className="py-3 px-5 font-medium">Pedido</th>
-                  <th className="py-3 px-4 font-medium">Data</th>
-                  <th className="py-3 px-4 font-medium">Cliente / Operador</th>
-                  <th className="py-3 px-4 font-medium">Pagamento</th>
-                  <th className="py-3 px-4 font-medium">Status</th>
-                  <th className="py-3 px-4 font-medium text-right">Total</th>
-                  <th className="py-3 px-5 font-medium text-right">Cupom</th>
+                <tr className="border-b border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60 text-xs font-bold uppercase tracking-wider text-[#334155] dark:text-slate-300">
+                  <th className="py-3 px-5">Pedido</th>
+                  <th className="py-3 px-4">Data</th>
+                  <th className="py-3 px-4">Cliente / Operador</th>
+                  <th className="py-3 px-4">Pagamento</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4 text-right">Total</th>
+                  <th className="py-3 px-5 text-right">Cupom</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+              <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-xs sm:text-sm">
                 {loading ? (
                   <tr>
-                    <td colSpan={7} className="py-8 text-center text-slate-500">
+                    <td colSpan={7} className="py-8 text-center text-sm font-medium text-[#334155] dark:text-slate-400">
                       Carregando...
                     </td>
                   </tr>
                 ) : (
                   sales.map((s) => (
-                    <tr key={s.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                      <td className="py-3 px-5 font-mono font-bold">#{s.sale_number}</td>
-                      <td className="py-3 px-4 font-mono text-slate-500">{formatDateTime(s.created_at)}</td>
-                      <td className="py-3 px-4">
-                        <div className="font-semibold">{s.customer_name || 'Consumidor Final'}</div>
-                        <div className="text-slate-500">Por {s.user_name}</div>
+                    <tr key={s.id} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40">
+                      <td className="py-3 px-5 font-mono font-bold text-[#0F172A] dark:text-slate-100">
+                        #{s.sale_number}
                       </td>
-                      <td className="py-3 px-4">{s.payment_method}</td>
-                      <td className="py-3 px-4 font-semibold">
-                        <span className={s.status === 'completed' ? 'text-emerald-600' : 'text-red-600'}>
+                      <td className="py-3 px-4 font-mono text-xs font-medium text-[#334155] dark:text-slate-400">
+                        {formatDateTime(s.created_at)}
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="font-bold text-[#0F172A] dark:text-slate-100">
+                          {s.customer_name || 'Consumidor Final'}
+                        </div>
+                        <div className="text-xs font-medium text-[#334155] dark:text-slate-400">Por {s.user_name}</div>
+                      </td>
+                      <td className="py-3 px-4 font-medium text-[#0F172A] dark:text-slate-200">{s.payment_method}</td>
+                      <td className="py-3 px-4 font-bold">
+                        <span className={s.status === 'completed' ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-red-400'}>
                           {s.status === 'completed' ? 'Concluída' : 'Cancelada'}
                         </span>
                       </td>
-                      <td className="py-3 px-4 text-right font-mono tabular-nums font-bold">{formatBRL(s.total)}</td>
+                      <td className="py-3 px-4 text-right font-mono tabular-nums font-bold text-[#0F172A] dark:text-slate-100">
+                        {formatBRL(s.total)}
+                      </td>
                       <td className="py-3 px-5 text-right">
                         <button
                           type="button"
                           onClick={() => setSelectedSale(s)}
-                          className="font-semibold hover:underline cursor-pointer"
+                          className="font-bold hover:underline cursor-pointer"
                           style={{ color: company.theme_color }}
                         >
                           Detalhes
@@ -279,26 +305,32 @@ export const ReportsSalesView: React.FC<ReportsSalesViewProps> = ({ company }) =
       {/* Sale Detail / Thermal Print & WhatsApp Modal */}
       {selectedSale && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 print:static print:inset-auto print:block print:p-0 print:bg-transparent">
-          <div className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 print:max-w-none print:max-h-none print:overflow-visible print:border-none print:rounded-none print:p-0 print:bg-white print:text-black">
+          <div className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 shadow-lg print:max-w-none print:max-h-none print:overflow-visible print:border-none print:rounded-none print:p-0 print:bg-white print:text-black print:shadow-none">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800 no-print">
-              <h3 className="font-display text-lg font-bold">Pedido #{selectedSale.sale_number}</h3>
-              <button type="button" onClick={() => setSelectedSale(null)} className="cursor-pointer">
+              <h3 className="font-display text-lg font-extrabold text-[#0F172A] dark:text-slate-100">
+                Pedido #{selectedSale.sale_number}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setSelectedSale(null)}
+                className="text-[#334155] hover:text-[#0F172A] dark:text-slate-400 dark:hover:text-slate-100 cursor-pointer"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <div className="flex items-center justify-between text-xs no-print">
-              <span className="text-slate-500">Bobina térmica:</span>
-              <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+              <span className="font-bold text-[#334155] dark:text-slate-400">Bobina térmica:</span>
+              <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-[#F8FAFC] dark:bg-slate-800 border border-slate-300 dark:border-slate-700">
                 {(['58', '80'] as const).map((w) => (
                   <button
                     key={w}
                     type="button"
                     onClick={() => handleThermalWidthChange(w)}
-                    className={`px-2.5 py-1 rounded-md text-xs font-mono font-semibold cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-md text-xs font-mono font-bold cursor-pointer ${
                       thermalWidth === w
-                        ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                        : 'text-slate-500'
+                        ? 'bg-white dark:bg-slate-900 text-[#0F172A] dark:text-white shadow-xs'
+                        : 'text-[#334155] dark:text-slate-400'
                     }`}
                   >
                     {w}mm
@@ -308,7 +340,7 @@ export const ReportsSalesView: React.FC<ReportsSalesViewProps> = ({ company }) =
             </div>
 
             <div
-              className={`p-4 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 font-mono text-xs space-y-2 ${
+              className={`p-4 rounded-lg bg-[#F8FAFC] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 font-mono text-xs text-[#0F172A] dark:text-slate-100 space-y-2 ${
                 thermalWidth === '58' ? 'thermal-print-58' : 'thermal-print-80'
               }`}
             >
@@ -357,7 +389,7 @@ export const ReportsSalesView: React.FC<ReportsSalesViewProps> = ({ company }) =
                 </div>
                 {selectedSale.payment_details?.mixed_payments &&
                   selectedSale.payment_details.mixed_payments.length > 0 && (
-                    <div className="pt-1 space-y-0.5 text-[11px] text-slate-500 print:text-black">
+                    <div className="pt-1 space-y-0.5 text-[11px] text-[#334155] dark:text-slate-400 print:text-black">
                       {selectedSale.payment_details.mixed_payments.map((mp, idx) => (
                         <div key={idx} className="flex justify-between">
                           <span>· {mp.method}:</span>
@@ -374,7 +406,7 @@ export const ReportsSalesView: React.FC<ReportsSalesViewProps> = ({ company }) =
                 ) : null}
               </div>
 
-              <div className="text-center pt-2 border-t border-dashed border-slate-300 dark:border-slate-700 text-[11px] text-slate-500 print:text-black">
+              <div className="text-center pt-2 border-t border-dashed border-slate-300 dark:border-slate-700 text-[11px] text-[#334155] dark:text-slate-400 print:text-black">
                 <div>{company.receipt_footer}</div>
                 <div>{company.niche_settings.default_tax_note}</div>
               </div>
@@ -385,13 +417,13 @@ export const ReportsSalesView: React.FC<ReportsSalesViewProps> = ({ company }) =
                 <button
                   type="button"
                   onClick={() => handleCancelSale(selectedSale)}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-red-200 text-red-600 text-xs font-semibold hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-red-300 dark:border-red-900/50 text-red-700 dark:text-red-400 text-xs font-bold hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
                 >
                   <Ban className="w-3.5 h-3.5" />
                   <span>Cancelar</span>
                 </button>
               ) : (
-                <span className="text-xs text-red-600 font-semibold">Venda já cancelada</span>
+                <span className="text-xs text-red-700 dark:text-red-400 font-bold">Venda já cancelada</span>
               )}
 
               <div className="flex flex-wrap items-center gap-2 ml-auto">
@@ -399,7 +431,7 @@ export const ReportsSalesView: React.FC<ReportsSalesViewProps> = ({ company }) =
                   href={selectedSaleWhatsAppUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold whitespace-nowrap"
                 >
                   <MessageCircle className="w-3.5 h-3.5" />
                   <span>WhatsApp</span>
@@ -407,7 +439,7 @@ export const ReportsSalesView: React.FC<ReportsSalesViewProps> = ({ company }) =
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 dark:bg-teal-700 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0F172A] hover:bg-slate-800 dark:bg-emerald-700 dark:hover:bg-emerald-600 text-white text-xs sm:text-sm font-bold cursor-pointer whitespace-nowrap"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   <span>Imprimir ({thermalWidth}mm)</span>

@@ -411,6 +411,76 @@ mercadoPagoRouter.post(
   })
 );
 
+mercadoPagoRouter.post(
+  '/cancel-subscription',
+  requireAuth,
+  checkoutRateLimiter,
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const requestedId =
+      req.body?.companyId !== undefined
+        ? typeof req.body.companyId === 'string'
+          ? req.body.companyId.trim()
+          : ''
+        : undefined;
+
+    const access = await resolveAndVerifyCompanyAccess(req, requestedId);
+    if (access.ok === false) {
+      res.status(access.status).json({ error: access.error });
+      return;
+    }
+
+    if (!access.canManage) {
+      res.status(403).json({ error: 'Somente proprietários ou gerentes podem cancelar a assinatura.' });
+      return;
+    }
+
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 240) : '';
+    let actorName = req.auth?.email || 'Painel Administrativo';
+    let actorRole = req.auth?.role || 'manager';
+
+    if (req.auth?.mode === 'company' && req.auth.userId) {
+      const userRow = await db.get<{ name: string; role: string }>(
+        'SELECT name, role FROM users WHERE id = ? AND company_id = ?',
+        req.auth.userId,
+        access.companyId
+      );
+      if (userRow) {
+        actorName = userRow.name;
+        actorRole = userRow.role;
+      }
+    }
+
+    const updated = await subscriptionStore.cancelCompanySubscription(
+      access.companyId,
+      actorName,
+      actorRole,
+      reason
+    );
+
+    safeLogInfo('SUBSCRIPTION_CANCELLED', 'Assinatura cancelada via painel.', {
+      companyId: access.companyId,
+      actorRole,
+    });
+
+    res.json({
+      cancelled: true,
+      company: {
+        id: updated.id,
+        trade_name: updated.trade_name,
+        plan_id: updated.plan_id,
+        plan_name: updated.plan_name || updated.plan_id,
+        subscription_status: updated.subscription_status || 'cancelled',
+        subscription_expires_at: updated.subscription_expires_at || null,
+        max_users: updated.max_users,
+        max_products: updated.max_products,
+        subscription_synced_at: updated.subscription_synced_at || null,
+      },
+      message:
+        'Assinatura cancelada. Novas cobranças foram interrompidas e faturas pendentes encerradas sem multa.',
+    });
+  })
+);
+
 mercadoPagoRouter.get(
   '/master/sync-queue',
   requireAuth,

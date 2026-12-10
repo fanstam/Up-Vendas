@@ -71,6 +71,7 @@ export interface SubscriptionStore {
   getInvoiceById(invoiceId: string, executor?: DbQueryExecutor): Promise<SubscriptionInvoice | null>;
   listInvoicesByCompany(companyId: string, limit?: number): Promise<SubscriptionInvoice[]>;
   applyWebhookPaymentTransition(input: WebhookTransitionInput): Promise<WebhookTransitionResult>;
+  cancelCompanySubscription(companyId: string, actorName: string, actorRole: string, reason?: string): Promise<Company>;
   getMasterSyncQueue(): Promise<MasterSyncQueuePayload>;
   markSyncedToFirestore(companyIds: string[], invoiceIds: string[]): Promise<void>;
 }
@@ -130,7 +131,7 @@ class CloudSqlSubscriptionStore implements SubscriptionStore {
 
   async getCompanyById(companyId: string, executor: DbQueryExecutor = db): Promise<Company | null> {
     const row = await executor.get<Record<string, unknown>>(
-      `SELECT c.*, p.name as plan_name
+      `SELECT c.*, p.name as plan_name, p.max_monthly_sales as max_monthly_sales
        FROM companies c
        LEFT JOIN plans p ON c.plan_id = p.id
        WHERE c.id = ?`,
@@ -543,6 +544,58 @@ class CloudSqlSubscriptionStore implements SubscriptionStore {
       companies: companyRows.map(mapCompanyRow),
       invoices: invoiceRows.map(mapInvoiceRow),
     };
+  }
+
+  async cancelCompanySubscription(
+    companyId: string,
+    actorName: string,
+    actorRole: string,
+    reason?: string
+  ): Promise<Company> {
+    const now = new Date().toISOString();
+    const safeReason = (reason || '').trim().slice(0, 240);
+
+    return db.transaction(async (tx) => {
+      const existing = await this.getCompanyById(companyId, tx);
+      if (!existing) {
+        throw new Error('Empresa não encontrada.');
+      }
+
+      await tx.run(
+        `UPDATE companies
+         SET subscription_status = 'cancelled',
+             subscription_synced_at = NULL
+         WHERE id = ?`,
+        companyId
+      );
+
+      await tx.run(
+        `UPDATE subscription_invoices
+         SET status = 'cancelled',
+             firestore_synced = 0,
+             updated_at = ?
+         WHERE company_id = ? AND status = 'pending'`,
+        now,
+        companyId
+      );
+
+      await logAudit(
+        companyId,
+        actorName,
+        actorRole,
+        'Assinatura Cancelada',
+        safeReason
+          ? `Assinatura cancelada pelo titular/gestor. Motivo informado: ${safeReason}`
+          : 'Assinatura cancelada pelo titular/gestor no painel de assinatura.',
+        tx
+      );
+
+      const updated = await this.getCompanyById(companyId, tx);
+      if (!updated) {
+        throw new Error('Falha ao recarregar empresa após cancelamento.');
+      }
+      return updated;
+    });
   }
 
   async markSyncedToFirestore(companyIds: string[], invoiceIds: string[]): Promise<void> {

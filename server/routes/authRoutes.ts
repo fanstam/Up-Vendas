@@ -238,7 +238,7 @@ authRouter.post(
     }
 
     const companyRow = await db.get<Record<string, unknown>>(
-      `SELECT c.*, p.name as plan_name
+      `SELECT c.*, p.name as plan_name, p.max_monthly_sales as max_monthly_sales
        FROM companies c
        LEFT JOIN plans p ON c.plan_id = p.id
        WHERE c.id = ?`,
@@ -332,7 +332,7 @@ authRouter.get(
       auth.companyId
     );
     const companyRow = await db.get<Record<string, unknown>>(
-      `SELECT c.*, p.name as plan_name
+      `SELECT c.*, p.name as plan_name, p.max_monthly_sales as max_monthly_sales
        FROM companies c
        LEFT JOIN plans p ON c.plan_id = p.id
        WHERE c.id = ?`,

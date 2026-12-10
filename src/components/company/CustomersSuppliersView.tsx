@@ -194,8 +194,10 @@ export const CustomersSuppliersView: React.FC<CustomersViewProps> = ({ company, 
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="font-display text-xl font-bold">{isCustomers ? 'Clientes e Crediário' : 'Fornecedores'}</h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[#0F172A] dark:text-slate-100">
+            {isCustomers ? 'Clientes e Crediário' : 'Fornecedores'}
+          </h1>
+          <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400 mt-0.5">
             {isCustomers
               ? 'Cadastro de clientes, controle de saldo devedor no crediário/fiado e cobrança via WhatsApp.'
               : 'Parceiros, distribuidores e contatos para reposição de estoque.'}
@@ -205,7 +207,7 @@ export const CustomersSuppliersView: React.FC<CustomersViewProps> = ({ company, 
           type="button"
           onClick={openNew}
           style={{ backgroundColor: company.theme_color }}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-white text-xs font-semibold cursor-pointer self-start"
+          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg text-white text-xs sm:text-sm font-bold cursor-pointer self-start shadow-xs"
         >
           <Plus className="w-4 h-4" />
           <span>{isCustomers ? 'Novo Cliente' : 'Novo Fornecedor'}</span>
@@ -214,50 +216,59 @@ export const CustomersSuppliersView: React.FC<CustomersViewProps> = ({ company, 
 
       {isCustomers && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-            <div className="text-xs text-slate-500">Total a Receber (Crediário / Fiado)</div>
+          <div className="p-4 sm:p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
+            <div className="text-xs sm:text-sm font-semibold text-[#334155] dark:text-slate-400">
+              Total a Receber (Crediário / Fiado)
+            </div>
             <div
-              className={`mt-1 font-display text-2xl font-bold tabular-nums ${
-                totalReceivable > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'
+              className={`mt-1.5 font-display text-2xl sm:text-3xl font-extrabold tabular-nums ${
+                totalReceivable > 0 ? 'text-amber-700 dark:text-amber-400' : 'text-emerald-700 dark:text-emerald-400'
               }`}
             >
               {formatBRL(totalReceivable)}
             </div>
           </div>
-          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-            <div className="text-xs text-slate-500">Clientes com Saldo em Aberto</div>
-            <div className="mt-1 font-display text-2xl font-bold tabular-nums">
-              {debtorsCount} <span className="text-xs font-normal text-slate-500">de {customers.length} clientes</span>
+          <div className="p-4 sm:p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
+            <div className="text-xs sm:text-sm font-semibold text-[#334155] dark:text-slate-400">
+              Clientes com Saldo em Aberto
+            </div>
+            <div className="mt-1.5 font-display text-2xl sm:text-3xl font-extrabold text-[#0F172A] dark:text-slate-100 tabular-nums">
+              {debtorsCount}{' '}
+              <span className="text-xs sm:text-sm font-semibold text-[#334155] dark:text-slate-400">
+                de {customers.length} clientes
+              </span>
             </div>
           </div>
         </div>
       )}
 
       {error && (
-        <div className="p-3.5 rounded-lg border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 text-xs text-red-700 dark:text-red-300">
+        <div className="p-3.5 rounded-lg border border-red-300 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 text-xs sm:text-sm font-semibold text-red-800 dark:text-red-300">
           {error}
         </div>
       )}
 
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-[#334155] dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={`Buscar ${isCustomers ? 'cliente' : 'fornecedor'}...`}
-            className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
+            className="w-full pl-9 pr-3 py-2.5 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
           />
         </div>
 
         {isCustomers && (
-          <div className="flex items-center gap-1 p-1 bg-slate-200/60 dark:bg-slate-800 rounded-lg self-start">
+          <div className="flex items-center gap-1 p-1 bg-slate-200/80 dark:bg-slate-800 rounded-lg self-start">
             <button
               type="button"
               onClick={() => setOnlyDebtors(false)}
-              className={`px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer ${
-                !onlyDebtors ? 'bg-white dark:bg-slate-900 shadow-xs' : 'text-slate-600 dark:text-slate-400'
+              className={`px-3 py-1.5 rounded-md text-xs sm:text-sm font-semibold cursor-pointer ${
+                !onlyDebtors
+                  ? 'bg-white dark:bg-slate-900 text-[#0F172A] dark:text-slate-100 shadow-xs'
+                  : 'text-[#334155] dark:text-slate-400'
               }`}
             >
               Todos
@@ -265,8 +276,10 @@ export const CustomersSuppliersView: React.FC<CustomersViewProps> = ({ company, 
             <button
               type="button"
               onClick={() => setOnlyDebtors(true)}
-              className={`px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer ${
-                onlyDebtors ? 'bg-white dark:bg-slate-900 shadow-xs' : 'text-slate-600 dark:text-slate-400'
+              className={`px-3 py-1.5 rounded-md text-xs sm:text-sm font-semibold cursor-pointer ${
+                onlyDebtors
+                  ? 'bg-white dark:bg-slate-900 text-[#0F172A] dark:text-slate-100 shadow-xs'
+                  : 'text-[#334155] dark:text-slate-400'
               }`}
             >
               Com saldo devedor ({debtorsCount})
@@ -275,30 +288,33 @@ export const CustomersSuppliersView: React.FC<CustomersViewProps> = ({ company, 
         )}
       </div>
 
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500">
-                <th className="py-3 px-5 font-medium">Nome / Documento</th>
-                <th className="py-3 px-4 font-medium">Contato</th>
-                <th className="py-3 px-4 font-medium">{isCustomers ? 'Visitas' : 'Categoria'}</th>
-                {isCustomers && <th className="py-3 px-4 font-medium text-right">Saldo Devedor (Fiado)</th>}
-                {isCustomers && <th className="py-3 px-4 font-medium text-right">Total Gasto</th>}
-                <th className="py-3 px-5 font-medium text-right">Ações</th>
+              <tr className="border-b border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60 text-xs font-bold uppercase tracking-wider text-[#334155] dark:text-slate-300">
+                <th className="py-3 px-5">Nome / Documento</th>
+                <th className="py-3 px-4">Contato</th>
+                <th className="py-3 px-4">{isCustomers ? 'Visitas' : 'Categoria'}</th>
+                {isCustomers && <th className="py-3 px-4 text-right">Saldo Devedor (Fiado)</th>}
+                {isCustomers && <th className="py-3 px-4 text-right">Total Gasto</th>}
+                <th className="py-3 px-5 text-right">Ações</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
+            <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-sm">
               {loading ? (
                 <tr>
-                  <td colSpan={isCustomers ? 6 : 4} className="py-8 text-center text-xs text-slate-500">
+                  <td
+                    colSpan={isCustomers ? 6 : 4}
+                    className="py-8 text-center text-sm font-medium text-[#334155] dark:text-slate-400"
+                  >
                     Carregando...
                   </td>
                 </tr>
               ) : isCustomers ? (
                 filteredCustomers.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-8 text-center text-xs text-slate-500">
+                    <td colSpan={6} className="py-8 text-center text-sm font-medium text-[#334155] dark:text-slate-400">
                       Nenhum cliente encontrado.
                     </td>
                   </tr>
@@ -312,29 +328,35 @@ export const CustomersSuppliersView: React.FC<CustomersViewProps> = ({ company, 
                     );
 
                     return (
-                      <tr key={c.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                      <tr key={c.id} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40">
                         <td className="py-3 px-5">
-                          <div className="font-semibold">{c.name}</div>
-                          <div className="text-xs font-mono text-slate-500">{c.document || 'Sem CPF/CNPJ'}</div>
+                          <div className="font-bold text-[#0F172A] dark:text-slate-100">{c.name}</div>
+                          <div className="text-xs font-mono font-medium text-[#334155] dark:text-slate-400">
+                            {c.document || 'Sem CPF/CNPJ'}
+                          </div>
                         </td>
-                        <td className="py-3 px-4 text-xs">
+                        <td className="py-3 px-4 text-xs sm:text-sm font-medium text-[#0F172A] dark:text-slate-200">
                           <div>{c.phone || '—'}</div>
-                          <div className="text-slate-500">{c.email}</div>
+                          <div className="text-xs text-[#334155] dark:text-slate-400">{c.email}</div>
                         </td>
-                        <td className="py-3 px-4 font-mono text-xs tabular-nums">{c.visits_count} compras</td>
+                        <td className="py-3 px-4 font-mono text-xs sm:text-sm font-semibold text-[#334155] dark:text-slate-300 tabular-nums">
+                          {c.visits_count} compras
+                        </td>
                         <td className="py-3 px-4 text-right font-mono tabular-nums">
                           <div
-                            className={`font-bold ${
-                              balance > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-slate-400'
+                            className={`font-extrabold ${
+                              balance > 0 ? 'text-amber-700 dark:text-amber-400' : 'text-[#334155] dark:text-slate-400'
                             }`}
                           >
                             {formatBRL(balance)}
                           </div>
                           {limit > 0 && (
-                            <div className="text-[11px] text-slate-400">Limite {formatBRL(limit)}</div>
+                            <div className="text-xs font-medium text-[#334155] dark:text-slate-400">
+                              Limite {formatBRL(limit)}
+                            </div>
                           )}
                         </td>
-                        <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold">
+                        <td className="py-3 px-4 text-right font-mono tabular-nums font-extrabold text-[#0F172A] dark:text-slate-100">
                           {formatBRL(c.total_spent)}
                         </td>
                         <td className="py-3 px-5 text-right">
@@ -344,7 +366,7 @@ export const CustomersSuppliersView: React.FC<CustomersViewProps> = ({ company, 
                                 <button
                                   type="button"
                                   onClick={() => openCreditModal(c)}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
                                 >
                                   <DollarSign className="w-3.5 h-3.5" />
                                   <span>Receber</span>
@@ -354,7 +376,7 @@ export const CustomersSuppliersView: React.FC<CustomersViewProps> = ({ company, 
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   title="Enviar cobrança no WhatsApp"
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold whitespace-nowrap"
                                 >
                                   <MessageCircle className="w-3.5 h-3.5" />
                                   <span>Cobrar</span>
@@ -364,7 +386,7 @@ export const CustomersSuppliersView: React.FC<CustomersViewProps> = ({ company, 
                             <button
                               type="button"
                               onClick={() => openEditCustomer(c)}
-                              className="p-1.5 rounded border border-slate-200 dark:border-slate-700 cursor-pointer"
+                              className="p-1.5 rounded border border-slate-300 dark:border-slate-700 text-[#0F172A] dark:text-slate-200 cursor-pointer"
                               title="Editar"
                             >
                               <Edit3 className="w-3.5 h-3.5" />
@@ -372,7 +394,7 @@ export const CustomersSuppliersView: React.FC<CustomersViewProps> = ({ company, 
                             <button
                               type="button"
                               onClick={() => handleDelete(c.id)}
-                              className="p-1.5 rounded border border-slate-200 dark:border-slate-700 text-red-600 cursor-pointer"
+                              className="p-1.5 rounded border border-slate-300 dark:border-slate-700 text-red-600 cursor-pointer"
                               title="Excluir"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -385,37 +407,41 @@ export const CustomersSuppliersView: React.FC<CustomersViewProps> = ({ company, 
                 )
               ) : filteredSuppliers.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="py-8 text-center text-xs text-slate-500">
+                  <td colSpan={4} className="py-8 text-center text-sm font-medium text-[#334155] dark:text-slate-400">
                     Nenhum fornecedor cadastrado.
                   </td>
                 </tr>
               ) : (
                 filteredSuppliers.map((s) => (
-                  <tr key={s.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                  <tr key={s.id} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40">
                     <td className="py-3 px-5">
-                      <div className="font-semibold">{s.name}</div>
-                      <div className="text-xs font-mono text-slate-500">{s.document || 'Sem CNPJ'}</div>
+                      <div className="font-bold text-[#0F172A] dark:text-slate-100">{s.name}</div>
+                      <div className="text-xs font-mono font-medium text-[#334155] dark:text-slate-400">
+                        {s.document || 'Sem CNPJ'}
+                      </div>
                     </td>
-                    <td className="py-3 px-4 text-xs">
+                    <td className="py-3 px-4 text-xs sm:text-sm font-medium text-[#0F172A] dark:text-slate-200">
                       <div>
                         {s.contact_name ? `${s.contact_name} · ` : ''}
                         {s.phone || '—'}
                       </div>
-                      <div className="text-slate-500">{s.email}</div>
+                      <div className="text-xs text-[#334155] dark:text-slate-400">{s.email}</div>
                     </td>
-                    <td className="py-3 px-4 text-xs">{s.category || 'Geral'}</td>
+                    <td className="py-3 px-4 text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-300">
+                      {s.category || 'Geral'}
+                    </td>
                     <td className="py-3 px-5 text-right space-x-1.5">
                       <button
                         type="button"
                         onClick={() => openEditSupplier(s)}
-                        className="p-1.5 rounded border border-slate-200 dark:border-slate-700 cursor-pointer"
+                        className="p-1.5 rounded border border-slate-300 dark:border-slate-700 text-[#0F172A] dark:text-slate-200 cursor-pointer"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
                       </button>
                       <button
                         type="button"
                         onClick={() => handleDelete(s.id)}
-                        className="p-1.5 rounded border border-slate-200 dark:border-slate-700 text-red-600 cursor-pointer"
+                        className="p-1.5 rounded border border-slate-300 dark:border-slate-700 text-red-600 cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -431,101 +457,113 @@ export const CustomersSuppliersView: React.FC<CustomersViewProps> = ({ company, 
       {/* Create / Edit Modal */}
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
-          <div className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
+          <div className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-lg">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
-              <h3 className="font-display text-lg font-bold">
+              <h3 className="font-display text-lg font-extrabold text-[#0F172A] dark:text-slate-100">
                 {editingId ? 'Editar Registro' : isCustomers ? 'Novo Cliente' : 'Novo Fornecedor'}
               </h3>
-              <button type="button" onClick={() => setModalOpen(false)} className="cursor-pointer">
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="text-[#334155] hover:text-[#0F172A] dark:text-slate-400 dark:hover:text-slate-100 cursor-pointer"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
             <form onSubmit={handleSave} className="mt-4 space-y-3">
               <div>
-                <label className="block text-xs font-medium mb-1">Nome / Razão Social *</label>
+                <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
+                  Nome / Razão Social *
+                </label>
                 <input
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                  className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium mb-1">CPF / CNPJ</label>
+                  <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">CPF / CNPJ</label>
                   <input
                     value={document}
                     onChange={(e) => setDocument(e.target.value)}
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 font-mono"
+                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium mb-1">Telefone / WhatsApp</label>
+                  <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
+                    Telefone / WhatsApp
+                  </label>
                   <input
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
               </div>
               <div className={isCustomers ? 'grid grid-cols-2 gap-3' : ''}>
                 <div>
-                  <label className="block text-xs font-medium mb-1">E-mail</label>
+                  <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">E-mail</label>
                   <input
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
                 {isCustomers && (
                   <div>
-                    <label className="block text-xs font-medium mb-1">Limite Crediário (R$)</label>
+                    <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
+                      Limite Crediário (R$)
+                    </label>
                     <input
                       type="number"
                       min={0}
                       step="0.01"
                       value={creditLimit}
                       onChange={(e) => setCreditLimit(e.target.value)}
-                      className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 font-mono"
+                      className="w-full px-3 py-2 text-sm font-semibold text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
                     />
                   </div>
                 )}
               </div>
               <div>
-                <label className="block text-xs font-medium mb-1">
+                <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
                   {isCustomers ? 'Endereço' : 'Nome do Representante / Contato'}
                 </label>
                 <input
                   value={extraField}
                   onChange={(e) => setExtraField(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                  className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
               {!isCustomers && (
                 <div>
-                  <label className="block text-xs font-medium mb-1">Segmento / Categoria Fornecida</label>
+                  <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
+                    Segmento / Categoria Fornecida
+                  </label>
                   <input
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
               )}
               <div>
-                <label className="block text-xs font-medium mb-1">Observações</label>
+                <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Observações</label>
                 <textarea
                   rows={2}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                  className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold cursor-pointer"
+                  className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                 >
                   Cancelar
                 </button>
@@ -533,7 +571,7 @@ export const CustomersSuppliersView: React.FC<CustomersViewProps> = ({ company, 
                   type="submit"
                   disabled={saving}
                   style={{ backgroundColor: company.theme_color }}
-                  className="px-4 py-2 rounded-lg text-white text-xs font-semibold cursor-pointer"
+                  className="px-4 py-2 rounded-lg text-white text-xs sm:text-sm font-bold cursor-pointer"
                 >
                   Salvar
                 </button>
@@ -546,20 +584,28 @@ export const CustomersSuppliersView: React.FC<CustomersViewProps> = ({ company, 
       {/* Crediário / Fiado Receive Payment Modal */}
       {creditCustomer && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
-          <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+          <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 shadow-lg">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
               <div>
-                <h3 className="font-display text-lg font-bold">Receber Crediário / Fiado</h3>
-                <p className="text-xs text-slate-500">{creditCustomer.name}</p>
+                <h3 className="font-display text-lg font-extrabold text-[#0F172A] dark:text-slate-100">
+                  Receber Crediário / Fiado
+                </h3>
+                <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400">
+                  {creditCustomer.name}
+                </p>
               </div>
-              <button type="button" onClick={() => setCreditCustomer(null)} className="cursor-pointer">
+              <button
+                type="button"
+                onClick={() => setCreditCustomer(null)}
+                className="text-[#334155] hover:text-[#0F172A] dark:text-slate-400 dark:hover:text-slate-100 cursor-pointer"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs">
-              <span className="text-slate-500">Saldo devedor atual:</span>
-              <span className="font-mono font-bold text-base text-amber-600 dark:text-amber-400">
+            <div className="p-3.5 rounded-lg bg-[#F8FAFC] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs sm:text-sm">
+              <span className="font-semibold text-[#334155] dark:text-slate-400">Saldo devedor atual:</span>
+              <span className="font-mono font-extrabold text-base text-amber-700 dark:text-amber-400">
                 {formatBRL(creditCustomer.credit_balance || 0)}
               </span>
             </div>
@@ -569,11 +615,13 @@ export const CustomersSuppliersView: React.FC<CustomersViewProps> = ({ company, 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <label className="text-xs font-medium">Valor Recebido (R$)</label>
+                      <label className="text-xs font-bold text-[#0F172A] dark:text-slate-200">
+                        Valor Recebido (R$)
+                      </label>
                       <button
                         type="button"
                         onClick={() => setCreditAmount(Number(creditCustomer.credit_balance || 0).toFixed(2))}
-                        className="text-[11px] font-semibold hover:underline cursor-pointer"
+                        className="text-xs font-bold hover:underline cursor-pointer"
                         style={{ color: company.theme_color }}
                       >
                         Quitar total
@@ -587,15 +635,17 @@ export const CustomersSuppliersView: React.FC<CustomersViewProps> = ({ company, 
                       max={Number(creditCustomer.credit_balance || 0)}
                       value={creditAmount}
                       onChange={(e) => setCreditAmount(e.target.value)}
-                      className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 font-mono"
+                      className="w-full px-3 py-2 text-sm font-semibold text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium mb-1">Forma de Recebimento</label>
+                    <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
+                      Forma de Recebimento
+                    </label>
                     <select
                       value={creditMethod}
                       onChange={(e) => setCreditMethod(e.target.value)}
-                      className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                      className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                     >
                       <option value="Dinheiro">Dinheiro</option>
                       <option value="PIX">PIX</option>
@@ -605,19 +655,21 @@ export const CustomersSuppliersView: React.FC<CustomersViewProps> = ({ company, 
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium mb-1">Observação (Opcional)</label>
+                  <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
+                    Observação (Opcional)
+                  </label>
                   <input
                     value={creditNotes}
                     onChange={(e) => setCreditNotes(e.target.value)}
                     placeholder="Ex: Pagamento parcial referente à compra do mês"
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 placeholder:text-slate-500 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
                 <button
                   type="submit"
                   disabled={creditLoading}
                   style={{ backgroundColor: company.theme_color }}
-                  className="w-full py-2.5 rounded-lg text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                  className="w-full py-2.5 rounded-lg text-white text-xs sm:text-sm font-bold cursor-pointer disabled:opacity-60"
                 >
                   {creditLoading ? 'Registrando...' : 'Confirmar Recebimento'}
                 </button>
@@ -626,21 +678,21 @@ export const CustomersSuppliersView: React.FC<CustomersViewProps> = ({ company, 
 
             {creditPayments.length > 0 && (
               <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2">
-                <div className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                <div className="text-xs font-bold text-[#0F172A] dark:text-slate-200">
                   Histórico de Recebimentos
                 </div>
-                <div className="max-h-40 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+                <div className="max-h-40 overflow-y-auto divide-y divide-slate-200 dark:divide-slate-800 text-xs">
                   {creditPayments.map((p) => (
                     <div key={p.id} className="py-2 flex items-center justify-between gap-2">
                       <div>
-                        <div className="font-medium">
+                        <div className="font-bold text-[#0F172A] dark:text-slate-100">
                           {p.payment_method} · {p.user_name}
                         </div>
-                        <div className="text-[11px] text-slate-500">
+                        <div className="text-xs font-medium text-[#334155] dark:text-slate-400">
                           {formatDateTime(p.created_at)} {p.notes ? `· ${p.notes}` : ''}
                         </div>
                       </div>
-                      <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                      <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
                         - {formatBRL(p.amount)}
                       </span>
                     </div>

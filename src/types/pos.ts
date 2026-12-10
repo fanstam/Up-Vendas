@@ -110,6 +110,7 @@ export interface Company {
   subscription_synced_at?: string | null;
   max_users: number;
   max_products: number;
+  max_monthly_sales?: number;
   features: FeatureFlags;
   theme_color: string;
   logo_initials: string;
@@ -124,6 +125,19 @@ export interface Company {
   products_count?: number;
   sales_count?: number;
   total_revenue?: number;
+}
+
+export type PlanLimitResource = 'users' | 'products' | 'monthly_sales';
+
+export interface PlanUsageSummary {
+  plan_id: string;
+  plan_name: string;
+  users_used: number;
+  max_users: number;
+  products_used: number;
+  max_products: number;
+  monthly_sales_used: number;
+  max_monthly_sales: number;
 }
 
 export interface CompanyUser {
@@ -245,6 +259,7 @@ export interface CashClosingBreakdown {
   debit: CashMethodReconciliation;
   credit: CashMethodReconciliation;
   crediario?: number;
+  blind_count?: boolean;
   total_expected: number;
   total_counted: number;
   total_diff: number;

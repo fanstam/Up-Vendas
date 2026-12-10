@@ -1,7 +1,9 @@
 import {
+  AlertTriangle,
   ArrowLeft,
   BarChart3,
   Boxes,
+  CalendarClock,
   CheckCircle2,
   CloudUpload,
   CreditCard,
@@ -21,9 +23,20 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useOfflineSalesSync } from '../../hooks/useOfflineSalesSync';
-import { type AuthSession, type Company, type MpReturnContext, SEGMENT_LABELS } from '../../types/pos';
+import { ApiError, apiFetch, formatDate } from '../../lib/api';
+import { getSubscriptionDaysRemaining } from '../../lib/planLimits';
+import {
+  type AuthSession,
+  type Company,
+  type MpReturnContext,
+  type Plan,
+  type PlanLimitResource,
+  type PlanUsageSummary,
+  type SubscriptionInvoice,
+  SEGMENT_LABELS,
+} from '../../types/pos';
 import { FullscreenButton } from '../FullscreenButton';
 import { PWAInstallButton } from '../PWAInstallButton';
 import { CashRegisterView } from './CashRegisterView';
@@ -31,6 +44,7 @@ import { CustomersSuppliersView } from './CustomersSuppliersView';
 import { EmployeesView } from './EmployeesView';
 import { InventoryView } from './InventoryView';
 import { OverviewView } from './OverviewView';
+import { PlanUpgradeModal } from './PlanUpgradeModal';
 import { PosView } from './PosView';
 import { ProductsView } from './ProductsView';
 import { ReportsSalesView } from './ReportsSalesView';
@@ -124,11 +138,90 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
   const [activeTab, setActiveTab] = useState<string>(initialTab || 'dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
+  const canManageSubscription = useMemo(() => {
+    return Boolean(session.impersonating) || user.role === 'owner' || user.role === 'manager' || user.permissions.settings;
+  }, [session.impersonating, user.role, user.permissions.settings]);
+
+  const [planUsage, setPlanUsage] = useState<PlanUsageSummary | null>(null);
+  const [availablePlans, setAvailablePlans] = useState<Plan[]>([]);
+  const [preloadedInvoice, setPreloadedInvoice] = useState<SubscriptionInvoice | null>(null);
+  const [renewingNow, setRenewingNow] = useState(false);
+  const [renewalError, setRenewalError] = useState('');
+  const [expiryBannerDismissed, setExpiryBannerDismissed] = useState(false);
+
+  const [upgradeModal, setUpgradeModal] = useState<{
+    open: boolean;
+    reason: PlanLimitResource;
+    mode: 'near' | 'reached';
+  }>({
+    open: false,
+    reason: 'products',
+    mode: 'reached',
+  });
+
+  const refreshPlanUsage = useCallback(async () => {
+    try {
+      const res = await apiFetch<{ usage: PlanUsageSummary; plans: Plan[] }>('/api/company/plan-usage');
+      setPlanUsage(res.usage);
+      setAvailablePlans(Array.isArray(res.plans) ? res.plans : []);
+    } catch {
+      // Non-fatal: views handle optional usage summary gracefully
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshPlanUsage();
+  }, [company.id, company.plan_id, company.max_users, company.max_products, refreshPlanUsage]);
+
   useEffect(() => {
     if (initialTab) {
       setActiveTab(initialTab);
     }
   }, [initialTab]);
+
+  const openUpgradeModal = useCallback((reason: PlanLimitResource, mode: 'near' | 'reached') => {
+    setUpgradeModal({ open: true, reason, mode });
+    void refreshPlanUsage();
+  }, [refreshPlanUsage]);
+
+  const daysRemaining = useMemo(
+    () => getSubscriptionDaysRemaining(company.subscription_expires_at),
+    [company.subscription_expires_at]
+  );
+
+  const showExpiryBanner = useMemo(() => {
+    if (company.subscription_status === 'cancelled') return false;
+    if (company.subscription_status === 'past_due') return true;
+    if (daysRemaining === null) return false;
+    if (daysRemaining <= 0) return true;
+    return daysRemaining <= 7 && !expiryBannerDismissed;
+  }, [company.subscription_status, daysRemaining, expiryBannerDismissed]);
+
+  async function handleRenewNow() {
+    if (!canManageSubscription) return;
+    setRenewingNow(true);
+    setRenewalError('');
+    try {
+      const res = await apiFetch<{ invoice: SubscriptionInvoice }>('/api/mercadopago/create-checkout', {
+        method: 'POST',
+        body: JSON.stringify({
+          companyId: company.id,
+          planId: company.plan_id,
+          billingType: 'checkout',
+        }),
+      });
+      setPreloadedInvoice(res.invoice);
+      setActiveTab('subscription');
+    } catch (err) {
+      setRenewalError(
+        err instanceof ApiError
+          ? err.message
+          : 'Não foi possível gerar o link de renovação no Mercado Pago agora.'
+      );
+    } finally {
+      setRenewingNow(false);
+    }
+  }
 
   const effectiveTab = visibleMenu.some((m) => m.id === activeTab)
     ? activeTab
@@ -137,17 +230,17 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
   const currentTabLabel = visibleMenu.find((m) => m.id === effectiveTab)?.label || 'Visão Geral';
 
   return (
-    <div className="min-h-screen lg:h-screen lg:overflow-hidden print:h-auto print:overflow-visible flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden print:h-auto print:overflow-visible flex flex-col bg-[#F8FAFC] dark:bg-slate-950 text-[#0F172A] dark:text-slate-100">
       {/* Master Support Impersonation Bar */}
       {session.impersonating && onReturnToMaster && (
-        <div className="px-4 lg:px-6 py-2 bg-slate-900 text-white text-xs flex items-center justify-between gap-4 no-print">
+        <div className="px-4 lg:px-6 py-2 bg-slate-900 text-white text-xs sm:text-sm font-medium flex items-center justify-between gap-4 no-print">
           <span className="truncate">
             Modo Suporte Master · Visualizando <strong>{company.trade_name}</strong>
           </span>
           <button
             type="button"
             onClick={onReturnToMaster}
-            className="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-white text-slate-900 font-semibold hover:bg-slate-100 transition-colors whitespace-nowrap cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-white text-[#0F172A] font-bold hover:bg-slate-100 transition-colors whitespace-nowrap cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Voltar ao Painel Master</span>
@@ -161,13 +254,15 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
           <div className="h-16 px-5 flex items-center gap-3 border-b border-slate-200 dark:border-slate-800">
             <div
               style={{ backgroundColor: company.theme_color }}
-              className="w-9 h-9 rounded-lg text-white flex items-center justify-center font-display font-bold text-sm shrink-0"
+              className="w-9 h-9 rounded-lg text-white flex items-center justify-center font-display font-extrabold text-sm shrink-0 shadow-xs"
             >
               {company.logo_initials}
             </div>
             <div className="min-w-0">
-              <div className="font-display font-bold text-sm truncate">{company.trade_name}</div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+              <div className="font-display font-extrabold text-sm text-[#0F172A] dark:text-slate-100 truncate">
+                {company.trade_name}
+              </div>
+              <div className="text-xs font-medium text-[#334155] dark:text-slate-400 truncate">
                 {SEGMENT_LABELS[company.segment]}
               </div>
             </div>
@@ -182,10 +277,10 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
                   type="button"
                   onClick={() => setActiveTab(item.id)}
                   style={isActive ? { backgroundColor: company.theme_color } : undefined}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
+                  className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm transition-colors cursor-pointer ${
                     isActive
-                      ? 'text-white'
-                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      ? 'text-white font-bold shadow-xs'
+                      : 'text-[#334155] dark:text-slate-300 font-semibold hover:bg-slate-100 hover:text-[#0F172A] dark:hover:bg-slate-800'
                   }`}
                 >
                   {TAB_ICONS[item.id] || <LayoutDashboard className="w-4 h-4" />}
@@ -195,17 +290,19 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
             })}
           </nav>
 
-          <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
+          <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
             <div className="min-w-0">
-              <div className="text-xs font-semibold truncate">{user.name}</div>
-              <div className="text-[11px] font-mono text-slate-500 truncate">@{user.username}</div>
+              <div className="text-sm font-bold text-[#0F172A] dark:text-slate-100 truncate">{user.name}</div>
+              <div className="text-xs font-mono font-medium text-[#334155] dark:text-slate-400 truncate">
+                @{user.username}
+              </div>
             </div>
             <button
               type="button"
               onClick={onLogout}
-              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-semibold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
             >
-              <LogOut className="w-3.5 h-3.5" />
+              <LogOut className="w-4 h-4" />
               <span>Encerrar Sessão</span>
             </button>
           </div>
@@ -215,10 +312,16 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
         {mobileMenuOpen && (
           <div className="fixed inset-0 z-50 lg:hidden flex">
             <div className="fixed inset-0 bg-black/50" onClick={() => setMobileMenuOpen(false)} />
-            <div className="relative w-64 bg-white dark:bg-slate-900 h-full flex flex-col border-r border-slate-200 dark:border-slate-800 z-10">
+            <div className="relative w-68 bg-white dark:bg-slate-900 h-full flex flex-col border-r border-slate-200 dark:border-slate-800 z-10">
               <div className="h-16 px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
-                <span className="font-display font-bold text-sm truncate">{company.trade_name}</span>
-                <button type="button" onClick={() => setMobileMenuOpen(false)} className="p-1.5">
+                <span className="font-display font-extrabold text-sm text-[#0F172A] dark:text-slate-100 truncate">
+                  {company.trade_name}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="p-1.5 text-[#0F172A] dark:text-slate-200"
+                >
                   <X className="w-5 h-5" />
                 </button>
               </div>
@@ -234,8 +337,10 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
                         setMobileMenuOpen(false);
                       }}
                       style={isActive ? { backgroundColor: company.theme_color } : undefined}
-                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium ${
-                        isActive ? 'text-white' : 'text-slate-600 dark:text-slate-300'
+                      className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm ${
+                        isActive
+                          ? 'text-white font-bold'
+                          : 'text-[#334155] dark:text-slate-300 font-semibold hover:bg-slate-100 dark:hover:bg-slate-800'
                       }`}
                     >
                       {TAB_ICONS[item.id]}
@@ -248,7 +353,7 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
                 <button
                   type="button"
                   onClick={onLogout}
-                  className="w-full flex items-center justify-center gap-2 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium"
+                  className="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-sm font-semibold text-[#0F172A] dark:text-slate-200"
                 >
                   <LogOut className="w-4 h-4" />
                   <span>Sair</span>
@@ -265,14 +370,14 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
-                className="lg:hidden p-2 rounded-lg border border-slate-200 dark:border-slate-700"
+                className="lg:hidden p-2 rounded-lg border border-slate-300 dark:border-slate-700 text-[#0F172A] dark:text-slate-200"
                 aria-label="Abrir menu"
               >
                 <Menu className="w-4 h-4" />
               </button>
-              <div className="text-sm font-medium text-slate-500 dark:text-slate-400 truncate">
+              <div className="text-sm sm:text-base font-semibold text-[#334155] dark:text-slate-400 truncate">
                 {company.trade_name} <span aria-hidden="true">/</span>{' '}
-                <span className="text-slate-900 dark:text-slate-100 font-semibold">{currentTabLabel}</span>
+                <span className="text-[#0F172A] dark:text-slate-100 font-extrabold">{currentTabLabel}</span>
               </div>
             </div>
 
@@ -280,7 +385,7 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
               {!isOnline && (
                 <span
                   title="Sem internet — vendas estão sendo salvas localmente"
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 text-xs font-medium whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-amber-300 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 text-amber-900 dark:text-amber-300 text-xs font-bold whitespace-nowrap"
                 >
                   <WifiOff className="w-3.5 h-3.5" />
                   <span className="hidden md:inline">Offline</span>
@@ -293,7 +398,7 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
                   disabled={!isOnline || syncing}
                   onClick={() => void runSync()}
                   title={isOnline ? 'Clique para sincronizar vendas pendentes' : 'Aguardando retorno da internet'}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 text-xs font-semibold whitespace-nowrap cursor-pointer disabled:cursor-default"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-amber-300 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 text-amber-900 dark:text-amber-300 text-xs font-bold whitespace-nowrap cursor-pointer disabled:cursor-default"
                 >
                   {syncing ? (
                     <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -309,9 +414,9 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
               <button
                 type="button"
                 onClick={onToggleTheme}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-semibold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
               >
-                {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+                {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
                 <span className="hidden sm:inline">{darkMode ? 'Claro' : 'Escuro'}</span>
               </button>
               {company.features.pos && effectiveTab !== 'pos' && (
@@ -319,9 +424,9 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
                   type="button"
                   onClick={() => setActiveTab('pos')}
                   style={{ backgroundColor: company.theme_color }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-white text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-white text-xs sm:text-sm font-bold hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap shadow-xs"
                 >
-                  <ShoppingCart className="w-3.5 h-3.5" />
+                  <ShoppingCart className="w-4 h-4" />
                   <span>PDV</span>
                 </button>
               )}
@@ -329,6 +434,69 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
           </header>
 
           <main className="flex-1 p-4 lg:p-8 overflow-y-auto print:p-0 print:overflow-visible">
+            {showExpiryBanner && effectiveTab !== 'subscription' && (
+              <div
+                className={`mb-4 px-4 py-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs sm:text-sm no-print shadow-xs ${
+                  company.subscription_status === 'past_due' || (daysRemaining !== null && daysRemaining <= 0)
+                    ? 'border-red-300 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 text-red-900 dark:text-red-200'
+                    : 'border-amber-300 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 text-amber-950 dark:text-amber-200'
+                }`}
+              >
+                <div className="flex items-start gap-2.5 min-w-0">
+                  {company.subscription_status === 'past_due' || (daysRemaining !== null && daysRemaining <= 0) ? (
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-red-700 dark:text-red-300" />
+                  ) : (
+                    <CalendarClock className="w-4 h-4 shrink-0 mt-0.5 text-amber-700 dark:text-amber-300" />
+                  )}
+                  <div className="space-y-0.5">
+                    <div className="font-bold">
+                      {company.subscription_status === 'past_due' || (daysRemaining !== null && daysRemaining < 0)
+                        ? `Seu ciclo de 30 dias do plano ${company.plan_name || 'atual'} venceu${
+                            company.subscription_expires_at ? ` em ${formatDate(company.subscription_expires_at)}` : ''
+                          }.`
+                        : daysRemaining === 0
+                          ? `Sua assinatura do plano ${company.plan_name || 'atual'} vence hoje (${formatDate(company.subscription_expires_at)}).`
+                          : daysRemaining === 1
+                            ? `Sua assinatura do plano ${company.plan_name || 'atual'} vence amanhã (${formatDate(company.subscription_expires_at)}).`
+                            : `Seu ciclo de 30 dias do plano ${company.plan_name || 'atual'} vence em ${daysRemaining} dias (${formatDate(company.subscription_expires_at)}).`}
+                    </div>
+                    <div className="text-xs font-medium opacity-90">
+                      {canManageSubscription
+                        ? 'Renove com antecedência pelo Checkout Mercado Pago (Pix, Cartão ou Boleto) sem perder nenhum dado.'
+                        : 'Avise o proprietário ou gerente da loja para renovar a assinatura em Assinatura e Planos.'}
+                    </div>
+                    {renewalError && (
+                      <div className="text-xs font-bold text-red-700 dark:text-red-300 pt-1">{renewalError}</div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                  {canManageSubscription && (
+                    <button
+                      type="button"
+                      disabled={renewingNow}
+                      onClick={() => void handleRenewNow()}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold whitespace-nowrap cursor-pointer shadow-xs"
+                    >
+                      <CreditCard className="w-3.5 h-3.5" />
+                      <span>{renewingNow ? 'Gerando checkout...' : 'Renovar agora'}</span>
+                    </button>
+                  )}
+                  {daysRemaining !== null && daysRemaining > 0 && company.subscription_status !== 'past_due' && (
+                    <button
+                      type="button"
+                      onClick={() => setExpiryBannerDismissed(true)}
+                      aria-label="Dispensar aviso temporariamente"
+                      className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
             {effectiveTab !== 'pos' && syncMessage && (
               <div className="mb-4 p-3.5 rounded-xl border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50 dark:bg-emerald-950/30 text-xs text-emerald-800 dark:text-emerald-200 flex items-center justify-between gap-3 no-print">
                 <span className="inline-flex items-center gap-2">
@@ -346,29 +514,87 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
               </div>
             )}
 
-            {effectiveTab === 'dashboard' && <OverviewView company={company} onNavigate={setActiveTab} />}
-            {effectiveTab === 'pos' && <PosView company={company} onNavigate={setActiveTab} />}
-            {effectiveTab === 'products' && <ProductsView company={company} />}
+            {effectiveTab === 'dashboard' && (
+              <OverviewView
+                company={company}
+                onNavigate={setActiveTab}
+                planUsage={planUsage}
+                onOpenUpgrade={openUpgradeModal}
+              />
+            )}
+            {effectiveTab === 'pos' && (
+              <PosView
+                company={company}
+                onNavigate={setActiveTab}
+                planUsage={planUsage}
+                onRefreshPlanUsage={refreshPlanUsage}
+                onOpenUpgrade={openUpgradeModal}
+              />
+            )}
+            {effectiveTab === 'products' && (
+              <ProductsView
+                company={company}
+                planUsage={planUsage}
+                onRefreshPlanUsage={refreshPlanUsage}
+                onOpenUpgrade={openUpgradeModal}
+              />
+            )}
             {effectiveTab === 'inventory' && <InventoryView company={company} />}
-            {effectiveTab === 'cash_register' && <CashRegisterView company={company} />}
+            {effectiveTab === 'cash_register' && <CashRegisterView company={company} currentUser={user} />}
             {effectiveTab === 'customers' && <CustomersSuppliersView company={company} mode="customers" />}
             {effectiveTab === 'suppliers' && <CustomersSuppliersView company={company} mode="suppliers" />}
             {effectiveTab === 'reports' && <ReportsSalesView company={company} />}
-            {effectiveTab === 'employees' && <EmployeesView company={company} currentUser={user} />}
+            {effectiveTab === 'employees' && (
+              <EmployeesView
+                company={company}
+                currentUser={user}
+                planUsage={planUsage}
+                onRefreshPlanUsage={refreshPlanUsage}
+                onOpenUpgrade={openUpgradeModal}
+              />
+            )}
             {effectiveTab === 'subscription' && (
               <SubscriptionView
                 company={company}
-                onCompanyUpdated={onCompanyUpdated}
+                onCompanyUpdated={(updated) => {
+                  onCompanyUpdated(updated);
+                  void refreshPlanUsage();
+                }}
                 mpReturn={mpReturn}
                 onClearMpReturn={onClearMpReturn}
+                preloadedInvoice={preloadedInvoice}
+                onClearPreloadedInvoice={() => setPreloadedInvoice(null)}
               />
             )}
             {effectiveTab === 'settings' && (
-              <SettingsView company={company} onCompanyUpdated={onCompanyUpdated} />
+              <SettingsView
+                company={company}
+                currentUser={user}
+                isImpersonating={Boolean(session.impersonating)}
+                onCompanyUpdated={onCompanyUpdated}
+                onAccountDeleted={onLogout}
+              />
             )}
           </main>
         </div>
       </div>
+
+      <PlanUpgradeModal
+        open={upgradeModal.open}
+        reason={upgradeModal.reason}
+        mode={upgradeModal.mode}
+        company={company}
+        usage={planUsage}
+        plans={availablePlans}
+        canManageSubscription={canManageSubscription}
+        onClose={() => setUpgradeModal((prev) => ({ ...prev, open: false }))}
+        onUpgradeCheckoutReady={(invoice) => {
+          setUpgradeModal((prev) => ({ ...prev, open: false }));
+          setPreloadedInvoice(invoice);
+          setActiveTab('subscription');
+        }}
+        onGoToSubscription={() => setActiveTab('subscription')}
+      />
     </div>
   );
 };

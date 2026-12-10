@@ -15,9 +15,11 @@ import {
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { ApiError, apiFetch } from '../lib/api';
+import { type LegalPolicyId } from '../lib/legalPolicies';
 import type { AuthSession, MpReturnContext } from '../types/pos';
 import { FirebaseVerificationModal } from './FirebaseVerificationModal';
 import { FullscreenButton } from './FullscreenButton';
+import { LegalPoliciesModal } from './LegalPoliciesModal';
 
 interface LoginScreenProps {
   darkMode: boolean;
@@ -57,13 +59,13 @@ const PUBLIC_PLANS: PublicPlanCard[] = [
   {
     id: 'plan_essencial',
     name: 'Essencial',
-    price: 'R$ 99,90',
-    period: '/mês',
+    price: 'R$ 39,90',
+    period: '/ 30 dias',
     subtitle: 'Ideal para pequenos comércios, bancas e mercadinhos em início de operação.',
     limits: {
-      users: 'Até 3 usuários',
-      products: 'Até 300 produtos',
-      sales: 'Até 1.500 vendas/mês',
+      users: '1 usuário',
+      products: 'Até 200 produtos/serviços',
+      sales: 'Até 500 vendas/mês',
     },
     features: [
       { label: 'Frente de Caixa (PDV) e cupom', included: true },
@@ -77,14 +79,14 @@ const PUBLIC_PLANS: PublicPlanCard[] = [
   {
     id: 'plan_profissional',
     name: 'Profissional',
-    price: 'R$ 199,90',
-    period: '/mês',
+    price: 'R$ 79,90',
+    period: '/ 30 dias',
     subtitle: 'Operação completa com múltiplos caixas, serviços, relatórios e identidade própria.',
     recommended: true,
     limits: {
-      users: 'Até 12 usuários',
-      products: 'Até 3.000 produtos',
-      sales: 'Até 10.000 vendas/mês',
+      users: 'Até 3 usuários',
+      products: 'Até 1.000 produtos/serviços',
+      sales: 'Até 2.500 vendas/mês',
     },
     features: [
       { label: 'Frente de Caixa (PDV) e cupom', included: true },
@@ -97,14 +99,14 @@ const PUBLIC_PLANS: PublicPlanCard[] = [
   },
   {
     id: 'plan_enterprise',
-    name: 'Enterprise',
-    price: 'R$ 399,90',
-    period: '/mês',
-    subtitle: 'Escala para redes, supermercados, farmácias e operações multi-turnos.',
+    name: 'Master / Empresarial',
+    price: 'R$ 129,90',
+    period: '/ 30 dias',
+    subtitle: 'Escala ilimitada para redes, supermercados, farmácias e operações multi-turnos.',
     limits: {
-      users: 'Até 50 usuários',
-      products: 'Até 25.000 produtos',
-      sales: 'Até 100.000 vendas/mês',
+      users: 'Usuários ilimitados',
+      products: 'Produtos/serviços ilimitados',
+      sales: 'Vendas mensais ilimitadas',
     },
     features: [
       { label: 'Frente de Caixa (PDV) multi-turnos', included: true },
@@ -127,8 +129,8 @@ const FAQ_ITEMS = [
     a: 'Sim. Ao finalizar cada venda no PDV, o sistema gera o comprovante formatado para impressão direta em impressoras térmicas USB/Bluetooth ou folhas A4, além de aceitar qualquer leitor de código de barras USB ou Bluetooth.',
   },
   {
-    q: 'Como funciona o teste de 7 dias grátis e o cancelamento?',
-    a: 'Você pode testar por 7 dias sem multa ou fidelidade. Caso decida não seguir após o período de avaliação ou em qualquer mês futuro, o cancelamento é feito sem burocracia diretamente pelo suporte ou painel de assinatura.',
+    q: 'Como funciona o teste de 7 dias grátis, o cancelamento e o reembolso?',
+    a: 'Você pode testar por 7 dias sem multa ou fidelidade. O cancelamento pode ser feito a qualquer momento sem burocracia na aba Assinatura e Planos do painel ou via suporte. Na primeira contratação paga, vale o direito de arrependimento com reembolso integral em até 7 dias corridos.',
   },
   {
     q: 'Consigo controlar vendas no crediário (fiado) e limites por funcionário?',
@@ -157,6 +159,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [firebaseModalOpen, setFirebaseModalOpen] = useState(false);
+  const [legalModalOpen, setLegalModalOpen] = useState(false);
+  const [legalInitialTab, setLegalInitialTab] = useState<LegalPolicyId>('terms');
+  const [cookieNoticeDismissed, setCookieNoticeDismissed] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    try {
+      return window.localStorage.getItem('upvendas_cookie_notice_ack') === '1';
+    } catch {
+      return false;
+    }
+  });
 
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
   const [trialPlanName, setTrialPlanName] = useState<string | null>(null);
@@ -166,6 +178,20 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [trialSegment, setTrialSegment] = useState('Supermercado / Mercadinho');
   const [trialSubmitted, setTrialSubmitted] = useState(false);
   const [trialError, setTrialError] = useState('');
+
+  function openLegalPolicy(policyId: LegalPolicyId) {
+    setLegalInitialTab(policyId);
+    setLegalModalOpen(true);
+  }
+
+  function dismissCookieNotice() {
+    setCookieNoticeDismissed(true);
+    try {
+      window.localStorage.setItem('upvendas_cookie_notice_ack', '1');
+    } catch {
+      // Ignore storage failure
+    }
+  }
 
   useEffect(() => {
     apiFetch<MasterStatus>('/api/auth/master-status')
@@ -279,28 +305,30 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const floatingWhatsAppUrl = COMMERCIAL_WHATSAPP_SUPPORT_URL;
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
+    <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-slate-950 text-[#0F172A] dark:text-slate-100 transition-colors">
       {/* 3-Zone Top Bar */}
       <header className="sticky top-0 z-30 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xs">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-6">
           <a href="#topo" className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
-            <div className="w-8 h-8 rounded-lg bg-teal-700 text-white flex items-center justify-center font-display font-bold text-sm">
+            <div className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center font-display font-bold text-sm shadow-xs">
               UP
             </div>
-            <span className="font-display font-bold text-lg tracking-tight">Up Vendas</span>
+            <span className="font-display font-extrabold text-lg tracking-tight text-[#0F172A] dark:text-white">
+              Up Vendas
+            </span>
           </a>
 
-          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600 dark:text-slate-300">
-            <a href="#recursos" className="hover:text-teal-700 dark:hover:text-teal-400 transition-colors whitespace-nowrap">
+          <nav className="hidden md:flex items-center gap-7 text-sm font-semibold text-[#334155] dark:text-slate-200">
+            <a href="#recursos" className="hover:text-emerald-700 dark:hover:text-emerald-400 transition-colors whitespace-nowrap">
               Recursos
             </a>
-            <a href="#planos" className="hover:text-teal-700 dark:hover:text-teal-400 transition-colors whitespace-nowrap">
+            <a href="#planos" className="hover:text-emerald-700 dark:hover:text-emerald-400 transition-colors whitespace-nowrap">
               Planos
             </a>
-            <a href="#faq" className="hover:text-teal-700 dark:hover:text-teal-400 transition-colors whitespace-nowrap">
+            <a href="#faq" className="hover:text-emerald-700 dark:hover:text-emerald-400 transition-colors whitespace-nowrap">
               Dúvidas
             </a>
-            <a href="#acesso" className="hover:text-teal-700 dark:hover:text-teal-400 transition-colors whitespace-nowrap">
+            <a href="#acesso" className="hover:text-emerald-700 dark:hover:text-emerald-400 transition-colors whitespace-nowrap">
               Entrar
             </a>
           </nav>
@@ -311,14 +339,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               type="button"
               onClick={onToggleTheme}
               aria-label={darkMode ? 'Tema Claro' : 'Tema Escuro'}
-              className="p-2 rounded-lg border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              className="p-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-[#334155] dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
             >
               {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
             <button
               type="button"
               onClick={onOpenDemo}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap cursor-pointer"
             >
               <Play className="w-3.5 h-3.5 fill-current" />
               <span>Testar PDV</span>
@@ -332,16 +360,22 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         onClose={() => setFirebaseModalOpen(false)}
       />
 
+      <LegalPoliciesModal
+        open={legalModalOpen}
+        initialTab={legalInitialTab}
+        onClose={() => setLegalModalOpen(false)}
+      />
+
       {/* Trial Request Modal */}
       {trialPlanName && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55">
           <div className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-teal-700 dark:text-teal-400">
+                <p className="text-xs font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
                   Teste grátis de 7 dias
                 </p>
-                <h3 className="font-display text-xl font-bold mt-1">
+                <h3 className="font-display text-xl font-bold text-[#0F172A] dark:text-white mt-1">
                   Plano {trialPlanName}
                 </h3>
               </div>
@@ -349,7 +383,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 type="button"
                 onClick={() => setTrialPlanName(null)}
                 aria-label="Fechar"
-                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className="p-1.5 rounded-lg text-[#334155] dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -357,9 +391,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
             {trialSubmitted ? (
               <div className="space-y-4">
-                <div className="p-4 rounded-lg border border-teal-200 dark:border-teal-900/60 bg-teal-50 dark:bg-teal-950/30 text-sm text-teal-950 dark:text-teal-100 space-y-1">
-                  <p className="font-semibold">Dados prontos para liberação da loja {trialStoreName}.</p>
-                  <p className="text-xs text-teal-800 dark:text-teal-300">
+                <div className="p-4 rounded-lg border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/30 text-sm text-[#0F172A] dark:text-emerald-100 space-y-1">
+                  <p className="font-bold">Dados prontos para liberação da loja {trialStoreName}.</p>
+                  <p className="text-sm text-[#334155] dark:text-emerald-300">
                     Envie sua solicitação no WhatsApp para ativarmos seu acesso de 7 dias grátis ou explore o PDV agora mesmo em demonstração.
                   </p>
                 </div>
@@ -369,7 +403,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     href={trialWhatsAppUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold transition-colors"
+                    className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold transition-colors"
                   >
                     <MessageCircle className="w-4 h-4" />
                     <span>Ativar 7 dias grátis no WhatsApp</span>
@@ -380,7 +414,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       setTrialPlanName(null);
                       onOpenDemo();
                     }}
-                    className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg border border-slate-200 dark:border-slate-700 text-sm font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                    className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg border border-slate-300 dark:border-slate-700 text-sm font-semibold text-[#0F172A] dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                   >
                     <Play className="w-4 h-4" />
                     <span>Abrir PDV em Modo Demonstração</span>
@@ -390,13 +424,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             ) : (
               <form onSubmit={handleTrialSubmit} className="space-y-3.5">
                 {trialError && (
-                  <div className="p-3 rounded-lg border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 text-xs text-red-700 dark:text-red-300">
+                  <div className="p-3 rounded-lg border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 text-sm font-medium text-red-700 dark:text-red-300">
                     {trialError}
                   </div>
                 )}
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-sm font-semibold text-[#0F172A] dark:text-slate-200 mb-1">
                     Nome da Loja / Empresa
                   </label>
                   <input
@@ -405,13 +439,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     value={trialStoreName}
                     onChange={(e) => setTrialStoreName(e.target.value)}
                     placeholder="Ex: Mercado Bom Preço"
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-teal-600"
+                    className="w-full px-3 py-2.5 text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 text-[#0F172A] dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600"
                   />
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    <label className="block text-sm font-semibold text-[#0F172A] dark:text-slate-200 mb-1">
                       Seu Nome
                     </label>
                     <input
@@ -420,11 +454,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       value={trialOwnerName}
                       onChange={(e) => setTrialOwnerName(e.target.value)}
                       placeholder="Ex: João Silva"
-                      className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-teal-600"
+                      className="w-full px-3 py-2.5 text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 text-[#0F172A] dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    <label className="block text-sm font-semibold text-[#0F172A] dark:text-slate-200 mb-1">
                       WhatsApp com DDD
                     </label>
                     <input
@@ -433,19 +467,19 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       value={trialPhone}
                       onChange={(e) => setTrialPhone(e.target.value)}
                       placeholder="(11) 99999-9999"
-                      className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-teal-600"
+                      className="w-full px-3 py-2.5 text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 text-[#0F172A] dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-sm font-semibold text-[#0F172A] dark:text-slate-200 mb-1">
                     Segmento do Comércio
                   </label>
                   <select
                     value={trialSegment}
                     onChange={(e) => setTrialSegment(e.target.value)}
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-teal-600"
+                    className="w-full px-3 py-2.5 text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 text-[#0F172A] dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600"
                   >
                     <option value="Supermercado / Mercadinho">Supermercado / Mercadinho</option>
                     <option value="Loja de Variedades">Loja de Variedades</option>
@@ -460,10 +494,37 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
                 <button
                   type="submit"
-                  className="w-full py-2.5 px-4 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold transition-colors cursor-pointer"
+                  className="w-full py-2.5 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold transition-colors cursor-pointer"
                 >
                   Solicitar Teste de 7 Dias Grátis
                 </button>
+                <p className="text-xs text-[#334155] dark:text-slate-400 text-center leading-relaxed">
+                  Ao solicitar, você concorda com os{' '}
+                  <button
+                    type="button"
+                    onClick={() => openLegalPolicy('terms')}
+                    className="font-semibold underline hover:text-emerald-700 dark:hover:text-emerald-400 cursor-pointer"
+                  >
+                    Termos de Uso
+                  </button>
+                  ,{' '}
+                  <button
+                    type="button"
+                    onClick={() => openLegalPolicy('cancellation')}
+                    className="font-semibold underline hover:text-emerald-700 dark:hover:text-emerald-400 cursor-pointer"
+                  >
+                    Cancelamento
+                  </button>{' '}
+                  e{' '}
+                  <button
+                    type="button"
+                    onClick={() => openLegalPolicy('deletion')}
+                    className="font-semibold underline hover:text-emerald-700 dark:hover:text-emerald-400 cursor-pointer"
+                  >
+                    Exclusão de Dados
+                  </button>
+                  .
+                </p>
               </form>
             )}
           </div>
@@ -477,13 +538,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             {/* Value Proposition & Instant Demo CTA */}
             <div className="lg:col-span-7 flex flex-col justify-between p-7 sm:p-10 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-teal-700 dark:text-teal-400">
+                <p className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
                   Sistema PDV e Gestão Comercial
                 </p>
-                <h1 className="mt-3 font-display text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight text-slate-900 dark:text-slate-50 leading-[1.1] [text-wrap:balance]">
+                <h1 className="mt-3 font-display text-3xl sm:text-4xl lg:text-[42px] font-extrabold tracking-tight text-[#0F172A] dark:text-slate-50 leading-[1.12] [text-wrap:balance]">
                   Frente de caixa rápida, estoque organizado e cupom em segundos.
                 </h1>
-                <p className="mt-4 text-sm sm:text-base text-slate-600 dark:text-slate-400 leading-relaxed max-w-2xl">
+                <p className="mt-4 text-base text-[#334155] dark:text-slate-300 leading-relaxed max-w-2xl">
                   Atenda no balcão pelo computador ou celular, leia códigos de barras com leitor USB ou câmera traseira,
                   controle vendas no crediário e acompanhe o caixa da loja em tempo real.
                 </p>
@@ -492,14 +553,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   <button
                     type="button"
                     onClick={onOpenDemo}
-                    className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold transition-colors cursor-pointer"
+                    className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm sm:text-base font-bold transition-colors cursor-pointer"
                   >
                     <Play className="w-4 h-4 fill-current" />
                     <span>Testar Agora sem Cadastro</span>
                   </button>
                   <a
                     href="#planos"
-                    className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-lg border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                    className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm sm:text-base font-bold text-[#0F172A] dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
                   >
                     <span>Ver Planos e Preços</span>
                     <ArrowRight className="w-4 h-4" />
@@ -509,29 +570,29 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
               <div className="mt-10 pt-7 border-t border-slate-200 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-3 gap-5">
                 <div>
-                  <div className="font-mono text-xs font-semibold text-teal-700 dark:text-teal-400">01.</div>
-                  <h2 className="mt-1 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  <div className="font-mono text-sm font-bold text-emerald-700 dark:text-emerald-400">01.</div>
+                  <h2 className="mt-1 text-base font-bold text-[#0F172A] dark:text-slate-100">
                     Simulador Aberto
                   </h2>
-                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                  <p className="mt-1 text-sm text-[#334155] dark:text-slate-300 leading-relaxed">
                     Teste vendas, desconto, pagamento misto e comprovante sem criar conta.
                   </p>
                 </div>
                 <div>
-                  <div className="font-mono text-xs font-semibold text-teal-700 dark:text-teal-400">02.</div>
-                  <h2 className="mt-1 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  <div className="font-mono text-sm font-bold text-emerald-700 dark:text-emerald-400">02.</div>
+                  <h2 className="mt-1 text-base font-bold text-[#0F172A] dark:text-slate-100">
                     Leitor USB e Câmera
                   </h2>
-                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                  <p className="mt-1 text-sm text-[#334155] dark:text-slate-300 leading-relaxed">
                     Cadastro contínuo de produtos direto pelo código de barras com bip.
                   </p>
                 </div>
                 <div>
-                  <div className="font-mono text-xs font-semibold text-teal-700 dark:text-teal-400">03.</div>
-                  <h2 className="mt-1 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  <div className="font-mono text-sm font-bold text-emerald-700 dark:text-emerald-400">03.</div>
+                  <h2 className="mt-1 text-base font-bold text-[#0F172A] dark:text-slate-100">
                     Multiusuário Isolado
                   </h2>
-                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                  <p className="mt-1 text-sm text-[#334155] dark:text-slate-300 leading-relaxed">
                     Permissões por operador, abertura e fechamento de caixa diário.
                   </p>
                 </div>
@@ -540,17 +601,17 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
             {/* Login Panel */}
             <div className="lg:col-span-5 p-7 sm:p-8 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col justify-center">
-              <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg mb-6">
+              <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg mb-6">
                 <button
                   type="button"
                   onClick={() => {
                     setTab('company');
                     setError('');
                   }}
-                  className={`flex-1 flex items-center justify-center gap-2 py-2.5 px-3 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`flex-1 flex items-center justify-center gap-2 py-2.5 px-3 rounded-md text-xs sm:text-sm font-bold transition-colors whitespace-nowrap cursor-pointer ${
                     tab === 'company'
-                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                      ? 'bg-white dark:bg-slate-900 text-[#0F172A] dark:text-slate-100 shadow-xs'
+                      : 'text-[#334155] dark:text-slate-300 hover:text-[#0F172A] dark:hover:text-white'
                   }`}
                 >
                   <Building2 className="w-4 h-4" />
@@ -562,10 +623,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     setTab('master');
                     setError('');
                   }}
-                  className={`flex-1 flex items-center justify-center gap-2 py-2.5 px-3 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`flex-1 flex items-center justify-center gap-2 py-2.5 px-3 rounded-md text-xs sm:text-sm font-bold transition-colors whitespace-nowrap cursor-pointer ${
                     tab === 'master'
-                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                      ? 'bg-white dark:bg-slate-900 text-[#0F172A] dark:text-slate-100 shadow-xs'
+                      : 'text-[#334155] dark:text-slate-300 hover:text-[#0F172A] dark:hover:text-white'
                   }`}
                 >
                   <KeyRound className="w-4 h-4" />
@@ -574,14 +635,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </div>
 
               {mpReturn && (
-                <div className="mb-5 p-3.5 rounded-lg border border-teal-200 dark:border-teal-900/60 bg-teal-50 dark:bg-teal-950/30 text-xs text-teal-800 dark:text-teal-200">
+                <div className="mb-5 p-3.5 rounded-lg border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/30 text-sm text-[#0F172A] dark:text-emerald-200">
                   Retorno do Mercado Pago detectado
                   {mpReturn.invoiceId ? ` (fatura ${mpReturn.invoiceId})` : ''}. Entre com a conta da empresa para verificar o status e concluir a atualização da assinatura.
                 </div>
               )}
 
               {error && (
-                <div className="mb-5 p-3.5 rounded-lg border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 text-xs text-red-700 dark:text-red-300">
+                <div className="mb-5 p-3.5 rounded-lg border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 text-sm font-medium text-red-700 dark:text-red-300">
                   {error}
                 </div>
               )}
@@ -589,44 +650,44 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               {tab === 'company' ? (
                 <form onSubmit={handleCompanySubmit} className="space-y-4">
                   <div>
-                    <h2 className="font-display text-xl font-bold text-slate-900 dark:text-slate-50">
+                    <h2 className="font-display text-xl font-bold text-[#0F172A] dark:text-slate-50">
                       Entrar na Empresa
                     </h2>
-                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                    <p className="mt-1 text-sm text-[#334155] dark:text-slate-300">
                       Informe o usuário e senha fornecidos para sua loja.
                     </p>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                    <label className="block text-sm font-semibold text-[#0F172A] dark:text-slate-200 mb-1.5">
                       Usuário de acesso
                     </label>
                     <div className="relative">
-                      <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <User className="w-4 h-4 text-slate-500 dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                       <input
                         type="text"
                         required
                         value={username}
                         onChange={(e) => setUsername(e.target.value)}
                         placeholder="ex: mercado.admin"
-                        className="w-full pl-9 pr-3 py-2.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600"
+                        className="w-full pl-9 pr-3 py-2.5 text-base sm:text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 text-[#0F172A] dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600"
                       />
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                    <label className="block text-sm font-semibold text-[#0F172A] dark:text-slate-200 mb-1.5">
                       Senha
                     </label>
                     <div className="relative">
-                      <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <Lock className="w-4 h-4 text-slate-500 dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                       <input
                         type="password"
                         required
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         placeholder="••••••••"
-                        className="w-full pl-9 pr-3 py-2.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600"
+                        className="w-full pl-9 pr-3 py-2.5 text-base sm:text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 text-[#0F172A] dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600"
                       />
                     </div>
                   </div>
@@ -634,17 +695,17 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   <button
                     type="submit"
                     disabled={loading}
-                    className="w-full py-2.5 px-4 rounded-lg bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer"
+                    className="w-full py-3 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm sm:text-base font-bold transition-colors cursor-pointer"
                   >
                     {loading ? 'Autenticando...' : 'Acessar Painel da Empresa'}
                   </button>
 
-                  <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                  <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 text-sm text-[#334155] dark:text-slate-300">
                     <span>Ainda não tem acesso?</span>
                     <button
                       type="button"
                       onClick={() => openTrialModal('Profissional')}
-                      className="font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer"
+                      className="font-bold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
                     >
                       Testar 7 dias grátis
                     </button>
@@ -653,10 +714,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               ) : (
                 <form onSubmit={handleMasterSubmit} className="space-y-4">
                   <div>
-                    <h2 className="font-display text-xl font-bold text-slate-900 dark:text-slate-50">
+                    <h2 className="font-display text-xl font-bold text-[#0F172A] dark:text-slate-50">
                       {needsMasterClaim ? 'Configuração Inicial Master' : 'Painel Administrativo Master'}
                     </h2>
-                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                    <p className="mt-1 text-sm text-[#334155] dark:text-slate-300">
                       {needsMasterClaim
                         ? 'Primeiro acesso detectado. Defina o e-mail e a senha do proprietário da plataforma para proteger o controle geral.'
                         : 'Autenticação exclusiva para administração de todas as empresas, planos e acessos.'}
@@ -665,7 +726,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
                   {(!masterStatus?.envConfigured || masterStatus?.requireEmail) && (
                     <div>
-                      <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                      <label className="block text-sm font-semibold text-[#0F172A] dark:text-slate-200 mb-1.5">
                         E-mail do Administrador Master
                       </label>
                       <input
@@ -674,13 +735,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                         value={masterEmail}
                         onChange={(e) => setMasterEmail(e.target.value)}
                         placeholder="proprietario@suaplataforma.com"
-                        className="w-full px-3 py-2.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600"
+                        className="w-full px-3 py-2.5 text-base sm:text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 text-[#0F172A] dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600"
                       />
                     </div>
                   )}
 
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                    <label className="block text-sm font-semibold text-[#0F172A] dark:text-slate-200 mb-1.5">
                       {needsMasterClaim ? 'Defina a Senha Master (mín. 6 caracteres)' : 'Senha Master'}
                     </label>
                     <input
@@ -690,13 +751,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       value={masterPassword}
                       onChange={(e) => setMasterPassword(e.target.value)}
                       placeholder="••••••••"
-                      className="w-full px-3 py-2.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600"
+                      className="w-full px-3 py-2.5 text-base sm:text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 text-[#0F172A] dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600"
                     />
                   </div>
 
                   {needsMasterClaim && (
                     <div>
-                      <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                      <label className="block text-sm font-semibold text-[#0F172A] dark:text-slate-200 mb-1.5">
                         Confirme a Senha Master
                       </label>
                       <input
@@ -706,7 +767,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                         value={masterConfirm}
                         onChange={(e) => setMasterConfirm(e.target.value)}
                         placeholder="••••••••"
-                        className="w-full px-3 py-2.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600"
+                        className="w-full px-3 py-2.5 text-base sm:text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 text-[#0F172A] dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600"
                       />
                     </div>
                   )}
@@ -714,7 +775,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   <button
                     type="submit"
                     disabled={loading}
-                    className="w-full py-2.5 px-4 rounded-lg bg-slate-900 dark:bg-teal-700 hover:bg-slate-800 dark:hover:bg-teal-800 disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer"
+                    className="w-full py-3 px-4 rounded-lg bg-[#0F172A] dark:bg-emerald-600 hover:bg-slate-800 dark:hover:bg-emerald-700 disabled:opacity-60 text-white text-sm sm:text-base font-bold transition-colors cursor-pointer"
                   >
                     {loading
                       ? 'Processando...'
@@ -732,54 +793,54 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         <section id="recursos" className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/50 py-16 lg:py-20">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="max-w-2xl">
-              <p className="text-xs font-semibold uppercase tracking-wider text-teal-700 dark:text-teal-400">
+              <p className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
                 Operação no dia a dia
               </p>
-              <h2 className="mt-2 font-display text-2xl sm:text-3xl font-bold tracking-tight">
+              <h2 className="mt-2 font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0F172A] dark:text-slate-50">
                 Tudo que o balcão precisa para vender sem fila e sem planilhas.
               </h2>
             </div>
 
             <div className="mt-10 grid grid-cols-1 lg:grid-cols-12 gap-5">
-              <div className="lg:col-span-7 p-6 sm:p-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900">
-                <span className="font-mono text-xs font-semibold text-teal-700 dark:text-teal-400">01</span>
-                <h3 className="mt-2 font-display text-lg font-bold">
+              <div className="lg:col-span-7 p-6 sm:p-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-900">
+                <span className="font-mono text-sm font-bold text-emerald-700 dark:text-emerald-400">01</span>
+                <h3 className="mt-2 font-display text-lg font-bold text-[#0F172A] dark:text-slate-100">
                   Frente de Caixa Ágil com Pagamento Misto e Desconto
                 </h3>
-                <p className="mt-2 text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                <p className="mt-2 text-sm sm:text-base text-[#334155] dark:text-slate-300 leading-relaxed">
                   Combine PIX, dinheiro com troco automático e cartões na mesma venda, aplique descontos em reais e emita o
                   comprovante pronto para impressora térmica ou folha A4.
                 </p>
               </div>
 
-              <div className="lg:col-span-5 p-6 sm:p-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900">
-                <span className="font-mono text-xs font-semibold text-teal-700 dark:text-teal-400">02</span>
-                <h3 className="mt-2 font-display text-lg font-bold">
+              <div className="lg:col-span-5 p-6 sm:p-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-900">
+                <span className="font-mono text-sm font-bold text-emerald-700 dark:text-emerald-400">02</span>
+                <h3 className="mt-2 font-display text-lg font-bold text-[#0F172A] dark:text-slate-100">
                   Cadastro Contínuo por Código de Barras
                 </h3>
-                <p className="mt-2 text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                <p className="mt-2 text-sm sm:text-base text-[#334155] dark:text-slate-300 leading-relaxed">
                   Use leitor físico ou a câmera traseira do celular com bip sonoro, checagem instantânea de item já
                   cadastrado e reposição em segundos.
                 </p>
               </div>
 
-              <div className="lg:col-span-5 p-6 sm:p-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900">
-                <span className="font-mono text-xs font-semibold text-teal-700 dark:text-teal-400">03</span>
-                <h3 className="mt-2 font-display text-lg font-bold">
+              <div className="lg:col-span-5 p-6 sm:p-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-900">
+                <span className="font-mono text-sm font-bold text-emerald-700 dark:text-emerald-400">03</span>
+                <h3 className="mt-2 font-display text-lg font-bold text-[#0F172A] dark:text-slate-100">
                   Clientes e Crediário (Fiado) Organizado
                 </h3>
-                <p className="mt-2 text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                <p className="mt-2 text-sm sm:text-base text-[#334155] dark:text-slate-300 leading-relaxed">
                   Vincule compras ao cliente no ato da venda, consulte histórico de visitas e acompanhe contas em aberto
                   sem caderninhos perdidos.
                 </p>
               </div>
 
-              <div className="lg:col-span-7 p-6 sm:p-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900">
-                <span className="font-mono text-xs font-semibold text-teal-700 dark:text-teal-400">04</span>
-                <h3 className="mt-2 font-display text-lg font-bold">
+              <div className="lg:col-span-7 p-6 sm:p-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-900">
+                <span className="font-mono text-sm font-bold text-emerald-700 dark:text-emerald-400">04</span>
+                <h3 className="mt-2 font-display text-lg font-bold text-[#0F172A] dark:text-slate-100">
                   Controle de Caixa, Sangria e Relatórios
                 </h3>
-                <p className="mt-2 text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                <p className="mt-2 text-sm sm:text-base text-[#334155] dark:text-slate-300 leading-relaxed">
                   Acompanhe abertura de turno, suprimentos, sangrias e faturamento líquido por forma de pagamento em
                   painel único, com histórico completo de vendas.
                 </p>
@@ -789,26 +850,26 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         </section>
 
         {/* Plans Comparison */}
-        <section id="planos" className="py-16 lg:py-20 border-t border-slate-200 dark:border-slate-800">
+        <section id="planos" className="py-16 lg:py-20 border-t border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
               <div className="max-w-2xl">
-                <p className="text-xs font-semibold uppercase tracking-wider text-teal-700 dark:text-teal-400">
+                <p className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
                   Comparativo de Planos
                 </p>
-                <h2 className="mt-2 font-display text-2xl sm:text-3xl font-bold tracking-tight">
+                <h2 className="mt-2 font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0F172A] dark:text-slate-50">
                   Escolha o plano ideal para o momento da sua loja.
                 </h2>
-                <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
-                  Todos os planos contam com 7 dias grátis para teste, sem taxa de implantação ou fidelidade.
+                <p className="mt-2 text-base text-[#334155] dark:text-slate-300">
+                  Todos os planos têm ciclo de 30 dias e contam com 7 dias grátis para teste, sem taxa de implantação ou fidelidade.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={onOpenDemo}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors self-start sm:self-auto whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-bold text-[#0F172A] dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors self-start sm:self-auto whitespace-nowrap cursor-pointer"
               >
-                <Play className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
+                <Play className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                 <span>Simular PDV antes de assinar</span>
               </button>
             </div>
@@ -819,58 +880,60 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   key={plan.id}
                   className={`relative flex flex-col justify-between p-7 rounded-xl bg-white dark:bg-slate-900 ${
                     plan.recommended
-                      ? 'border-2 border-teal-700 dark:border-teal-500'
+                      ? 'border-2 border-emerald-600 dark:border-emerald-500'
                       : 'border border-slate-200 dark:border-slate-800'
                   }`}
                 >
                   <div>
                     <div className="flex items-center justify-between gap-3">
-                      <h3 className="font-display text-xl font-bold">{plan.name}</h3>
+                      <h3 className="font-display text-xl font-bold text-[#0F172A] dark:text-white">{plan.name}</h3>
                       {plan.recommended && (
-                        <span className="px-2.5 py-1 rounded-md bg-teal-700 text-white text-[11px] font-semibold uppercase tracking-wide whitespace-nowrap">
+                        <span className="px-2.5 py-1 rounded-md bg-emerald-600 text-white text-xs font-bold uppercase tracking-wide whitespace-nowrap">
                           Mais escolhido
                         </span>
                       )}
                     </div>
 
-                    <div className="mt-4 flex items-baseline gap-1">
-                      <span className="font-display text-3xl font-bold tabular-nums">{plan.price}</span>
-                      <span className="text-xs text-slate-500 dark:text-slate-400">{plan.period}</span>
+                    <div className="mt-4 flex items-baseline gap-1.5">
+                      <span className="font-display text-3xl sm:text-4xl font-extrabold tabular-nums text-[#0F172A] dark:text-white">
+                        {plan.price}
+                      </span>
+                      <span className="text-sm font-semibold text-[#334155] dark:text-slate-300">{plan.period}</span>
                     </div>
 
-                    <p className="mt-2 text-xs text-slate-600 dark:text-slate-400 leading-relaxed min-h-[2.5rem]">
+                    <p className="mt-2.5 text-sm text-[#334155] dark:text-slate-300 leading-relaxed min-h-[2.75rem]">
                       {plan.subtitle}
                     </p>
 
-                    <div className="mt-5 pt-5 border-t border-slate-100 dark:border-slate-800 space-y-2 text-xs">
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-500 dark:text-slate-400">Operadores</span>
-                        <span className="font-semibold text-slate-900 dark:text-slate-100">{plan.limits.users}</span>
+                    <div className="mt-5 pt-5 border-t border-slate-200 dark:border-slate-800 space-y-2.5 text-sm">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[#334155] dark:text-slate-300 font-medium">Limite de usuários</span>
+                        <span className="font-bold text-[#0F172A] dark:text-slate-100 text-right">{plan.limits.users}</span>
                       </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-500 dark:text-slate-400">Catálogo</span>
-                        <span className="font-semibold text-slate-900 dark:text-slate-100">{plan.limits.products}</span>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[#334155] dark:text-slate-300 font-medium">Produtos/serviços</span>
+                        <span className="font-bold text-[#0F172A] dark:text-slate-100 text-right">{plan.limits.products}</span>
                       </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-500 dark:text-slate-400">Volume mensal</span>
-                        <span className="font-semibold text-slate-900 dark:text-slate-100">{plan.limits.sales}</span>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[#334155] dark:text-slate-300 font-medium">Vendas mensais</span>
+                        <span className="font-bold text-[#0F172A] dark:text-slate-100 text-right">{plan.limits.sales}</span>
                       </div>
                     </div>
 
-                    <ul className="mt-5 pt-5 border-t border-slate-100 dark:border-slate-800 space-y-2.5 text-xs">
+                    <ul className="mt-5 pt-5 border-t border-slate-200 dark:border-slate-800 space-y-2.5 text-sm">
                       {plan.features.map((feat) => (
                         <li
                           key={feat.label}
                           className={`flex items-start gap-2.5 ${
                             feat.included
-                              ? 'text-slate-700 dark:text-slate-200'
-                              : 'text-slate-400 dark:text-slate-600 line-through'
+                              ? 'text-[#0F172A] dark:text-slate-100 font-medium'
+                              : 'text-slate-500 dark:text-slate-500 line-through'
                           }`}
                         >
                           {feat.included ? (
-                            <Check className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0 mt-0.5" />
+                            <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                           ) : (
-                            <X className="w-4 h-4 text-slate-300 dark:text-slate-700 shrink-0 mt-0.5" />
+                            <X className="w-4 h-4 text-slate-400 dark:text-slate-600 shrink-0 mt-0.5" />
                           )}
                           <span>{feat.label}</span>
                         </li>
@@ -882,10 +945,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     <button
                       type="button"
                       onClick={() => openTrialModal(plan.name)}
-                      className={`w-full py-2.5 px-4 rounded-lg text-sm font-semibold transition-colors cursor-pointer ${
+                      className={`w-full py-3 px-4 rounded-lg text-sm font-bold transition-colors cursor-pointer ${
                         plan.recommended
-                          ? 'bg-teal-700 hover:bg-teal-800 text-white'
-                          : 'border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-900 dark:text-slate-100'
+                          ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                          : 'border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-[#0F172A] dark:text-slate-100'
                       }`}
                     >
                       Testar 7 dias grátis
@@ -901,10 +964,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         <section id="faq" className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/50 py-16 lg:py-20">
           <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="text-center max-w-2xl mx-auto">
-              <p className="text-xs font-semibold uppercase tracking-wider text-teal-700 dark:text-teal-400">
+              <p className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
                 Dúvidas Frequentes
               </p>
-              <h2 className="mt-2 font-display text-2xl sm:text-3xl font-bold tracking-tight">
+              <h2 className="mt-2 font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0F172A] dark:text-slate-50">
                 Respostas rápidas antes de começar
               </h2>
             </div>
@@ -918,19 +981,19 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       type="button"
                       aria-expanded={isOpen}
                       onClick={() => setOpenFaqIdx(isOpen ? null : idx)}
-                      className="w-full px-6 py-4 flex items-center justify-between gap-4 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors cursor-pointer"
+                      className="w-full px-6 py-4.5 flex items-center justify-between gap-4 text-left hover:bg-[#F8FAFC] dark:hover:bg-slate-800/50 transition-colors cursor-pointer"
                     >
-                      <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      <span className="text-base font-bold text-[#0F172A] dark:text-slate-100">
                         {item.q}
                       </span>
                       <ChevronDown
-                        className={`w-4 h-4 text-slate-500 shrink-0 transition-transform ${
+                        className={`w-4 h-4 text-[#334155] dark:text-slate-400 shrink-0 transition-transform ${
                           isOpen ? 'rotate-180' : ''
                         }`}
                       />
                     </button>
                     {isOpen && (
-                      <div className="px-6 pb-5 text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                      <div className="px-6 pb-5 text-sm sm:text-base text-[#334155] dark:text-slate-300 leading-relaxed">
                         {item.a}
                       </div>
                     )}
@@ -943,38 +1006,116 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       </main>
 
       {/* Footer */}
-      <footer className="border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 py-8">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
-          <div className="flex items-center gap-2.5">
-            <span className="font-display font-bold text-slate-900 dark:text-slate-100">Up Vendas</span>
-            <span>· Sistema PDV e Gestão Comercial</span>
+      <footer className="border-t border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950 py-8 pb-20 sm:pb-10">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-4">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 text-xs sm:text-sm text-[#334155] dark:text-slate-300">
+            <div className="flex items-center gap-2.5">
+              <span className="font-display font-bold text-[#0F172A] dark:text-slate-100">Up Vendas</span>
+              <span>· Sistema PDV e Gestão Comercial</span>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-5 font-medium">
+              <button
+                type="button"
+                onClick={onOpenDemo}
+                className="hover:text-emerald-700 dark:hover:text-emerald-400 cursor-pointer"
+              >
+                Demonstração
+              </button>
+              <a href="#planos" className="hover:text-emerald-700 dark:hover:text-emerald-400">
+                Planos
+              </a>
+              <a href="#faq" className="hover:text-emerald-700 dark:hover:text-emerald-400">
+                Dúvidas
+              </a>
+              <button
+                type="button"
+                onClick={() => setFirebaseModalOpen(true)}
+                className="inline-flex items-center gap-1.5 hover:text-emerald-700 dark:hover:text-emerald-400 cursor-pointer"
+              >
+                <Database className="w-3.5 h-3.5" />
+                <span>Validar Firebase</span>
+              </button>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-5">
-            <button
-              type="button"
-              onClick={onOpenDemo}
-              className="hover:text-teal-700 dark:hover:text-teal-400 cursor-pointer"
-            >
-              Demonstração
-            </button>
-            <a href="#planos" className="hover:text-teal-700 dark:hover:text-teal-400">
-              Planos
-            </a>
-            <a href="#faq" className="hover:text-teal-700 dark:hover:text-teal-400">
-              Dúvidas
-            </a>
-            <button
-              type="button"
-              onClick={() => setFirebaseModalOpen(true)}
-              className="inline-flex items-center gap-1.5 hover:text-teal-700 dark:hover:text-teal-400 cursor-pointer"
-            >
-              <Database className="w-3.5 h-3.5" />
-              <span>Validar Firebase</span>
-            </button>
+          <div className="pt-4 border-t border-slate-200 dark:border-slate-800/80 flex flex-wrap items-center justify-center sm:justify-between gap-3 text-xs text-[#334155] dark:text-slate-300">
+            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 font-medium">
+              <button
+                type="button"
+                onClick={() => openLegalPolicy('terms')}
+                className="hover:text-emerald-700 dark:hover:text-emerald-400 cursor-pointer"
+              >
+                Termos de Uso
+              </button>
+              <button
+                type="button"
+                onClick={() => openLegalPolicy('cookies')}
+                className="hover:text-emerald-700 dark:hover:text-emerald-400 cursor-pointer"
+              >
+                Política de Cookies
+              </button>
+              <button
+                type="button"
+                onClick={() => openLegalPolicy('cancellation')}
+                className="hover:text-emerald-700 dark:hover:text-emerald-400 cursor-pointer"
+              >
+                Cancelamento e Reembolso
+              </button>
+              <button
+                type="button"
+                onClick={() => openLegalPolicy('billing')}
+                className="hover:text-emerald-700 dark:hover:text-emerald-400 cursor-pointer"
+              >
+                Cobrança (Boleto e Cartão)
+              </button>
+              <button
+                type="button"
+                onClick={() => openLegalPolicy('renewal')}
+                className="hover:text-emerald-700 dark:hover:text-emerald-400 cursor-pointer"
+              >
+                Renovação e Inadimplência
+              </button>
+              <button
+                type="button"
+                onClick={() => openLegalPolicy('deletion')}
+                className="hover:text-emerald-700 dark:hover:text-emerald-400 cursor-pointer"
+              >
+                Exclusão de Contas e Dados
+              </button>
+            </div>
+            <span className="font-medium">Transparência LGPD e Cobrança</span>
           </div>
         </div>
       </footer>
+
+      {/* Essential Cookies Notice */}
+      {!cookieNoticeDismissed && (
+        <div
+          role="region"
+          aria-label="Aviso de Cookies"
+          className="fixed bottom-16 sm:bottom-5 left-4 right-4 sm:right-auto sm:max-w-md z-40 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xs shadow-lg text-xs sm:text-sm text-[#334155] dark:text-slate-300 flex flex-col sm:flex-row sm:items-center gap-3 print:hidden"
+        >
+          <p className="leading-relaxed">
+            Usamos apenas cookies essenciais de sessão e cache offline do PDV.{' '}
+            <button
+              type="button"
+              onClick={() => openLegalPolicy('cookies')}
+              className="font-bold text-emerald-700 dark:text-emerald-400 underline cursor-pointer"
+            >
+              Política de Cookies
+            </button>
+            .
+          </p>
+          <button
+            type="button"
+            onClick={dismissCookieNotice}
+            className="px-3.5 py-2 rounded-lg bg-[#0F172A] dark:bg-emerald-600 text-white text-xs font-bold hover:opacity-90 whitespace-nowrap self-end sm:self-center cursor-pointer"
+          >
+            Entendi
+          </button>
+        </div>
+      )}
 
       {/* Discrete Floating Commercial WhatsApp Button */}
       <a
@@ -982,7 +1123,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         target="_blank"
         rel="noopener noreferrer"
         aria-label="Falar com comercial no WhatsApp"
-        className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition-colors whitespace-nowrap print:hidden"
+        className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-sm transition-colors whitespace-nowrap print:hidden"
       >
         <MessageCircle className="w-4 h-4 shrink-0" />
         <span className="hidden sm:inline">Dúvidas no WhatsApp</span>

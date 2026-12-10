@@ -29,6 +29,14 @@ import {
 import React, { useCallback, useEffect, useState } from 'react';
 import { useFirebase } from '../../contexts/FirebaseContext';
 import { ApiError, apiFetch, formatBRL, formatDateTime, formatShortDate } from '../../lib/api';
+import {
+  UNLIMITED_PLAN_LIMIT,
+  formatCompactLimit,
+  formatPlanProductsLimit,
+  formatPlanSalesLimit,
+  formatPlanUsersLimit,
+  isUnlimitedLimit,
+} from '../../lib/planLimits';
 import { syncMasterBillingToFirestore } from '../../services/firebase';
 import {
   type AuditLog,
@@ -184,8 +192,8 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
   const [cPhone, setCPhone] = useState('');
   const [cAddress, setCAddress] = useState('');
   const [cPlanId, setCPlanId] = useState('plan_profissional');
-  const [cMaxUsers, setCMaxUsers] = useState(12);
-  const [cMaxProducts, setCMaxProducts] = useState(3000);
+  const [cMaxUsers, setCMaxUsers] = useState(3);
+  const [cMaxProducts, setCMaxProducts] = useState(1000);
   const [cThemeColor, setCThemeColor] = useState('#0f766e');
   const [cOwnerName, setCOwnerName] = useState('');
   const [cUsername, setCUsername] = useState('');
@@ -213,10 +221,10 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
 
   // Plan Form State
   const [pName, setPName] = useState('');
-  const [pPrice, setPPrice] = useState(199.9);
-  const [pMaxUsers, setPMaxUsers] = useState(10);
-  const [pMaxProducts, setPMaxProducts] = useState(2000);
-  const [pMaxSales, setPMaxSales] = useState(10000);
+  const [pPrice, setPPrice] = useState(79.9);
+  const [pMaxUsers, setPMaxUsers] = useState(3);
+  const [pMaxProducts, setPMaxProducts] = useState(1000);
+  const [pMaxSales, setPMaxSales] = useState(2500);
   const [pDesc, setPDesc] = useState('');
 
   const loadAll = useCallback(async () => {
@@ -309,8 +317,8 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
     setCAddress('');
     const defaultPlan = safePlans.find((p) => p.slug === 'profissional') || safePlans[0];
     setCPlanId(defaultPlan?.id || 'plan_profissional');
-    setCMaxUsers(defaultPlan?.max_users || 12);
-    setCMaxProducts(defaultPlan?.max_products || 3000);
+    setCMaxUsers(defaultPlan?.max_users || 3);
+    setCMaxProducts(defaultPlan?.max_products || 1000);
     setCThemeColor('#0f766e');
     setCOwnerName('');
     setCUsername('');
@@ -543,10 +551,10 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
     } else {
       setEditingPlan(null);
       setPName('');
-      setPPrice(149.9);
-      setPMaxUsers(8);
-      setPMaxProducts(1500);
-      setPMaxSales(5000);
+      setPPrice(79.9);
+      setPMaxUsers(3);
+      setPMaxProducts(1000);
+      setPMaxSales(2500);
       setPDesc('');
     }
     setPlanModalOpen(true);
@@ -623,16 +631,18 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
   const maxDailyRevenue = Math.max(1, ...(dailySales.length > 0 ? dailySales.map((d) => d.revenue) : [1]));
 
   return (
-    <div className="min-h-screen lg:h-screen lg:overflow-hidden flex bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden flex bg-[#F8FAFC] dark:bg-slate-950 text-[#0F172A] dark:text-slate-100">
       {/* Sidebar Desktop */}
       <aside className="hidden lg:flex lg:w-64 lg:flex-col border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0">
         <div className="h-16 px-5 flex items-center gap-3 border-b border-slate-200 dark:border-slate-800">
-          <div className="w-8 h-8 rounded-lg bg-slate-900 dark:bg-teal-700 text-white flex items-center justify-center font-display font-bold text-sm">
+          <div className="w-8 h-8 rounded-lg bg-[#0F172A] dark:bg-emerald-700 text-white flex items-center justify-center font-display font-bold text-sm">
             UP
           </div>
           <div className="min-w-0">
-            <div className="font-display font-bold text-sm truncate">Up Vendas</div>
-            <div className="text-xs text-slate-500 dark:text-slate-400 truncate">Administração SaaS</div>
+            <div className="font-display font-extrabold text-sm text-[#0F172A] dark:text-slate-100 truncate">
+              Up Vendas
+            </div>
+            <div className="text-xs font-medium text-[#334155] dark:text-slate-400 truncate">Administração SaaS</div>
           </div>
         </div>
 
@@ -644,10 +654,10 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold transition-colors cursor-pointer ${
                   active
-                    ? 'bg-slate-900 dark:bg-teal-700 text-white'
-                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    ? 'bg-[#0F172A] dark:bg-emerald-700 text-white'
+                    : 'text-[#334155] dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-[#0F172A]'
                 }`}
               >
                 {item.icon}
@@ -658,13 +668,13 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
         </nav>
 
         <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
-          <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+          <div className="text-xs font-medium text-[#334155] dark:text-slate-400 truncate">
             {session.masterEmail || 'Proprietário da Plataforma'}
           </div>
           <button
             type="button"
             onClick={onLogout}
-            className="w-full flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+            className="w-full flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-bold text-[#0F172A] dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span>Sair do Painel</span>
@@ -678,8 +688,12 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
           <div className="fixed inset-0 bg-black/50" onClick={() => setMobileMenuOpen(false)} />
           <div className="relative w-64 bg-white dark:bg-slate-900 h-full flex flex-col border-r border-slate-200 dark:border-slate-800 z-10">
             <div className="h-16 px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
-              <span className="font-display font-bold text-sm">Up Vendas</span>
-              <button type="button" onClick={() => setMobileMenuOpen(false)} className="p-1.5">
+              <span className="font-display font-extrabold text-sm text-[#0F172A] dark:text-slate-100">Up Vendas</span>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                className="p-1.5 text-[#334155] dark:text-slate-300"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -692,10 +706,10 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                     setActiveTab(item.id);
                     setMobileMenuOpen(false);
                   }}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium ${
+                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold ${
                     activeTab === item.id
-                      ? 'bg-slate-900 dark:bg-teal-700 text-white'
-                      : 'text-slate-600 dark:text-slate-300'
+                      ? 'bg-[#0F172A] dark:bg-emerald-700 text-white'
+                      : 'text-[#334155] dark:text-slate-300'
                   }`}
                 >
                   {item.icon}
@@ -707,7 +721,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
               <button
                 type="button"
                 onClick={onLogout}
-                className="w-full flex items-center justify-center gap-2 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium"
+                className="w-full flex items-center justify-center gap-2 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-bold text-[#0F172A] dark:text-slate-200"
               >
                 <LogOut className="w-4 h-4" />
                 <span>Sair</span>
@@ -724,14 +738,14 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-2 rounded-lg border border-slate-200 dark:border-slate-700"
+              className="lg:hidden p-2 rounded-lg border border-slate-300 dark:border-slate-700 text-[#0F172A] dark:text-slate-200"
               aria-label="Abrir menu"
             >
               <Menu className="w-4 h-4" />
             </button>
-            <div className="text-sm font-medium text-slate-500 dark:text-slate-400 truncate">
+            <div className="text-sm font-semibold text-[#334155] dark:text-slate-400 truncate">
               Painel Master <span aria-hidden="true">/</span>{' '}
-              <span className="text-slate-900 dark:text-slate-100 font-semibold">
+              <span className="text-[#0F172A] dark:text-slate-100 font-bold">
                 {navItems.find((n) => n.id === activeTab)?.label}
               </span>
             </div>
@@ -741,7 +755,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
             <button
               type="button"
               onClick={loadAll}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
               <span className="hidden sm:inline">Atualizar</span>
@@ -750,7 +764,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
             <button
               type="button"
               onClick={onToggleTheme}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap cursor-pointer"
             >
               {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
               <span className="hidden sm:inline">{darkMode ? 'Claro' : 'Escuro'}</span>
@@ -758,7 +772,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
             <button
               type="button"
               onClick={openNewCompanyModal}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               <span>Nova Empresa</span>
@@ -768,9 +782,9 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
 
         <main className="flex-1 p-4 lg:p-8 space-y-6 overflow-y-auto">
           {error && (
-            <div className="p-4 rounded-lg border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 text-sm text-red-700 dark:text-red-300 flex items-center justify-between gap-4">
+            <div className="p-4 rounded-lg border border-red-300 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 text-sm font-medium text-red-800 dark:text-red-300 flex items-center justify-between gap-4">
               <span>{error}</span>
-              <button type="button" onClick={() => setError('')} className="text-xs underline">
+              <button type="button" onClick={() => setError('')} className="text-xs font-bold underline">
                 Fechar
               </button>
             </div>
@@ -780,43 +794,45 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
           {activeTab === 'overview' && overview && (
             <div className="space-y-6">
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-                <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-                  <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Empresas Cadastradas</div>
-                  <div className="mt-2 font-display text-2xl font-bold tabular-nums">
+                <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
+                  <div className="text-xs font-bold text-[#334155] dark:text-slate-400">Empresas Cadastradas</div>
+                  <div className="mt-2 font-display text-2xl font-extrabold text-[#0F172A] dark:text-slate-100 tabular-nums">
                     {overview.metrics.totalCompanies}
                   </div>
-                  <div className="mt-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                  <div className="mt-2 text-xs font-medium text-[#334155] dark:text-slate-400 tabular-nums">
                     {overview.metrics.activeCompanies} ativas · {overview.metrics.suspendedCompanies} suspensas ·{' '}
                     {overview.metrics.blockedCompanies} bloqueadas
                   </div>
                 </div>
 
-                <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-                  <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Receita Recorrente (MRR)</div>
-                  <div className="mt-2 font-display text-2xl font-bold tabular-nums text-teal-700 dark:text-teal-400">
+                <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
+                  <div className="text-xs font-bold text-[#334155] dark:text-slate-400">Receita Recorrente (MRR)</div>
+                  <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-emerald-700 dark:text-emerald-400">
                     {formatBRL(overview.metrics.mrr)}
                   </div>
-                  <div className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                  <div className="mt-2 text-xs font-medium text-[#334155] dark:text-slate-400">
                     Base mensal das assinaturas ativas
                   </div>
                 </div>
 
-                <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-                  <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Volume Transacionado (GMV)</div>
-                  <div className="mt-2 font-display text-2xl font-bold tabular-nums">
+                <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
+                  <div className="text-xs font-bold text-[#334155] dark:text-slate-400">
+                    Volume Transacionado (GMV)
+                  </div>
+                  <div className="mt-2 font-display text-2xl font-extrabold text-[#0F172A] dark:text-slate-100 tabular-nums">
                     {formatBRL(overview.metrics.totalGmv)}
                   </div>
-                  <div className="mt-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                  <div className="mt-2 text-xs font-medium text-[#334155] dark:text-slate-400 tabular-nums">
                     {overview.metrics.totalSales} vendas concluídas na plataforma
                   </div>
                 </div>
 
-                <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-                  <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Usuários na Plataforma</div>
-                  <div className="mt-2 font-display text-2xl font-bold tabular-nums">
+                <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
+                  <div className="text-xs font-bold text-[#334155] dark:text-slate-400">Usuários na Plataforma</div>
+                  <div className="mt-2 font-display text-2xl font-extrabold text-[#0F172A] dark:text-slate-100 tabular-nums">
                     {overview.metrics.totalUsers}
                   </div>
-                  <div className="mt-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                  <div className="mt-2 text-xs font-medium text-[#334155] dark:text-slate-400 tabular-nums">
                     {overview.metrics.activeUsers} operadores e gestores ativos
                   </div>
                 </div>
@@ -824,17 +840,19 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
 
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                 {/* Daily GMV Chart */}
-                <div className="lg:col-span-7 p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                <div className="lg:col-span-7 p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
                   <div className="flex items-center justify-between mb-6">
                     <div>
-                      <h2 className="font-display text-base font-bold">Movimentação Diária (Últimos Dias)</h2>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                      <h2 className="font-display text-base font-extrabold text-[#0F172A] dark:text-slate-100">
+                        Movimentação Diária (Últimos Dias)
+                      </h2>
+                      <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400">
                         Soma das vendas concluídas em todas as empresas
                       </p>
                     </div>
                   </div>
                   {dailySales.length === 0 ? (
-                    <div className="h-48 flex items-center justify-center text-xs text-slate-500">
+                    <div className="h-48 flex items-center justify-center text-xs font-medium text-[#334155] dark:text-slate-400">
                       Nenhuma venda registrada ainda.
                     </div>
                   ) : (
@@ -843,17 +861,17 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                         const pct = Math.max(8, Math.round((d.revenue / maxDailyRevenue) * 100));
                         return (
                           <div key={d.date} className="flex-1 flex flex-col items-center gap-2 min-w-0 group">
-                            <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity truncate">
+                            <div className="text-xs font-mono font-semibold tabular-nums text-[#334155] dark:text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity truncate">
                               {formatBRL(d.revenue)}
                             </div>
                             <div className="w-full flex items-end justify-center h-36">
                               <div
                                 style={{ height: `${pct}%` }}
-                                className="w-full max-w-[32px] rounded-t-md bg-teal-700 dark:bg-teal-500 transition-all"
+                                className="w-full max-w-[32px] rounded-t-md bg-emerald-600 dark:bg-emerald-500 transition-all"
                                 title={`${formatShortDate(d.date)}: ${formatBRL(d.revenue)} (${d.count} vendas)`}
                               />
                             </div>
-                            <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                            <div className="text-xs font-mono font-medium text-[#334155] dark:text-slate-400">
                               {formatShortDate(d.date)}
                             </div>
                           </div>
@@ -864,9 +882,11 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                 </div>
 
                 {/* Segment Breakdown */}
-                <div className="lg:col-span-5 p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-                  <h2 className="font-display text-base font-bold mb-1">Desempenho por Segmento</h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mb-5">
+                <div className="lg:col-span-5 p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
+                  <h2 className="font-display text-base font-extrabold text-[#0F172A] dark:text-slate-100 mb-1">
+                    Desempenho por Segmento
+                  </h2>
+                  <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400 mb-5">
                     Distribuição de empresas e faturamento por nicho
                   </p>
                   <div className="space-y-4">
@@ -877,18 +897,18 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                           : 0;
                       return (
                         <div key={seg.segment} className="space-y-1.5">
-                          <div className="flex items-center justify-between text-xs">
-                            <span className="font-medium text-slate-800 dark:text-slate-200">
+                          <div className="flex items-center justify-between text-xs sm:text-sm">
+                            <span className="font-bold text-[#0F172A] dark:text-slate-200">
                               {seg.label} ({seg.companies_count})
                             </span>
-                            <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                            <span className="font-mono font-semibold tabular-nums text-[#334155] dark:text-slate-300">
                               {formatBRL(seg.revenue)}
                             </span>
                           </div>
-                          <div className="w-full h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                          <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
                             <div
                               style={{ width: `${Math.max(4, pct)}%` }}
-                              className="h-full bg-teal-700 dark:bg-teal-500 rounded-full"
+                              className="h-full bg-emerald-600 dark:bg-emerald-500 rounded-full"
                             />
                           </div>
                         </div>
@@ -899,13 +919,15 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
               </div>
 
               {/* Top Companies Table */}
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
                 <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-                  <h2 className="font-display text-base font-bold">Ranking de Empresas e Último Acesso</h2>
+                  <h2 className="font-display text-base font-extrabold text-[#0F172A] dark:text-slate-100">
+                    Ranking de Empresas e Último Acesso
+                  </h2>
                   <button
                     type="button"
                     onClick={() => setActiveTab('companies')}
-                    className="text-xs font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer"
+                    className="text-xs sm:text-sm font-bold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
                   >
                     Ver todas as empresas
                   </button>
@@ -913,32 +935,36 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
-                        <th className="py-3 px-6 font-medium">Empresa</th>
-                        <th className="py-3 px-4 font-medium">Segmento</th>
-                        <th className="py-3 px-4 font-medium">Plano</th>
-                        <th className="py-3 px-4 font-medium">Status</th>
-                        <th className="py-3 px-4 font-medium">Último Acesso</th>
-                        <th className="py-3 px-4 font-medium text-right">Vendas</th>
-                        <th className="py-3 px-6 font-medium text-right">Faturamento</th>
+                      <tr className="border-b border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60 text-xs font-bold uppercase tracking-wider text-[#334155] dark:text-slate-300">
+                        <th className="py-3 px-6">Empresa</th>
+                        <th className="py-3 px-4">Segmento</th>
+                        <th className="py-3 px-4">Plano</th>
+                        <th className="py-3 px-4">Status</th>
+                        <th className="py-3 px-4">Último Acesso</th>
+                        <th className="py-3 px-4 text-right">Vendas</th>
+                        <th className="py-3 px-6 text-right">Faturamento</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
+                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-sm">
                       {topCompanies.map((c) => (
-                        <tr key={c.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                          <td className="py-3 px-6 font-medium">{c.trade_name}</td>
-                          <td className="py-3 px-4 text-xs text-slate-500 dark:text-slate-400">
+                        <tr key={c.id} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40">
+                          <td className="py-3 px-6 font-bold text-[#0F172A] dark:text-slate-100">{c.trade_name}</td>
+                          <td className="py-3 px-4 text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400">
                             {SEGMENT_LABELS[c.segment] || c.segment}
                           </td>
-                          <td className="py-3 px-4 text-xs">{c.plan_name}</td>
-                          <td className={`py-3 px-4 text-xs font-semibold ${STATUS_META[c.status].cls}`}>
+                          <td className="py-3 px-4 text-xs sm:text-sm font-medium text-[#0F172A] dark:text-slate-200">
+                            {c.plan_name}
+                          </td>
+                          <td className={`py-3 px-4 text-xs font-bold ${STATUS_META[c.status].cls}`}>
                             {STATUS_META[c.status].label}
                           </td>
-                          <td className="py-3 px-4 text-xs font-mono text-slate-500 dark:text-slate-400">
+                          <td className="py-3 px-4 text-xs font-mono font-medium text-[#334155] dark:text-slate-400">
                             {formatDateTime(c.last_access_at)}
                           </td>
-                          <td className="py-3 px-4 text-right font-mono tabular-nums">{c.sales_count}</td>
-                          <td className="py-3 px-6 text-right font-mono tabular-nums font-semibold">
+                          <td className="py-3 px-4 text-right font-mono font-semibold text-[#0F172A] dark:text-slate-200 tabular-nums">
+                            {c.sales_count}
+                          </td>
+                          <td className="py-3 px-6 text-right font-mono tabular-nums font-bold text-[#0F172A] dark:text-slate-100">
                             {formatBRL(c.revenue)}
                           </td>
                         </tr>
@@ -955,25 +981,25 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
             <div className="space-y-4">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="relative flex-1 max-w-md">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <Search className="w-4 h-4 text-[#334155] dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     value={searchCompany}
                     onChange={(e) => setSearchCompany(e.target.value)}
                     placeholder="Buscar por empresa, CNPJ/CPF ou segmento..."
-                    className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600"
+                    className="w-full pl-9 pr-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 placeholder:text-slate-500 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
-                <div className="flex items-center gap-1 p-1 bg-slate-200/60 dark:bg-slate-800 rounded-lg self-start">
+                <div className="flex items-center gap-1 p-1 bg-slate-200/80 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 self-start">
                   {(['all', 'active', 'suspended', 'blocked'] as const).map((st) => (
                     <button
                       key={st}
                       type="button"
                       onClick={() => setStatusFilter(st)}
-                      className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                      className={`px-3 py-1.5 rounded-md text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
                         statusFilter === st
-                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                          : 'text-slate-600 dark:text-slate-400'
+                          ? 'bg-white dark:bg-slate-900 text-[#0F172A] dark:text-slate-100 shadow-xs'
+                          : 'text-[#334155] dark:text-slate-400 hover:text-[#0F172A]'
                       }`}
                     >
                       {st === 'all' ? 'Todas' : STATUS_META[st].label}
@@ -982,29 +1008,29 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                 </div>
               </div>
 
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
-                        <th className="py-3 px-5 font-medium">Empresa</th>
-                        <th className="py-3 px-4 font-medium">Segmento / Plano</th>
-                        <th className="py-3 px-4 font-medium">Status</th>
-                        <th className="py-3 px-4 font-medium">Último Acesso</th>
-                        <th className="py-3 px-4 font-medium text-right">Faturamento</th>
-                        <th className="py-3 px-5 font-medium text-right">Ações</th>
+                      <tr className="border-b border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60 text-xs font-bold uppercase tracking-wider text-[#334155] dark:text-slate-300">
+                        <th className="py-3 px-5">Empresa</th>
+                        <th className="py-3 px-4">Segmento / Plano</th>
+                        <th className="py-3 px-4">Status</th>
+                        <th className="py-3 px-4">Último Acesso</th>
+                        <th className="py-3 px-4 text-right">Faturamento</th>
+                        <th className="py-3 px-5 text-right">Ações</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
+                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-sm">
                       {filteredCompanies.length === 0 ? (
                         <tr>
-                          <td colSpan={6} className="py-10 text-center text-sm text-slate-500">
+                          <td colSpan={6} className="py-10 text-center text-sm font-medium text-[#334155] dark:text-slate-400">
                             Nenhuma empresa encontrada com os filtros atuais.
                           </td>
                         </tr>
                       ) : (
                         filteredCompanies.map((comp) => (
-                          <tr key={comp.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                          <tr key={comp.id} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40">
                             <td className="py-3.5 px-5">
                               <div className="flex items-center gap-3">
                                 <div
@@ -1014,29 +1040,30 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                                   {comp.logo_initials}
                                 </div>
                                 <div className="min-w-0">
-                                  <div className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                  <div className="font-bold text-[#0F172A] dark:text-slate-100 truncate">
                                     {comp.trade_name}
                                   </div>
-                                  <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                                  <div className="text-xs font-medium text-[#334155] dark:text-slate-400 truncate">
                                     {comp.document || comp.email || comp.name}
                                   </div>
                                 </div>
                               </div>
                             </td>
                             <td className="py-3.5 px-4">
-                              <div className="text-xs font-medium text-slate-800 dark:text-slate-200">
+                              <div className="text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200">
                                 {SEGMENT_LABELS[comp.segment] || comp.segment}
                               </div>
-                              <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                                {comp.plan_name} · {comp.users_count}/{comp.max_users} usuários · {comp.products_count} itens
+                              <div className="text-xs font-medium text-[#334155] dark:text-slate-400 tabular-nums">
+                                {comp.plan_name} · {comp.users_count}/{formatCompactLimit(comp.max_users)} usuários ·{' '}
+                                {comp.products_count} itens
                               </div>
                             </td>
                             <td className="py-3.5 px-4">
-                              <div className={`text-xs font-semibold ${STATUS_META[comp.status].cls}`}>
+                              <div className={`text-xs font-bold ${STATUS_META[comp.status].cls}`}>
                                 {STATUS_META[comp.status].label}
                               </div>
                               <div
-                                className={`text-[11px] font-medium mt-0.5 ${
+                                className={`text-xs font-semibold mt-0.5 ${
                                   SUBSCRIPTION_META[comp.subscription_status || 'active'].cls
                                 }`}
                               >
@@ -1044,14 +1071,14 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                                 {comp.subscription_expires_at ? ` · até ${formatShortDate(comp.subscription_expires_at)}` : ''}
                               </div>
                             </td>
-                            <td className="py-3.5 px-4 text-xs font-mono text-slate-500 dark:text-slate-400">
+                            <td className="py-3.5 px-4 text-xs font-mono font-medium text-[#334155] dark:text-slate-400">
                               {formatDateTime(comp.last_access_at)}
                             </td>
                             <td className="py-3.5 px-4 text-right">
-                              <div className="font-mono tabular-nums font-semibold">
+                              <div className="font-mono tabular-nums font-bold text-[#0F172A] dark:text-slate-100">
                                 {formatBRL(comp.total_revenue)}
                               </div>
-                              <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                              <div className="text-xs font-medium text-[#334155] dark:text-slate-400 tabular-nums">
                                 {comp.sales_count} vendas
                               </div>
                             </td>
@@ -1061,7 +1088,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                                   type="button"
                                   onClick={() => handleImpersonateCompany(comp.id)}
                                   title="Acessar painel desta empresa"
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-teal-700 hover:bg-teal-800 text-white text-xs font-medium transition-colors whitespace-nowrap cursor-pointer"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors whitespace-nowrap cursor-pointer"
                                 >
                                   <LogIn className="w-3.5 h-3.5" />
                                   <span>Acessar</span>
@@ -1070,7 +1097,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                                   type="button"
                                   onClick={() => handleOpenDetails(comp)}
                                   title="Ver vendas, caixa e usuários"
-                                  className="p-1.5 rounded-md border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                                  className="p-1.5 rounded-md border border-slate-300 dark:border-slate-700 text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                                 >
                                   <Eye className="w-3.5 h-3.5" />
                                 </button>
@@ -1078,7 +1105,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                                   type="button"
                                   onClick={() => openEditCompanyModal(comp)}
                                   title="Editar empresa, recursos e limites"
-                                  className="p-1.5 rounded-md border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                                  className="p-1.5 rounded-md border border-slate-300 dark:border-slate-700 text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                                 >
                                   <Edit3 className="w-3.5 h-3.5" />
                                 </button>
@@ -1087,7 +1114,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                                     type="button"
                                     onClick={() => handleUpdateCompanyStatus(comp, 'suspended')}
                                     title="Suspender empresa"
-                                    className="p-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/30 cursor-pointer"
+                                    className="p-1.5 rounded-md border border-slate-300 dark:border-slate-700 text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/30 cursor-pointer"
                                   >
                                     <PauseCircle className="w-3.5 h-3.5" />
                                   </button>
@@ -1096,7 +1123,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                                     type="button"
                                     onClick={() => handleUpdateCompanyStatus(comp, 'active')}
                                     title="Ativar empresa"
-                                    className="p-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 cursor-pointer"
+                                    className="p-1.5 rounded-md border border-slate-300 dark:border-slate-700 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 cursor-pointer"
                                   >
                                     <PlayCircle className="w-3.5 h-3.5" />
                                   </button>
@@ -1106,7 +1133,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                                     type="button"
                                     onClick={() => handleUpdateCompanyStatus(comp, 'blocked')}
                                     title="Bloquear empresa"
-                                    className="p-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
+                                    className="p-1.5 rounded-md border border-slate-300 dark:border-slate-700 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
                                   >
                                     <Ban className="w-3.5 h-3.5" />
                                   </button>
@@ -1115,7 +1142,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                                   type="button"
                                   onClick={() => handleDeleteCompany(comp)}
                                   title="Excluir empresa"
-                                  className="p-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
+                                  className="p-1.5 rounded-md border border-slate-300 dark:border-slate-700 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
@@ -1139,7 +1166,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                   <select
                     value={userCompanyFilter}
                     onChange={(e) => setUserCompanyFilter(e.target.value)}
-                    className="px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
+                    className="px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   >
                     <option value="all">Todas as empresas ({safeUsers.length})</option>
                     {safeCompanies.map((c) => (
@@ -1159,48 +1186,54 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                     setURole('manager');
                     setUserModalOpen(true);
                   }}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-900 dark:bg-teal-700 text-white text-xs font-semibold cursor-pointer self-start"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0F172A] hover:bg-slate-800 dark:bg-emerald-700 dark:hover:bg-emerald-600 text-white text-xs sm:text-sm font-bold cursor-pointer self-start"
                 >
                   <Plus className="w-4 h-4" />
                   <span>Novo Usuário</span>
                 </button>
               </div>
 
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
-                        <th className="py-3 px-5 font-medium">Nome / Login</th>
-                        <th className="py-3 px-4 font-medium">Empresa</th>
-                        <th className="py-3 px-4 font-medium">Perfil</th>
-                        <th className="py-3 px-4 font-medium">Status</th>
-                        <th className="py-3 px-4 font-medium">Último Login</th>
-                        <th className="py-3 px-5 font-medium text-right">Ações</th>
+                      <tr className="border-b border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60 text-xs font-bold uppercase tracking-wider text-[#334155] dark:text-slate-300">
+                        <th className="py-3 px-5">Nome / Login</th>
+                        <th className="py-3 px-4">Empresa</th>
+                        <th className="py-3 px-4">Perfil</th>
+                        <th className="py-3 px-4">Status</th>
+                        <th className="py-3 px-4">Último Login</th>
+                        <th className="py-3 px-5 text-right">Ações</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
+                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-sm">
                       {filteredUsers.map((u) => (
-                        <tr key={u.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                        <tr key={u.id} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40">
                           <td className="py-3 px-5">
-                            <div className="font-medium">{u.name}</div>
-                            <div className="text-xs font-mono text-slate-500 dark:text-slate-400">@{u.username}</div>
+                            <div className="font-bold text-[#0F172A] dark:text-slate-100">{u.name}</div>
+                            <div className="text-xs font-mono font-medium text-[#334155] dark:text-slate-400">
+                              @{u.username}
+                            </div>
                           </td>
-                          <td className="py-3 px-4 text-xs font-medium">{u.company_name}</td>
-                          <td className="py-3 px-4 text-xs capitalize">{u.role}</td>
-                          <td className="py-3 px-4 text-xs font-semibold">
-                            <span className={u.active ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600'}>
+                          <td className="py-3 px-4 text-xs sm:text-sm font-semibold text-[#0F172A] dark:text-slate-200">
+                            {u.company_name}
+                          </td>
+                          <td className="py-3 px-4 text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-300 capitalize">
+                            {u.role}
+                          </td>
+                          <td className="py-3 px-4 text-xs sm:text-sm font-bold">
+                            <span className={u.active ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-red-400'}>
                               {u.active ? 'Ativo' : 'Inativo'}
                             </span>
                           </td>
-                          <td className="py-3 px-4 text-xs font-mono text-slate-500 dark:text-slate-400">
+                          <td className="py-3 px-4 text-xs font-mono font-medium text-[#334155] dark:text-slate-400">
                             {formatDateTime(u.last_login_at)}
                           </td>
                           <td className="py-3 px-5 text-right space-x-2">
                             <button
                               type="button"
                               onClick={() => handleResetUserPassword(u)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 text-xs font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                             >
                               <KeyRound className="w-3.5 h-3.5" />
                               <span>Gerar Nova Senha</span>
@@ -1208,7 +1241,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                             <button
                               type="button"
                               onClick={() => handleToggleUserActive(u)}
-                              className="px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                              className="px-2.5 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 text-xs font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                             >
                               {u.active ? 'Desativar' : 'Ativar'}
                             </button>
@@ -1227,15 +1260,17 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
             <div className="space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
-                  <h2 className="font-display text-lg font-bold">Planos, Limites e Assinaturas</h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <h2 className="font-display text-lg font-extrabold text-[#0F172A] dark:text-slate-100">
+                    Planos, Limites e Assinaturas
+                  </h2>
+                  <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400">
                     Defina limites de usuários, produtos, vendas mensais e preço para cobranças no Mercado Pago.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => openPlanModal()}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-900 dark:bg-teal-700 text-white text-xs font-semibold cursor-pointer self-start"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0F172A] hover:bg-slate-800 dark:bg-emerald-700 dark:hover:bg-emerald-600 text-white text-xs sm:text-sm font-bold cursor-pointer self-start"
                 >
                   <Plus className="w-4 h-4" />
                   <span>Novo Plano</span>
@@ -1243,29 +1278,29 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
               </div>
 
               {/* Firestore Billing Sync Panel */}
-              <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-xs">
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="font-display text-sm font-bold">
+                    <h3 className="font-display text-sm font-extrabold text-[#0F172A] dark:text-slate-100">
                       Sincronização de Assinaturas e Faturas no Firestore
                     </h3>
                     <span
-                      className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
+                      className={`px-2 py-0.5 rounded text-xs font-bold ${
                         tenantSession?.isMaster
                           ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
-                          : 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300'
+                          : 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300'
                       }`}
                     >
                       {tenantSession?.isMaster ? 'Google Master Conectado' : 'Autenticação Google Master Necessária'}
                     </span>
                   </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400">
                     Publica planos (<span className="font-mono">/planos</span>), vencimento e status de assinatura das{' '}
                     {safeCompanies.length} empresa(s) e {pendingSyncInvoices} fatura(s) pendente(s) no Firestore com
                     regras protegidas.
                   </p>
                   {syncNotice && (
-                    <div className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400 pt-1">
+                    <div className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-400 pt-1">
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       <span>{syncNotice}</span>
                     </div>
@@ -1275,7 +1310,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                   type="button"
                   disabled={syncingFirestore}
                   onClick={() => void handleConnectAndSyncFirestore()}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 shrink-0 self-start lg:self-auto"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer disabled:opacity-60 shrink-0 self-start lg:self-auto"
                 >
                   <CloudUpload className="w-4 h-4" />
                   <span>
@@ -1292,36 +1327,42 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                 {safePlans.map((plan) => (
                   <div
                     key={plan.id}
-                    className="p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col justify-between"
+                    className="p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col justify-between shadow-xs"
                   >
                     <div>
                       <div className="flex items-center justify-between">
-                        <h3 className="font-display text-lg font-bold">{plan.name}</h3>
-                        <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                        <h3 className="font-display text-lg font-extrabold text-[#0F172A] dark:text-slate-100">
+                          {plan.name}
+                        </h3>
+                        <span className="text-xs font-semibold text-[#334155] dark:text-slate-400 tabular-nums">
                           {plan.company_count || 0} empresas
                         </span>
                       </div>
-                      <div className="mt-3 font-display text-2xl font-bold tabular-nums text-teal-700 dark:text-teal-400">
+                      <div className="mt-3 font-display text-2xl font-extrabold tabular-nums text-emerald-700 dark:text-emerald-400">
                         {formatBRL(plan.price_monthly)}
-                        <span className="text-xs font-normal text-slate-500 dark:text-slate-400"> / mês</span>
+                        <span className="text-xs font-semibold text-[#334155] dark:text-slate-400"> / 30 dias</span>
                       </div>
-                      <p className="mt-2 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                      <p className="mt-2 text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400 leading-relaxed">
                         {plan.description}
                       </p>
 
-                      <dl className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800 space-y-2 text-xs">
-                        <div className="flex justify-between">
-                          <dt className="text-slate-500 dark:text-slate-400">Limite de usuários</dt>
-                          <dd className="font-mono tabular-nums font-semibold">{plan.max_users}</dd>
+                      <dl className="mt-5 pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2 text-xs sm:text-sm">
+                        <div className="flex justify-between gap-2">
+                          <dt className="font-medium text-[#334155] dark:text-slate-400">Limite de usuários</dt>
+                          <dd className="font-bold text-[#0F172A] dark:text-slate-100 text-right">
+                            {formatPlanUsersLimit(plan.max_users)}
+                          </dd>
                         </div>
-                        <div className="flex justify-between">
-                          <dt className="text-slate-500 dark:text-slate-400">Limite de produtos/serviços</dt>
-                          <dd className="font-mono tabular-nums font-semibold">{plan.max_products.toLocaleString('pt-BR')}</dd>
+                        <div className="flex justify-between gap-2">
+                          <dt className="font-medium text-[#334155] dark:text-slate-400">Limite de produtos/serviços</dt>
+                          <dd className="font-bold text-[#0F172A] dark:text-slate-100 text-right">
+                            {formatPlanProductsLimit(plan.max_products)}
+                          </dd>
                         </div>
-                        <div className="flex justify-between">
-                          <dt className="text-slate-500 dark:text-slate-400">Vendas mensais</dt>
-                          <dd className="font-mono tabular-nums font-semibold">
-                            {plan.max_monthly_sales.toLocaleString('pt-BR')}
+                        <div className="flex justify-between gap-2">
+                          <dt className="font-medium text-[#334155] dark:text-slate-400">Vendas mensais</dt>
+                          <dd className="font-bold text-[#0F172A] dark:text-slate-100 text-right">
+                            {formatPlanSalesLimit(plan.max_monthly_sales)}
                           </dd>
                         </div>
                       </dl>
@@ -1330,7 +1371,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                     <button
                       type="button"
                       onClick={() => openPlanModal(plan)}
-                      className="mt-6 w-full py-2 px-3 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                      className="mt-6 w-full py-2 px-3 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                     >
                       Editar Limites e Preço
                     </button>
@@ -1342,33 +1383,37 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
 
           {/* AUDIT TAB */}
           {activeTab === 'audit' && (
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
               <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800">
-                <h2 className="font-display text-base font-bold">Histórico de Atividade da Plataforma</h2>
+                <h2 className="font-display text-base font-extrabold text-[#0F172A] dark:text-slate-100">
+                  Histórico de Atividade da Plataforma
+                </h2>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
-                      <th className="py-3 px-5 font-medium">Data / Hora</th>
-                      <th className="py-3 px-4 font-medium">Empresa</th>
-                      <th className="py-3 px-4 font-medium">Responsável</th>
-                      <th className="py-3 px-4 font-medium">Ação</th>
-                      <th className="py-3 px-5 font-medium">Detalhes</th>
+                    <tr className="border-b border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60 text-xs font-bold uppercase tracking-wider text-[#334155] dark:text-slate-300">
+                      <th className="py-3 px-5">Data / Hora</th>
+                      <th className="py-3 px-4">Empresa</th>
+                      <th className="py-3 px-4">Responsável</th>
+                      <th className="py-3 px-4">Ação</th>
+                      <th className="py-3 px-5">Detalhes</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-xs sm:text-sm">
                     {safeAuditLogs.map((log) => (
-                      <tr key={log.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                        <td className="py-3 px-5 font-mono text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                      <tr key={log.id} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40">
+                        <td className="py-3 px-5 font-mono text-xs font-medium text-[#334155] dark:text-slate-400 whitespace-nowrap">
                           {formatDateTime(log.created_at)}
                         </td>
-                        <td className="py-3 px-4 font-medium">{log.company_name || 'Plataforma Master'}</td>
-                        <td className="py-3 px-4">
-                          {log.actor_name} <span className="text-slate-400">· {log.actor_role}</span>
+                        <td className="py-3 px-4 font-bold text-[#0F172A] dark:text-slate-100">
+                          {log.company_name || 'Plataforma Master'}
                         </td>
-                        <td className="py-3 px-4 font-semibold">{log.action}</td>
-                        <td className="py-3 px-5 text-slate-600 dark:text-slate-300">{log.details}</td>
+                        <td className="py-3 px-4 font-medium text-[#0F172A] dark:text-slate-200">
+                          {log.actor_name} <span className="text-[#334155] dark:text-slate-400">· {log.actor_role}</span>
+                        </td>
+                        <td className="py-3 px-4 font-bold text-[#0F172A] dark:text-slate-100">{log.action}</td>
+                        <td className="py-3 px-5 font-medium text-[#334155] dark:text-slate-300">{log.details}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -1382,12 +1427,12 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
       {/* Create / Edit Company Modal */}
       {companyModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
-          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
+          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xl">
             <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800">
-              <h3 className="font-display text-lg font-bold">
+              <h3 className="font-display text-lg font-extrabold text-[#0F172A] dark:text-slate-100">
                 {editingCompany ? `Editar ${editingCompany.trade_name}` : 'Cadastrar Nova Empresa'}
               </h3>
-              <button type="button" onClick={() => setCompanyModalOpen(false)} className="p-1.5 cursor-pointer">
+              <button type="button" onClick={() => setCompanyModalOpen(false)} className="p-1.5 text-[#334155] dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-slate-100 cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -1395,39 +1440,39 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
             <form onSubmit={handleSaveCompany} className="mt-5 space-y-5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-medium mb-1">Nome Fantasia *</label>
+                  <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Nome Fantasia *</label>
                   <input
                     required
                     value={cTradeName}
                     onChange={(e) => setCTradeName(e.target.value)}
                     placeholder="Ex: Casa de Carnes Prime"
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium mb-1">Razão Social</label>
+                  <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Razão Social</label>
                   <input
                     value={cLegalName}
                     onChange={(e) => setCLegalName(e.target.value)}
                     placeholder="Opcional"
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium mb-1">CNPJ / CPF</label>
+                  <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">CNPJ / CPF</label>
                   <input
                     value={cDocument}
                     onChange={(e) => setCDocument(e.target.value)}
                     placeholder="00.000.000/0001-00"
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium mb-1">Segmento / Nicho *</label>
+                  <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Segmento / Nicho *</label>
                   <select
                     value={cSegment}
                     onChange={(e) => setCSegment(e.target.value as BusinessSegment)}
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   >
                     {Object.entries(SEGMENT_LABELS).map(([k, label]) => (
                       <option key={k} value={k}>
@@ -1437,93 +1482,117 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium mb-1">E-mail</label>
+                  <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">E-mail</label>
                   <input
                     type="email"
                     value={cEmail}
                     onChange={(e) => setCEmail(e.target.value)}
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium mb-1">Telefone / WhatsApp</label>
+                  <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Telefone / WhatsApp</label>
                   <input
                     value={cPhone}
                     onChange={(e) => setCPhone(e.target.value)}
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 pt-2 border-t border-slate-200 dark:border-slate-800">
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium mb-1">Plano de Assinatura</label>
+                  <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Plano de Assinatura</label>
                   <select
                     value={cPlanId}
                     onChange={(e) => handlePlanSelectionInCompanyForm(e.target.value)}
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   >
                     {safePlans.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {p.name} ({formatBRL(p.price_monthly)}/mês)
+                        {p.name} ({formatBRL(p.price_monthly)} / 30 dias)
                       </option>
                     ))}
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium mb-1">Limite Usuários</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-bold text-[#0F172A] dark:text-slate-200">Limite Usuários</label>
+                    <label className="inline-flex items-center gap-1 text-xs font-semibold text-[#334155] dark:text-slate-400 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={isUnlimitedLimit(cMaxUsers)}
+                        onChange={(e) => setCMaxUsers(e.target.checked ? UNLIMITED_PLAN_LIMIT : 3)}
+                        className="accent-emerald-600"
+                      />
+                      <span>Ilimitado</span>
+                    </label>
+                  </div>
                   <input
                     type="number"
                     min={1}
+                    disabled={isUnlimitedLimit(cMaxUsers)}
                     value={cMaxUsers}
                     onChange={(e) => setCMaxUsers(Number(e.target.value))}
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 font-mono"
+                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 font-mono disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium mb-1">Limite Produtos</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-bold text-[#0F172A] dark:text-slate-200">Limite Produtos</label>
+                    <label className="inline-flex items-center gap-1 text-xs font-semibold text-[#334155] dark:text-slate-400 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={isUnlimitedLimit(cMaxProducts)}
+                        onChange={(e) => setCMaxProducts(e.target.checked ? UNLIMITED_PLAN_LIMIT : 1000)}
+                        className="accent-emerald-600"
+                      />
+                      <span>Ilimitado</span>
+                    </label>
+                  </div>
                   <input
                     type="number"
                     min={10}
+                    disabled={isUnlimitedLimit(cMaxProducts)}
                     value={cMaxProducts}
                     onChange={(e) => setCMaxProducts(Number(e.target.value))}
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 font-mono"
+                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 font-mono disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
               </div>
 
               {!editingCompany && (
-                <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3">
-                  <div className="flex items-center gap-2 text-xs font-semibold">
-                    <Shield className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+                <div className="p-4 rounded-lg bg-[#F8FAFC] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3">
+                  <div className="flex items-center gap-2 text-xs font-bold text-[#0F172A] dark:text-slate-100">
+                    <Shield className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
                     <span>Credenciais Iniciais de Acesso do Cliente</span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
-                      <label className="block text-xs font-medium mb-1">Nome do Responsável</label>
+                      <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Nome do Responsável</label>
                       <input
                         value={cOwnerName}
                         onChange={(e) => setCOwnerName(e.target.value)}
                         placeholder="Administrador"
-                        className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                        className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-medium mb-1">Usuário (auto se vazio)</label>
+                      <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Usuário (auto se vazio)</label>
                       <input
                         value={cUsername}
                         onChange={(e) => setCUsername(e.target.value)}
                         placeholder="empresa.admin"
-                        className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono"
+                        className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-medium mb-1">Senha (auto se vazia)</label>
+                      <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Senha (auto se vazia)</label>
                       <input
                         value={cPassword}
                         onChange={(e) => setCPassword(e.target.value)}
                         placeholder="Gerada automaticamente"
-                        className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono"
+                        className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
                       />
                     </div>
                   </div>
@@ -1531,18 +1600,18 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
               )}
 
               <div>
-                <div className="text-xs font-semibold mb-2">Módulos Habilitados para esta Empresa</div>
+                <div className="text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-2">Módulos Habilitados para esta Empresa</div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                   {(Object.keys(FEATURE_LABELS) as Array<keyof FeatureFlags>).map((key) => (
                     <label
                       key={key}
-                      className="flex items-center gap-2 text-xs p-2 rounded-lg border border-slate-200 dark:border-slate-800 cursor-pointer"
+                      className="flex items-center gap-2 text-xs font-semibold text-[#0F172A] dark:text-slate-200 p-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60 cursor-pointer"
                     >
                       <input
                         type="checkbox"
                         checked={cFeatures[key]}
                         onChange={(e) => setCFeatures({ ...cFeatures, [key]: e.target.checked })}
-                        className="accent-teal-700"
+                        className="accent-emerald-600"
                       />
                       <span>{FEATURE_LABELS[key]}</span>
                     </label>
@@ -1554,14 +1623,14 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                 <button
                   type="button"
                   onClick={() => setCompanyModalOpen(false)}
-                  className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold cursor-pointer"
+                  className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-5 py-2 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer"
+                  className="px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold cursor-pointer"
                 >
                   {saving ? 'Salvando...' : editingCompany ? 'Salvar Alterações' : 'Criar Empresa e Gerar Acesso'}
                 </button>
@@ -1574,24 +1643,24 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
       {/* Generated Credentials Modal */}
       {createdCredentials && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
-          <div className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+          <div className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 shadow-xl">
             <div className="flex items-center justify-between">
-              <h3 className="font-display text-lg font-bold">Credenciais Geradas</h3>
-              <button type="button" onClick={() => setCreatedCredentials(null)} className="p-1">
+              <h3 className="font-display text-lg font-extrabold text-[#0F172A] dark:text-slate-100">Credenciais Geradas</h3>
+              <button type="button" onClick={() => setCreatedCredentials(null)} className="p-1 text-[#334155] dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-slate-100 cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <p className="text-xs text-slate-600 dark:text-slate-400">
-              Entregue estes dados de acesso para <strong>{createdCredentials.companyName}</strong>. A senha é exibida
+            <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400">
+              Entregue estes dados de acesso para <strong className="text-[#0F172A] dark:text-slate-100">{createdCredentials.companyName}</strong>. A senha é exibida
               apenas neste momento por segurança.
             </p>
-            <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2 font-mono text-sm">
+            <div className="p-4 rounded-lg bg-[#F8FAFC] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2 font-mono text-sm text-[#0F172A] dark:text-slate-100">
               <div>
-                <span className="text-xs text-slate-500 block">Usuário:</span>
+                <span className="text-xs font-semibold text-[#334155] dark:text-slate-400 block">Usuário:</span>
                 <strong>{createdCredentials.username}</strong>
               </div>
               <div>
-                <span className="text-xs text-slate-500 block">Senha:</span>
+                <span className="text-xs font-semibold text-[#334155] dark:text-slate-400 block">Senha:</span>
                 <strong>{createdCredentials.password}</strong>
               </div>
             </div>
@@ -1605,7 +1674,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                   setCopiedCred(true);
                   setTimeout(() => setCopiedCred(false), 2000);
                 }}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-teal-700 text-white text-xs font-semibold cursor-pointer"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold cursor-pointer"
               >
                 {copiedCred ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                 <span>{copiedCred ? 'Copiado' : 'Copiar Credenciais'}</span>
@@ -1613,7 +1682,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => setCreatedCredentials(null)}
-                className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold cursor-pointer"
+                className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 Fechar
               </button>
@@ -1625,11 +1694,11 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
       {/* Company Details Drawer */}
       {detailsDrawer && (
         <div className="fixed inset-0 z-50 flex justify-end bg-black/50">
-          <div className="w-full max-w-xl bg-white dark:bg-slate-900 h-full overflow-y-auto border-l border-slate-200 dark:border-slate-800 p-6 space-y-6">
+          <div className="w-full max-w-xl bg-white dark:bg-slate-900 h-full overflow-y-auto border-l border-slate-200 dark:border-slate-800 p-6 space-y-6 shadow-2xl">
             <div className="flex items-start justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
               <div>
-                <h3 className="font-display text-xl font-bold">{detailsDrawer.company.trade_name}</h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
+                <h3 className="font-display text-xl font-extrabold text-[#0F172A] dark:text-slate-100">{detailsDrawer.company.trade_name}</h3>
+                <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400">
                   {SEGMENT_LABELS[detailsDrawer.company.segment]} · Plano {detailsDrawer.company.plan_name} ·{' '}
                   {SUBSCRIPTION_META[detailsDrawer.company.subscription_status || 'active'].label}
                   {detailsDrawer.company.subscription_expires_at
@@ -1637,41 +1706,41 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                     : ''}
                 </p>
               </div>
-              <button type="button" onClick={() => setDetailsDrawer(null)} className="p-1.5 cursor-pointer">
+              <button type="button" onClick={() => setDetailsDrawer(null)} className="p-1.5 text-[#334155] dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-slate-100 cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <div className="grid grid-cols-3 gap-3">
-              <div className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-800">
-                <div className="text-xs text-slate-500">Faturamento</div>
-                <div className="mt-1 font-mono font-bold tabular-nums">
+              <div className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60">
+                <div className="text-xs font-semibold text-[#334155] dark:text-slate-400">Faturamento</div>
+                <div className="mt-1 font-mono font-extrabold text-[#0F172A] dark:text-slate-100 tabular-nums">
                   {formatBRL(detailsDrawer.company.total_revenue)}
                 </div>
               </div>
-              <div className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-800">
-                <div className="text-xs text-slate-500">Vendas</div>
-                <div className="mt-1 font-mono font-bold tabular-nums">{detailsDrawer.company.sales_count}</div>
+              <div className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60">
+                <div className="text-xs font-semibold text-[#334155] dark:text-slate-400">Vendas</div>
+                <div className="mt-1 font-mono font-extrabold text-[#0F172A] dark:text-slate-100 tabular-nums">{detailsDrawer.company.sales_count}</div>
               </div>
-              <div className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-800">
-                <div className="text-xs text-slate-500">Usuários</div>
-                <div className="mt-1 font-mono font-bold tabular-nums">{detailsDrawer.users.length}</div>
+              <div className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60">
+                <div className="text-xs font-semibold text-[#334155] dark:text-slate-400">Usuários</div>
+                <div className="mt-1 font-mono font-extrabold text-[#0F172A] dark:text-slate-100 tabular-nums">{detailsDrawer.users.length}</div>
               </div>
             </div>
 
             <div>
-              <h4 className="font-display text-sm font-bold mb-2">Usuários da Empresa</h4>
-              <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg">
+              <h4 className="font-display text-sm font-extrabold text-[#0F172A] dark:text-slate-100 mb-2">Usuários da Empresa</h4>
+              <div className="divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg">
                 {detailsDrawer.users.map((u) => (
                   <div key={u.id} className="p-3 flex items-center justify-between text-xs">
                     <div>
-                      <div className="font-semibold">{u.name}</div>
-                      <div className="font-mono text-slate-500">@{u.username} · {u.role}</div>
+                      <div className="font-bold text-[#0F172A] dark:text-slate-100">{u.name}</div>
+                      <div className="font-mono font-medium text-[#334155] dark:text-slate-400">@{u.username} · {u.role}</div>
                     </div>
                     <button
                       type="button"
                       onClick={() => handleResetUserPassword(u)}
-                      className="px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                      className="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                     >
                       Resetar Senha
                     </button>
@@ -1681,22 +1750,22 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
             </div>
 
             <div>
-              <h4 className="font-display text-sm font-bold mb-2">Últimas Vendas</h4>
-              <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg">
+              <h4 className="font-display text-sm font-extrabold text-[#0F172A] dark:text-slate-100 mb-2">Últimas Vendas</h4>
+              <div className="divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg">
                 {detailsDrawer.recentSales.length === 0 ? (
-                  <div className="p-4 text-xs text-slate-500">Nenhuma venda registrada.</div>
+                  <div className="p-4 text-xs font-medium text-[#334155] dark:text-slate-400">Nenhuma venda registrada.</div>
                 ) : (
                   detailsDrawer.recentSales.map((s) => (
                     <div key={s.id} className="p-3 flex items-center justify-between text-xs">
                       <div>
-                        <div className="font-semibold">
+                        <div className="font-bold text-[#0F172A] dark:text-slate-100">
                           Venda #{s.sale_number} · {s.payment_method}
                         </div>
-                        <div className="text-slate-500">
+                        <div className="font-medium text-[#334155] dark:text-slate-400">
                           {s.user_name} · {formatDateTime(s.created_at)}
                         </div>
                       </div>
-                      <div className="font-mono font-semibold tabular-nums">{formatBRL(s.total)}</div>
+                      <div className="font-mono font-bold text-[#0F172A] dark:text-slate-100 tabular-nums">{formatBRL(s.total)}</div>
                     </div>
                   ))
                 )}
@@ -1707,7 +1776,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => handleImpersonateCompany(detailsDrawer.company.id)}
-                className="w-full py-2.5 px-4 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer"
+                className="w-full py-2.5 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold cursor-pointer"
               >
                 Acessar Painel Completo da Empresa
               </button>
@@ -1719,21 +1788,21 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
       {/* New User Modal */}
       {userModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
-          <div className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
+          <div className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xl">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
-              <h3 className="font-display text-lg font-bold">Criar Usuário em Empresa</h3>
-              <button type="button" onClick={() => setUserModalOpen(false)}>
+              <h3 className="font-display text-lg font-extrabold text-[#0F172A] dark:text-slate-100">Criar Usuário em Empresa</h3>
+              <button type="button" onClick={() => setUserModalOpen(false)} className="p-1 text-[#334155] dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-slate-100 cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
             <form onSubmit={handleCreateUser} className="mt-4 space-y-4">
               <div>
-                <label className="block text-xs font-medium mb-1">Empresa *</label>
+                <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Empresa *</label>
                 <select
                   required
                   value={uCompanyId}
                   onChange={(e) => setUCompanyId(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                  className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 >
                   {safeCompanies.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -1743,30 +1812,30 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium mb-1">Nome Completo *</label>
+                <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Nome Completo *</label>
                 <input
                   required
                   value={uName}
                   onChange={(e) => setUName(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                  className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium mb-1">Usuário de Login *</label>
+                <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Usuário de Login *</label>
                 <input
                   required
                   value={uUsername}
                   onChange={(e) => setUUsername(e.target.value)}
                   placeholder="ex: joao.caixa"
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 font-mono"
+                  className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium mb-1">Perfil</label>
+                <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Perfil</label>
                 <select
                   value={uRole}
                   onChange={(e) => setURole(e.target.value as UserRole)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                  className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 >
                   <option value="owner">Proprietário / Admin</option>
                   <option value="manager">Gerente</option>
@@ -1775,25 +1844,25 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium mb-1">Senha (opcional — gera automática)</label>
+                <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Senha (opcional — gera automática)</label>
                 <input
                   value={uPassword}
                   onChange={(e) => setUPassword(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 font-mono"
+                  className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setUserModalOpen(false)}
-                  className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold"
+                  className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-4 py-2 rounded-lg bg-teal-700 text-white text-xs font-semibold cursor-pointer"
+                  className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold cursor-pointer"
                 >
                   Criar Usuário
                 </button>
@@ -1806,83 +1875,122 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
       {/* Plan Modal */}
       {planModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
-          <div className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
+          <div className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xl">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
-              <h3 className="font-display text-lg font-bold">{editingPlan ? 'Editar Plano' : 'Novo Plano'}</h3>
-              <button type="button" onClick={() => setPlanModalOpen(false)}>
+              <h3 className="font-display text-lg font-extrabold text-[#0F172A] dark:text-slate-100">{editingPlan ? 'Editar Plano' : 'Novo Plano'}</h3>
+              <button type="button" onClick={() => setPlanModalOpen(false)} className="p-1 text-[#334155] dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-slate-100 cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
             <form onSubmit={handleSavePlan} className="mt-4 space-y-4">
               <div>
-                <label className="block text-xs font-medium mb-1">Nome do Plano *</label>
+                <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Nome do Plano *</label>
                 <input
                   required
                   value={pName}
                   onChange={(e) => setPName(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                  className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium mb-1">Mensalidade (R$)</label>
+                  <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Valor / 30 dias (R$)</label>
                   <input
                     type="number"
                     step="0.01"
                     value={pPrice}
                     onChange={(e) => setPPrice(Number(e.target.value))}
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 font-mono"
+                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium mb-1">Máx. Usuários</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-bold text-[#0F172A] dark:text-slate-200">Máx. Usuários</label>
+                    <label className="inline-flex items-center gap-1 text-xs font-semibold text-[#334155] dark:text-slate-400 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={isUnlimitedLimit(pMaxUsers)}
+                        onChange={(e) => setPMaxUsers(e.target.checked ? UNLIMITED_PLAN_LIMIT : 3)}
+                        className="accent-emerald-600"
+                      />
+                      <span>Ilimitado</span>
+                    </label>
+                  </div>
                   <input
                     type="number"
+                    min={1}
+                    disabled={isUnlimitedLimit(pMaxUsers)}
                     value={pMaxUsers}
                     onChange={(e) => setPMaxUsers(Number(e.target.value))}
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 font-mono"
+                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 font-mono disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium mb-1">Máx. Produtos</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-bold text-[#0F172A] dark:text-slate-200">Máx. Produtos/Serv.</label>
+                    <label className="inline-flex items-center gap-1 text-xs font-semibold text-[#334155] dark:text-slate-400 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={isUnlimitedLimit(pMaxProducts)}
+                        onChange={(e) => setPMaxProducts(e.target.checked ? UNLIMITED_PLAN_LIMIT : 1000)}
+                        className="accent-emerald-600"
+                      />
+                      <span>Ilimitado</span>
+                    </label>
+                  </div>
                   <input
                     type="number"
+                    min={10}
+                    disabled={isUnlimitedLimit(pMaxProducts)}
                     value={pMaxProducts}
                     onChange={(e) => setPMaxProducts(Number(e.target.value))}
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 font-mono"
+                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 font-mono disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium mb-1">Vendas / Mês</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-bold text-[#0F172A] dark:text-slate-200">Vendas / Mês</label>
+                    <label className="inline-flex items-center gap-1 text-xs font-semibold text-[#334155] dark:text-slate-400 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={isUnlimitedLimit(pMaxSales)}
+                        onChange={(e) => setPMaxSales(e.target.checked ? UNLIMITED_PLAN_LIMIT : 2500)}
+                        className="accent-emerald-600"
+                      />
+                      <span>Ilimitado</span>
+                    </label>
+                  </div>
                   <input
                     type="number"
+                    min={50}
+                    disabled={isUnlimitedLimit(pMaxSales)}
                     value={pMaxSales}
                     onChange={(e) => setPMaxSales(Number(e.target.value))}
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 font-mono"
+                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 font-mono disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-medium mb-1">Descrição</label>
+                <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Descrição</label>
                 <textarea
                   rows={2}
                   value={pDesc}
                   onChange={(e) => setPDesc(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                  className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setPlanModalOpen(false)}
-                  className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold"
+                  className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-4 py-2 rounded-lg bg-teal-700 text-white text-xs font-semibold cursor-pointer"
+                  className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold cursor-pointer"
                 >
                   Salvar Plano
                 </button>

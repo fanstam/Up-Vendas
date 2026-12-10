@@ -14,10 +14,11 @@ import type {
   UserPermissions,
 } from '../src/types/pos';
 import { DEFAULT_SIDEBAR_ORDER } from '../src/types/pos';
+import { UNLIMITED_PLAN_LIMIT } from '../src/lib/planLimits';
 import { hashPassword, hasEnvSessionSecret, setPersistedSessionSecret } from './auth';
 import { safeLogInfo, safeLogWarn } from './utils/safeLog';
 
-const CURRENT_SCHEMA_VERSION = 3;
+const CURRENT_SCHEMA_VERSION = 4;
 
 export class DatabaseConfigError extends Error {
   status: number;
@@ -650,6 +651,7 @@ export async function initSchema(): Promise<void> {
     await ensureSubscriptionColumns();
     await ensureOperationalColumns();
     await seedInitialData();
+    await ensurePlanCatalogV4();
     await ensurePersistedSessionSecret();
 
     await db.run('UPDATE platform_config SET schema_version = ? WHERE id = 1', CURRENT_SCHEMA_VERSION);
@@ -774,10 +776,10 @@ async function seedInitialData(): Promise<void> {
         id: 'plan_essencial',
         name: 'Essencial',
         slug: 'essencial',
-        price_monthly: 99.9,
-        max_users: 3,
-        max_products: 300,
-        max_monthly_sales: 1500,
+        price_monthly: 39.9,
+        max_users: 1,
+        max_products: 200,
+        max_monthly_sales: 500,
         default_features: { ...DEFAULT_FEATURES, suppliers: false, custom_branding: false, services: false },
         description: 'Ideal para pequenos comércios, bancas e mercadinhos em início de operação.',
       },
@@ -785,21 +787,21 @@ async function seedInitialData(): Promise<void> {
         id: 'plan_profissional',
         name: 'Profissional',
         slug: 'profissional',
-        price_monthly: 199.9,
-        max_users: 12,
-        max_products: 3000,
-        max_monthly_sales: 10000,
+        price_monthly: 79.9,
+        max_users: 3,
+        max_products: 1000,
+        max_monthly_sales: 2500,
         default_features: { ...DEFAULT_FEATURES },
         description: 'Operação completa com múltiplos caixas, serviços, relatórios e identidade própria.',
       },
       {
         id: 'plan_enterprise',
-        name: 'Enterprise',
+        name: 'Master / Empresarial',
         slug: 'enterprise',
-        price_monthly: 399.9,
-        max_users: 50,
-        max_products: 25000,
-        max_monthly_sales: 100000,
+        price_monthly: 129.9,
+        max_users: UNLIMITED_PLAN_LIMIT,
+        max_products: UNLIMITED_PLAN_LIMIT,
+        max_monthly_sales: UNLIMITED_PLAN_LIMIT,
         default_features: { ...DEFAULT_FEATURES },
         description: 'Escala ilimitada para redes, supermercados, farmácias e operações multi-turnos.',
       },
@@ -827,6 +829,77 @@ async function seedInitialData(): Promise<void> {
   if (compCount === 0) {
     await seedSampleCompanies();
   }
+}
+
+async function ensurePlanCatalogV4(): Promise<void> {
+  const cfg = await db.get<{ schema_version: number }>('SELECT schema_version FROM platform_config WHERE id = 1');
+  if (Number(cfg?.schema_version || 0) >= 4) {
+    return;
+  }
+
+  const updates = [
+    {
+      id: 'plan_essencial',
+      name: 'Essencial',
+      price_monthly: 39.9,
+      max_users: 1,
+      max_products: 200,
+      max_monthly_sales: 500,
+      description: 'Ideal para pequenos comércios, bancas e mercadinhos em início de operação.',
+    },
+    {
+      id: 'plan_profissional',
+      name: 'Profissional',
+      price_monthly: 79.9,
+      max_users: 3,
+      max_products: 1000,
+      max_monthly_sales: 2500,
+      description: 'Operação completa com múltiplos caixas, serviços, relatórios e identidade própria.',
+    },
+    {
+      id: 'plan_enterprise',
+      name: 'Master / Empresarial',
+      price_monthly: 129.9,
+      max_users: UNLIMITED_PLAN_LIMIT,
+      max_products: UNLIMITED_PLAN_LIMIT,
+      max_monthly_sales: UNLIMITED_PLAN_LIMIT,
+      description: 'Escala ilimitada para redes, supermercados, farmácias e operações multi-turnos.',
+    },
+  ];
+
+  for (const plan of updates) {
+    await db.run(
+      `UPDATE plans
+       SET name = ?, price_monthly = ?, max_users = ?, max_products = ?, max_monthly_sales = ?, description = ?
+       WHERE id = ?`,
+      plan.name,
+      plan.price_monthly,
+      plan.max_users,
+      plan.max_products,
+      plan.max_monthly_sales,
+      plan.description,
+      plan.id
+    );
+  }
+
+  await db.run(
+    `UPDATE companies
+     SET max_users = 1, max_products = 200, subscription_synced_at = NULL
+     WHERE plan_id = 'plan_essencial'
+       AND ((max_users = 3 AND max_products = 300) OR (max_users = 5 AND max_products = 500))`
+  );
+  await db.run(
+    `UPDATE companies
+     SET max_users = 3, max_products = 1000, subscription_synced_at = NULL
+     WHERE plan_id = 'plan_profissional' AND max_users = 12 AND max_products = 3000`
+  );
+  await db.run(
+    `UPDATE companies
+     SET max_users = ?, max_products = ?, subscription_synced_at = NULL
+     WHERE plan_id = 'plan_enterprise' AND max_users = 50 AND max_products = 25000`,
+    UNLIMITED_PLAN_LIMIT,
+    UNLIMITED_PLAN_LIMIT
+  );
 }
 
 async function seedSampleCompanies(): Promise<void> {
@@ -872,8 +945,8 @@ async function seedSampleCompanies(): Promise<void> {
       phone: '(11) 3456-7890',
       address: 'Av. Brasil, 1240 - Centro',
       plan_id: 'plan_profissional',
-      max_users: 12,
-      max_products: 3000,
+      max_users: 3,
+      max_products: 1000,
       theme_color: '#0f766e',
       logo_initials: 'BP',
       ownerName: 'Carlos Eduardo',
@@ -911,8 +984,8 @@ async function seedSampleCompanies(): Promise<void> {
       phone: '(21) 2541-9900',
       address: 'Rua das Palmeiras, 88 - Jardim',
       plan_id: 'plan_profissional',
-      max_users: 12,
-      max_products: 3000,
+      max_users: 3,
+      max_products: 1000,
       theme_color: '#d97706',
       logo_initials: 'VN',
       ownerName: 'Juliana Costa',
@@ -948,8 +1021,8 @@ async function seedSampleCompanies(): Promise<void> {
       phone: '(31) 3291-8800',
       address: 'Av. Afonso Pena, 910 - Loja 2',
       plan_id: 'plan_enterprise',
-      max_users: 50,
-      max_products: 25000,
+      max_users: UNLIMITED_PLAN_LIMIT,
+      max_products: UNLIMITED_PLAN_LIMIT,
       theme_color: '#2563eb',
       logo_initials: 'VP',
       ownerName: 'Dra. Beatriz Santos',
@@ -1226,8 +1299,9 @@ export function mapCompanyRow(row: Record<string, unknown>): Company {
     mp_preapproval_id: row.mp_preapproval_id ? String(row.mp_preapproval_id) : '',
     mp_last_payment_id: row.mp_last_payment_id ? String(row.mp_last_payment_id) : '',
     subscription_synced_at: row.subscription_synced_at ? String(row.subscription_synced_at) : null,
-    max_users: Number(row.max_users || 5),
-    max_products: Number(row.max_products || 500),
+    max_users: Number(row.max_users || 3),
+    max_products: Number(row.max_products || 1000),
+    max_monthly_sales: row.max_monthly_sales !== undefined ? Number(row.max_monthly_sales) : undefined,
     features,
     theme_color: String(row.theme_color || '#0f766e'),
     logo_initials: String(row.logo_initials || 'PD'),
@@ -1275,9 +1349,9 @@ export function mapPlanRow(row: Record<string, unknown>): Plan {
     name: String(row.name),
     slug: String(row.slug),
     price_monthly: Number(row.price_monthly || 0),
-    max_users: Number(row.max_users || 5),
-    max_products: Number(row.max_products || 500),
-    max_monthly_sales: Number(row.max_monthly_sales || 2000),
+    max_users: Number(row.max_users || 3),
+    max_products: Number(row.max_products || 1000),
+    max_monthly_sales: Number(row.max_monthly_sales || 2500),
     default_features: defaultFeatures,
     description: String(row.description || ''),
     company_count: row.company_count !== undefined ? Number(row.company_count) : undefined,

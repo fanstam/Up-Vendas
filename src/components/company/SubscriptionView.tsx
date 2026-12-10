@@ -1,27 +1,40 @@
 import {
   AlertCircle,
+  Ban,
   CalendarClock,
   Check,
   CheckCircle2,
   Copy,
   CreditCard,
   ExternalLink,
+  FileText,
   RefreshCw,
   ShieldCheck,
   Sparkles,
+  X,
 } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFirebase } from '../../contexts/FirebaseContext';
 import { ApiError, apiFetch, formatBRL, formatDate, formatDateTime, formatShortDate } from '../../lib/api';
+import { type LegalPolicyId } from '../../lib/legalPolicies';
+import {
+  formatCompactLimit,
+  formatPlanProductsLimit,
+  formatPlanSalesLimit,
+  formatPlanUsersLimit,
+} from '../../lib/planLimits';
 import { listFaturasFirestore } from '../../services/firebase';
 import type { FaturaEmpresaDoc } from '../../services/firebase/types';
 import type { Company, MpReturnContext, Plan, SubscriptionInvoice, SubscriptionStatus } from '../../types/pos';
+import { LegalPoliciesModal } from '../LegalPoliciesModal';
 
 interface SubscriptionViewProps {
   company: Company;
   onCompanyUpdated: (updated: Company) => void;
   mpReturn?: MpReturnContext | null;
   onClearMpReturn?: () => void;
+  preloadedInvoice?: SubscriptionInvoice | null;
+  onClearPreloadedInvoice?: () => void;
 }
 
 interface SubscriptionPayload {
@@ -101,6 +114,8 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
   onCompanyUpdated,
   mpReturn,
   onClearMpReturn,
+  preloadedInvoice,
+  onClearPreloadedInvoice,
 }) => {
   const { firebaseUser } = useFirebase();
 
@@ -118,6 +133,17 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
 
   const [firestoreInvoices, setFirestoreInvoices] = useState<FaturaEmpresaDoc[]>([]);
   const [firestoreLoading, setFirestoreLoading] = useState(false);
+
+  const [legalModalOpen, setLegalModalOpen] = useState(false);
+  const [legalTab, setLegalTab] = useState<LegalPolicyId>('billing');
+  const [cancelModalOpen, setCancelModalOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelling, setCancelling] = useState(false);
+
+  function openLegalPolicy(tab: LegalPolicyId) {
+    setLegalTab(tab);
+    setLegalModalOpen(true);
+  }
 
   const companyRef = useRef(company);
   companyRef.current = company;
@@ -205,6 +231,18 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
     void loadSubscription();
     void loadCredentialStatus();
   }, [company.id, loadSubscription, loadCredentialStatus]);
+
+  useEffect(() => {
+    if (!preloadedInvoice) return;
+    setActiveInvoice(preloadedInvoice);
+    setError('');
+    setNoticeTone('info');
+    setNotice(
+      `Checkout gerado para o plano ${preloadedInvoice.plan_name}. Clique em "Pagar no Checkout Seguro do Mercado Pago" abaixo para concluir a renovação de +30 dias.`
+    );
+    onClearPreloadedInvoice?.();
+    setTimeout(() => scrollToElement(checkoutPanelRef.current || feedbackRef.current), 80);
+  }, [preloadedInvoice, onClearPreloadedInvoice, scrollToElement]);
 
   useEffect(() => {
     let lastRefresh = Date.now();
@@ -439,29 +477,203 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
   const plans = subData?.plans || [];
   const invoices = subData?.invoices || [];
 
+  async function handleCancelSubscription() {
+    setCancelling(true);
+    setError('');
+    setNotice('');
+    try {
+      const res = await apiFetch<{
+        cancelled: boolean;
+        company: SubscriptionPayload['company'];
+        message: string;
+      }>('/api/mercadopago/cancel-subscription', {
+        method: 'POST',
+        body: JSON.stringify({
+          companyId: company.id,
+          reason: cancelReason.trim(),
+        }),
+      });
+      setCancelModalOpen(false);
+      setCancelReason('');
+      setActiveInvoice(null);
+      if (res.company) {
+        onCompanyUpdated({
+          ...company,
+          subscription_status: res.company.subscription_status,
+          subscription_expires_at: res.company.subscription_expires_at,
+          subscription_synced_at: res.company.subscription_synced_at,
+        });
+      }
+      setNoticeTone('info');
+      setNotice(
+        res.message ||
+          'Assinatura cancelada sem multa. Para reembolso dentro dos primeiros 7 dias da 1ª contratação paga, acione o suporte.'
+      );
+      await loadSubscription({ preserveMessages: true });
+      setTimeout(() => scrollToElement(feedbackRef.current), 60);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Não foi possível cancelar a assinatura.');
+    } finally {
+      setCancelling(false);
+    }
+  }
+
   return (
     <div className="space-y-6 max-w-6xl">
+      <LegalPoliciesModal
+        open={legalModalOpen}
+        initialTab={legalTab}
+        onClose={() => setLegalModalOpen(false)}
+      />
+
+      {cancelModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55">
+          <div className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 shadow-lg">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wide text-red-700 dark:text-red-400">
+                  Política de Cancelamento e Reembolso
+                </p>
+                <h3 className="font-display text-lg font-extrabold text-[#0F172A] dark:text-slate-100 mt-0.5">
+                  Cancelar Assinatura
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCancelModalOpen(false)}
+                className="p-1.5 rounded-lg text-[#334155] hover:text-[#0F172A] dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                aria-label="Fechar"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950 text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-300 space-y-1.5 leading-relaxed">
+              <p>
+                <strong className="text-[#0F172A] dark:text-slate-100">Sem multa ou fidelidade:</strong> o cancelamento encerra futuras cobranças e cancela eventuais faturas pendentes.
+              </p>
+              <p>
+                <strong className="text-[#0F172A] dark:text-slate-100">Reembolso (CDC Art. 49):</strong> se esta for a primeira contratação paga realizada há até 7 dias corridos, solicite o estorno integral pelo suporte após confirmar.
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
+                Motivo do cancelamento (opcional)
+              </label>
+              <textarea
+                rows={2}
+                maxLength={240}
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                placeholder="Ex: encerrando atividades, troca de plano ou pausa temporária"
+                className="w-full px-3 py-2 text-xs sm:text-sm font-medium text-[#0F172A] dark:text-slate-100 placeholder:text-slate-500 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setCancelModalOpen(false);
+                  openLegalPolicy('cancellation');
+                }}
+                className="text-xs font-bold text-emerald-700 dark:text-emerald-400 underline cursor-pointer"
+              >
+                Ler política completa
+              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCancelModalOpen(false)}
+                  disabled={cancelling}
+                  className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  Manter Plano
+                </button>
+                <button
+                  type="button"
+                  disabled={cancelling}
+                  onClick={() => void handleCancelSubscription()}
+                  className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-xs sm:text-sm font-bold cursor-pointer"
+                >
+                  {cancelling ? 'Cancelando...' : 'Confirmar Cancelamento'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="font-display text-xl font-bold">Assinatura, Planos e Faturas</h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Gerencie seu plano mensal no Up Vendas, pague com segurança via Checkout Mercado Pago (Pix, cartão ou saldo) e acompanhe suas faturas.
+          <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[#0F172A] dark:text-slate-100">
+            Assinatura, Planos e Faturas
+          </h1>
+          <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400">
+            Gerencie seu plano mensal no Up Vendas, pague com segurança via Checkout Mercado Pago (Pix, Cartão de Crédito/Débito ou Boleto Bancário) e acompanhe suas faturas.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            void loadSubscription();
-            void loadCredentialStatus();
-          }}
-          disabled={loading}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer self-start"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          <span>Atualizar Status</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          <button
+            type="button"
+            onClick={() => openLegalPolicy('billing')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+          >
+            <FileText className="w-3.5 h-3.5" />
+            <span>Regras de Cobrança e Reembolso</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void loadSubscription();
+              void loadCredentialStatus();
+            }}
+            disabled={loading}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>Atualizar Status</span>
+          </button>
+        </div>
       </div>
+
+      {subStatus === 'past_due' && (
+        <div className="p-4 rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 text-xs text-red-800 dark:text-red-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <div>
+              <strong>Assinatura inadimplente:</strong> sua última cobrança não foi compensada ou o ciclo venceu. Regularize gerando uma nova cobrança no Checkout MP para restaurar +30 dias sem perder os dados da loja.
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => openLegalPolicy('renewal')}
+            className="font-semibold underline whitespace-nowrap self-start sm:self-center cursor-pointer"
+          >
+            Ver regras de inadimplência
+          </button>
+        </div>
+      )}
+
+      {subStatus === 'cancelled' && (
+        <div className="p-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 text-xs text-slate-700 dark:text-slate-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <Ban className="w-4 h-4 shrink-0 mt-0.5" />
+            <div>
+              <strong>Assinatura cancelada:</strong> novas cobranças foram interrompidas. Você pode reativar a qualquer momento escolhendo um plano abaixo.
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => openLegalPolicy('cancellation')}
+            className="font-semibold underline whitespace-nowrap self-start sm:self-center cursor-pointer"
+          >
+            Política de cancelamento e reembolso
+          </button>
+        </div>
+      )}
 
       {credentialStatus && (!credentialStatus.configured || !credentialStatus.tokenValid) && (
         <div className="p-3.5 rounded-lg border border-amber-200 dark:border-amber-900/50 bg-amber-50 dark:bg-amber-950/30 text-xs text-amber-800 dark:text-amber-300 flex items-start gap-2">
@@ -499,8 +711,8 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
       </div>
 
       {/* Current Subscription Summary */}
-      <section className="p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-slate-100 dark:border-slate-800">
+      <section className="p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
           <div className="flex items-start gap-3">
             <div
               style={{ backgroundColor: company.theme_color }}
@@ -510,21 +722,21 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2.5">
-                <h2 className="font-display text-lg font-bold">
+                <h2 className="font-display text-lg font-extrabold text-[#0F172A] dark:text-slate-100">
                   Plano {currentCompany?.plan_name || company.plan_name || 'Atual'}
                 </h2>
-                <span className={`px-2.5 py-0.5 rounded-md border text-[11px] font-semibold ${statusMeta.badgeCls}`}>
+                <span className={`px-2.5 py-0.5 rounded-md border text-xs font-bold ${statusMeta.badgeCls}`}>
                   {statusMeta.label}
                 </span>
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                Empresa: <strong>{company.trade_name}</strong> · Integração protegida via Checkout Mercado Pago
+              <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400 mt-1">
+                Empresa: <strong className="text-[#0F172A] dark:text-slate-200">{company.trade_name}</strong> · Integração protegida via Checkout Mercado Pago
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
-            <ShieldCheck className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+          <div className="flex items-center gap-2 text-xs font-semibold text-[#334155] dark:text-slate-300">
+            <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
             <span>
               {syncedAt
                 ? `Sincronizada no Firestore em ${formatDateTime(syncedAt)}`
@@ -534,18 +746,18 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-5">
-          <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-            <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+          <div className="p-4 rounded-lg bg-[#F8FAFC] dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-[#334155] dark:text-slate-400">
               <CalendarClock className="w-3.5 h-3.5" />
               <span>Vencimento da Assinatura</span>
             </div>
-            <div className="mt-1.5 font-mono text-sm font-bold">
+            <div className="mt-1.5 font-mono text-sm font-extrabold text-[#0F172A] dark:text-slate-100">
               {effectiveExpiresAt ? formatDate(effectiveExpiresAt) : 'Sem vencimento definido'}
             </div>
             {daysRemaining !== null && (
               <div
-                className={`mt-1 text-[11px] font-medium ${
-                  daysRemaining <= 5 ? 'text-amber-600 dark:text-amber-400' : 'text-slate-500 dark:text-slate-400'
+                className={`mt-1 text-xs font-semibold ${
+                  daysRemaining <= 5 ? 'text-amber-700 dark:text-amber-400' : 'text-[#334155] dark:text-slate-400'
                 }`}
               >
                 {daysRemaining > 0
@@ -557,22 +769,22 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
             )}
           </div>
 
-          <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-            <div className="text-xs text-slate-500 dark:text-slate-400">Limite de Usuários</div>
-            <div className="mt-1.5 font-mono text-lg font-bold tabular-nums">
-              {currentCompany?.max_users ?? company.max_users}
+          <div className="p-4 rounded-lg bg-[#F8FAFC] dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+            <div className="text-xs font-bold text-[#334155] dark:text-slate-400">Limite de Usuários</div>
+            <div className="mt-1.5 font-mono text-lg font-extrabold text-[#0F172A] dark:text-slate-100 tabular-nums">
+              {formatCompactLimit(currentCompany?.max_users ?? company.max_users)}
             </div>
-            <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+            <div className="mt-1 text-xs font-medium text-[#334155] dark:text-slate-400">
               Operadores, gerentes e estoquistas
             </div>
           </div>
 
-          <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-            <div className="text-xs text-slate-500 dark:text-slate-400">Limite de Produtos e Serviços</div>
-            <div className="mt-1.5 font-mono text-lg font-bold tabular-nums">
-              {(currentCompany?.max_products ?? company.max_products).toLocaleString('pt-BR')}
+          <div className="p-4 rounded-lg bg-[#F8FAFC] dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+            <div className="text-xs font-bold text-[#334155] dark:text-slate-400">Limite de Produtos e Serviços</div>
+            <div className="mt-1.5 font-mono text-lg font-extrabold text-[#0F172A] dark:text-slate-100 tabular-nums">
+              {formatCompactLimit(currentCompany?.max_products ?? company.max_products)}
             </div>
-            <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+            <div className="mt-1 text-xs font-medium text-[#334155] dark:text-slate-400">
               Itens ativos no catálogo
             </div>
           </div>
@@ -583,39 +795,39 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
       {activeInvoice && activeInvoice.status === 'pending' && (
         <section
           ref={checkoutPanelRef}
-          className="p-6 rounded-xl border-2 border-teal-600/40 bg-white dark:bg-slate-900 space-y-4"
+          className="p-6 rounded-xl border-2 border-emerald-600/40 bg-white dark:bg-slate-900 space-y-4 shadow-xs"
         >
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-teal-700 dark:text-teal-400">
+                <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
                   Cobrança em Aberto · {BILLING_METHOD_LABELS[activeInvoice.billing_type] || 'Checkout Mercado Pago'}
                 </span>
                 <span
-                  className={`px-2 py-0.5 rounded border text-[10px] font-semibold bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-700 ${(INVOICE_STATUS_META[activeInvoice.status] || INVOICE_STATUS_META.pending).cls}`}
+                  className={`px-2 py-0.5 rounded border text-xs font-bold bg-[#F8FAFC] dark:bg-slate-950 border-slate-200 dark:border-slate-700 ${(INVOICE_STATUS_META[activeInvoice.status] || INVOICE_STATUS_META.pending).cls}`}
                 >
                   Status: {(INVOICE_STATUS_META[activeInvoice.status] || INVOICE_STATUS_META.pending).label}
                 </span>
               </div>
-              <h3 className="font-display text-lg font-bold mt-0.5">
+              <h3 className="font-display text-lg font-extrabold text-[#0F172A] dark:text-slate-100 mt-0.5">
                 Plano {activeInvoice.plan_name} · {formatBRL(activeInvoice.amount)}
               </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Fatura <span className="font-mono">{activeInvoice.id}</span>
+              <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400">
+                Fatura <span className="font-mono font-bold text-[#0F172A] dark:text-slate-200">{activeInvoice.id}</span>
                 {activeInvoice.mp_payment_id ? (
                   <>
                     {' '}
                     · Pagamento MP <span className="font-mono">#{activeInvoice.mp_payment_id}</span>
                   </>
                 ) : null}{' '}
-                · No Checkout MP você pode pagar com Pix, cartão ou saldo. Assim que aprovado, seu plano é renovado por +30 dias.
+                · No Checkout MP você pode pagar com Pix, Cartão ou Boleto (compensação de boleto em 1 a 3 dias úteis). Assim que aprovado, seu plano é renovado por +30 dias.
               </p>
             </div>
             <button
               type="button"
               onClick={() => void handleVerifyInvoice(activeInvoice.id)}
               disabled={verifyingId === activeInvoice.id}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer self-start"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold cursor-pointer self-start"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${verifyingId === activeInvoice.id ? 'animate-spin' : ''}`} />
               <span>{verifyingId === activeInvoice.id ? 'Consultando...' : 'Verificar Pagamento'}</span>
@@ -629,7 +841,7 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
                 target="_blank"
                 rel="noopener noreferrer"
                 style={{ backgroundColor: company.theme_color }}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-white text-xs font-semibold hover:opacity-90 transition-opacity"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-white text-xs sm:text-sm font-bold hover:opacity-90 transition-opacity"
               >
                 <ExternalLink className="w-4 h-4" />
                 <span>Pagar no Checkout Seguro do Mercado Pago</span>
@@ -637,7 +849,7 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
               <button
                 type="button"
                 onClick={() => void handleCopyText(safeCheckoutUrl)}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 {copiedCode ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
                 <span>{copiedCode ? 'Link Copiado' : 'Copiar Link de Pagamento'}</span>
@@ -650,9 +862,11 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
       {/* Plan Selection */}
       <section className="space-y-4">
         <div>
-          <h2 className="font-display text-base font-bold">Escolher ou Renovar Plano Mensal</h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Clique no plano desejado para gerar seu link de pagamento no Checkout Mercado Pago (aceita Pix, cartão e saldo).
+          <h2 className="font-display text-base font-extrabold text-[#0F172A] dark:text-slate-100">
+            Escolher ou Renovar Plano (Ciclo de 30 dias)
+          </h2>
+          <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400">
+            Clique no plano desejado para gerar seu link no Checkout Mercado Pago (aceita Pix, Cartão de Crédito/Débito e Boleto Bancário).
           </p>
         </div>
 
@@ -663,45 +877,51 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
             return (
               <div
                 key={plan.id}
-                className={`p-6 rounded-xl border bg-white dark:bg-slate-900 flex flex-col justify-between transition-colors ${
+                className={`p-6 rounded-xl border bg-white dark:bg-slate-900 flex flex-col justify-between transition-colors shadow-xs ${
                   isCurrent
-                    ? 'border-teal-600 dark:border-teal-500 ring-1 ring-teal-600/20'
+                    ? 'border-emerald-600 dark:border-emerald-500 ring-1 ring-emerald-600/20'
                     : 'border-slate-200 dark:border-slate-800'
                 }`}
               >
                 <div>
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-display text-lg font-bold">{plan.name}</h3>
+                    <h3 className="font-display text-lg font-extrabold text-[#0F172A] dark:text-slate-100">
+                      {plan.name}
+                    </h3>
                     {isCurrent && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded text-xs font-bold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
                         <Sparkles className="w-3 h-3" />
                         Atual
                       </span>
                     )}
                   </div>
 
-                  <div className="mt-3 font-display text-2xl font-bold tabular-nums text-teal-700 dark:text-teal-400">
+                  <div className="mt-3 font-display text-2xl font-extrabold tabular-nums text-emerald-700 dark:text-emerald-400">
                     {formatBRL(plan.price_monthly)}
-                    <span className="text-xs font-normal text-slate-500 dark:text-slate-400"> / mês</span>
+                    <span className="text-xs font-semibold text-[#334155] dark:text-slate-400"> / 30 dias</span>
                   </div>
 
-                  <p className="mt-2 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">{plan.description}</p>
+                  <p className="mt-2 text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400 leading-relaxed">
+                    {plan.description}
+                  </p>
 
-                  <dl className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800 space-y-2 text-xs">
-                    <div className="flex justify-between">
-                      <dt className="text-slate-500 dark:text-slate-400">Usuários incluídos</dt>
-                      <dd className="font-mono font-semibold tabular-nums">{plan.max_users}</dd>
-                    </div>
-                    <div className="flex justify-between">
-                      <dt className="text-slate-500 dark:text-slate-400">Produtos/Serviços</dt>
-                      <dd className="font-mono font-semibold tabular-nums">
-                        {plan.max_products.toLocaleString('pt-BR')}
+                  <dl className="mt-5 pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2 text-xs sm:text-sm">
+                    <div className="flex justify-between gap-2">
+                      <dt className="font-medium text-[#334155] dark:text-slate-400">Limite de usuários</dt>
+                      <dd className="font-bold text-[#0F172A] dark:text-slate-100 text-right">
+                        {formatPlanUsersLimit(plan.max_users)}
                       </dd>
                     </div>
-                    <div className="flex justify-between">
-                      <dt className="text-slate-500 dark:text-slate-400">Vendas/mês</dt>
-                      <dd className="font-mono font-semibold tabular-nums">
-                        {plan.max_monthly_sales.toLocaleString('pt-BR')}
+                    <div className="flex justify-between gap-2">
+                      <dt className="font-medium text-[#334155] dark:text-slate-400">Produtos/Serviços</dt>
+                      <dd className="font-bold text-[#0F172A] dark:text-slate-100 text-right">
+                        {formatPlanProductsLimit(plan.max_products)}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <dt className="font-medium text-[#334155] dark:text-slate-400">Vendas mensais</dt>
+                      <dd className="font-bold text-[#0F172A] dark:text-slate-100 text-right">
+                        {formatPlanSalesLimit(plan.max_monthly_sales)}
                       </dd>
                     </div>
                   </dl>
@@ -712,10 +932,10 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
                   disabled={Boolean(creatingPlanId)}
                   onClick={() => void handleGenerateCheckout(plan)}
                   style={isCurrent ? { backgroundColor: company.theme_color } : undefined}
-                  className={`mt-6 w-full py-2.5 px-4 rounded-lg text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 inline-flex items-center justify-center gap-2 ${
+                  className={`mt-6 w-full py-2.5 px-4 rounded-lg text-xs sm:text-sm font-bold transition-colors cursor-pointer disabled:opacity-60 inline-flex items-center justify-center gap-2 ${
                     isCurrent
                       ? 'text-white hover:opacity-90'
-                      : 'bg-slate-900 dark:bg-teal-700 hover:bg-slate-800 dark:hover:bg-teal-600 text-white'
+                      : 'bg-[#0F172A] dark:bg-emerald-700 hover:bg-slate-800 dark:hover:bg-emerald-600 text-white'
                   }`}
                 >
                   <CreditCard className="w-3.5 h-3.5" />
@@ -734,16 +954,18 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
       </section>
 
       {/* Invoice History */}
-      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
         <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
           <div>
-            <h2 className="font-display text-base font-bold">Histórico de Faturas e Renovações</h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <h2 className="font-display text-base font-extrabold text-[#0F172A] dark:text-slate-100">
+              Histórico de Faturas e Renovações
+            </h2>
+            <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400">
               Registro protegido contra alterações manuais · Somente confirmações do Mercado Pago renovam o vencimento.
             </p>
           </div>
           {firebaseUser && (
-            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+            <span className="text-xs font-semibold text-[#334155] dark:text-slate-400">
               {firestoreLoading ? 'Consultando nuvem...' : `${firestoreInvoices.length} fatura(s) no Firestore`}
             </span>
           )}
@@ -752,20 +974,20 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
-                <th className="py-3 px-5 font-medium">Data</th>
-                <th className="py-3 px-4 font-medium">Plano / Fatura</th>
-                <th className="py-3 px-4 font-medium">Método</th>
-                <th className="py-3 px-4 font-medium">Vigência</th>
-                <th className="py-3 px-4 font-medium text-right">Valor</th>
-                <th className="py-3 px-4 font-medium">Status</th>
-                <th className="py-3 px-5 font-medium text-right">Ações</th>
+              <tr className="border-b border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60 text-xs font-bold uppercase tracking-wider text-[#334155] dark:text-slate-300">
+                <th className="py-3 px-5">Data</th>
+                <th className="py-3 px-4">Plano / Fatura</th>
+                <th className="py-3 px-4">Método</th>
+                <th className="py-3 px-4">Vigência</th>
+                <th className="py-3 px-4 text-right">Valor</th>
+                <th className="py-3 px-4">Status</th>
+                <th className="py-3 px-5 text-right">Ações</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+            <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-xs sm:text-sm">
               {invoices.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-10 text-center text-slate-500 dark:text-slate-400">
+                  <td colSpan={7} className="py-10 text-center text-sm font-medium text-[#334155] dark:text-slate-400">
                     Nenhuma cobrança gerada ainda para esta empresa.
                   </td>
                 </tr>
@@ -773,27 +995,29 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
                 invoices.map((inv) => {
                   const invMeta = INVOICE_STATUS_META[inv.status] || INVOICE_STATUS_META.pending;
                   return (
-                    <tr key={inv.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                      <td className="py-3 px-5 font-mono text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                    <tr key={inv.id} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40">
+                      <td className="py-3 px-5 font-mono text-xs font-medium text-[#334155] dark:text-slate-400 whitespace-nowrap">
                         {formatDateTime(inv.created_at)}
                       </td>
                       <td className="py-3 px-4">
-                        <div className="font-semibold">{inv.plan_name}</div>
-                        <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400">{inv.id}</div>
+                        <div className="font-bold text-[#0F172A] dark:text-slate-100">{inv.plan_name}</div>
+                        <div className="font-mono text-xs font-medium text-[#334155] dark:text-slate-400">{inv.id}</div>
                       </td>
-                      <td className="py-3 px-4">{BILLING_METHOD_LABELS[inv.billing_type] || inv.billing_type}</td>
-                      <td className="py-3 px-4 font-mono text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                      <td className="py-3 px-4 font-medium text-[#0F172A] dark:text-slate-200">
+                        {BILLING_METHOD_LABELS[inv.billing_type] || inv.billing_type}
+                      </td>
+                      <td className="py-3 px-4 font-mono text-xs font-medium text-[#334155] dark:text-slate-400 whitespace-nowrap">
                         {inv.period_start && inv.period_end
                           ? `${formatShortDate(inv.period_start)} → ${formatShortDate(inv.period_end)}`
                           : '—'}
                       </td>
-                      <td className="py-3 px-4 text-right font-mono font-semibold tabular-nums">
+                      <td className="py-3 px-4 text-right font-mono font-bold text-[#0F172A] dark:text-slate-100 tabular-nums">
                         {formatBRL(inv.amount)}
                       </td>
-                      <td className={`py-3 px-4 font-semibold ${invMeta.cls}`}>
+                      <td className={`py-3 px-4 font-bold ${invMeta.cls}`}>
                         <div>{invMeta.label}</div>
                         {inv.firestore_synced && (
-                          <div className="text-[10px] font-normal text-slate-400">Nuvem OK</div>
+                          <div className="text-xs font-medium text-[#334155] dark:text-slate-400">Nuvem OK</div>
                         )}
                       </td>
                       <td className="py-3 px-5 text-right whitespace-nowrap space-x-2">
@@ -805,7 +1029,7 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
                                 setActiveInvoice(inv);
                                 setTimeout(() => scrollToElement(checkoutPanelRef.current), 60);
                               }}
-                              className="px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 font-medium hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                              className="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 text-xs font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                             >
                               Ver Cobrança
                             </button>
@@ -813,7 +1037,7 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
                               type="button"
                               disabled={verifyingId === inv.id}
                               onClick={() => void handleVerifyInvoice(inv.id)}
-                              className="px-2.5 py-1 rounded bg-teal-700 text-white font-medium hover:bg-teal-800 cursor-pointer disabled:opacity-60"
+                              className="px-2.5 py-1 rounded bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 cursor-pointer disabled:opacity-60"
                             >
                               {verifyingId === inv.id ? 'Verificando...' : 'Verificar'}
                             </button>
@@ -827,6 +1051,54 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
             </tbody>
           </table>
         </div>
+      </section>
+
+      {/* Billing Rules, Cancellation & Refund Summary */}
+      <section className="p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-xs">
+        <div className="space-y-1.5 text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-300 max-w-3xl">
+          <h2 className="font-display text-sm font-extrabold text-[#0F172A] dark:text-slate-100">
+            Regras de Cobrança, Renovação, Inadimplência e Cancelamento
+          </h2>
+          <p className="leading-relaxed">
+            <strong className="text-[#0F172A] dark:text-slate-100">Cartão e Pix:</strong> compensação em segundos/minutos (sujeito à análise antifraude no cartão).{' '}
+            <strong className="text-[#0F172A] dark:text-slate-100">Boleto bancário:</strong> compensação em 1 a 3 dias úteis; o ciclo de +30 dias ativa após liquidação.{' '}
+            <strong className="text-[#0F172A] dark:text-slate-100">Cancelamento:</strong> sem multa ou fidelidade, com direito a reembolso integral em até 7 dias corridos na 1ª contratação paga.
+          </p>
+          <div className="flex flex-wrap gap-4 pt-1 text-xs">
+            <button
+              type="button"
+              onClick={() => openLegalPolicy('billing')}
+              className="font-bold text-emerald-700 dark:text-emerald-400 underline cursor-pointer"
+            >
+              Regras de Boleto e Cartão
+            </button>
+            <button
+              type="button"
+              onClick={() => openLegalPolicy('renewal')}
+              className="font-bold text-emerald-700 dark:text-emerald-400 underline cursor-pointer"
+            >
+              Renovação e Inadimplência
+            </button>
+            <button
+              type="button"
+              onClick={() => openLegalPolicy('cancellation')}
+              className="font-bold text-emerald-700 dark:text-emerald-400 underline cursor-pointer"
+            >
+              Cancelamento e Reembolso
+            </button>
+          </div>
+        </div>
+
+        {subStatus !== 'cancelled' && (
+          <button
+            type="button"
+            onClick={() => setCancelModalOpen(true)}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-red-300 dark:border-red-900/60 text-red-700 dark:text-red-300 text-xs sm:text-sm font-bold hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors self-start lg:self-center whitespace-nowrap cursor-pointer"
+          >
+            <Ban className="w-3.5 h-3.5" />
+            <span>Cancelar Assinatura</span>
+          </button>
+        )}
       </section>
     </div>
   );

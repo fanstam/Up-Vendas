@@ -1,11 +1,22 @@
-import { Check, Copy, Edit3, KeyRound, Plus, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Check, Copy, Edit3, KeyRound, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ApiError, apiFetch, formatDateTime } from '../../lib/api';
-import type { Company, CompanyUser, UserPermissions, UserRole } from '../../types/pos';
+import { getLimitStatus, isUnlimitedLimit } from '../../lib/planLimits';
+import type {
+  Company,
+  CompanyUser,
+  PlanLimitResource,
+  PlanUsageSummary,
+  UserPermissions,
+  UserRole,
+} from '../../types/pos';
 
 interface EmployeesViewProps {
   company: Company;
   currentUser: CompanyUser;
+  planUsage?: PlanUsageSummary | null;
+  onRefreshPlanUsage?: () => void;
+  onOpenUpgrade?: (reason: PlanLimitResource, mode: 'near' | 'reached') => void;
 }
 
 const PERM_LABELS: Record<keyof UserPermissions, string> = {
@@ -27,7 +38,13 @@ const ROLE_LABELS: Record<UserRole, string> = {
   stockist: 'Estoquista',
 };
 
-export const EmployeesView: React.FC<EmployeesViewProps> = ({ company, currentUser }) => {
+export const EmployeesView: React.FC<EmployeesViewProps> = ({
+  company,
+  currentUser,
+  planUsage,
+  onRefreshPlanUsage,
+  onOpenUpgrade,
+}) => {
   const [employees, setEmployees] = useState<CompanyUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -69,7 +86,16 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({ company, currentUs
     loadData();
   }, [loadData]);
 
+  const usersLimitStatus = getLimitStatus(
+    Math.max(employees.length, planUsage?.users_used ?? 0),
+    planUsage?.max_users ?? company.max_users
+  );
+
   function openNew() {
+    if (usersLimitStatus.isReached && onOpenUpgrade) {
+      onOpenUpgrade('users', 'reached');
+      return;
+    }
     setEditing(null);
     setName('');
     setUsername('');
@@ -177,7 +203,14 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({ company, currentUs
         setGeneratedCred({ username: res.user.username, password: res.generatedPassword });
       }
       await loadData();
+      onRefreshPlanUsage?.();
     } catch (err) {
+      if (err instanceof ApiError && err.data?.code === 'PLAN_LIMIT_REACHED' && onOpenUpgrade) {
+        setModalOpen(false);
+        onRefreshPlanUsage?.();
+        onOpenUpgrade('users', 'reached');
+        return;
+      }
       setError(err instanceof ApiError ? err.message : 'Erro ao salvar funcionário.');
     } finally {
       setSaving(false);
@@ -206,6 +239,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({ company, currentUs
     try {
       await apiFetch(`/api/company/employees/${u.id}`, { method: 'DELETE' });
       await loadData();
+      onRefreshPlanUsage?.();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Erro ao remover funcionário.');
     }
@@ -215,16 +249,22 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({ company, currentUs
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="font-display text-xl font-bold">Funcionários e Permissões</h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-            {employees.length} de {company.max_users} usuários disponíveis no plano {company.plan_name}
+          <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[#0F172A] dark:text-slate-100">
+            Funcionários e Permissões
+          </h1>
+          <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400 tabular-nums">
+            {employees.length} de{' '}
+            {isUnlimitedLimit(company.max_users)
+              ? 'ilimitados usuários'
+              : `${company.max_users} ${company.max_users === 1 ? 'usuário disponível' : 'usuários disponíveis'}`}{' '}
+            no plano {company.plan_name}
           </p>
         </div>
         <button
           type="button"
           onClick={openNew}
           style={{ backgroundColor: company.theme_color }}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-white text-xs font-semibold cursor-pointer self-start"
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-white text-xs sm:text-sm font-bold cursor-pointer self-start"
         >
           <Plus className="w-4 h-4" />
           <span>Novo Funcionário</span>
@@ -232,50 +272,94 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({ company, currentUs
       </div>
 
       {error && (
-        <div className="p-3.5 rounded-lg border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 text-xs text-red-700 dark:text-red-300">
+        <div className="p-3.5 rounded-lg border border-red-300 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 text-xs sm:text-sm font-medium text-red-800 dark:text-red-300">
           {error}
         </div>
       )}
 
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+      {!loading && (usersLimitStatus.isNear || usersLimitStatus.isReached) && (
+        <div
+          className={`p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+            usersLimitStatus.isReached
+              ? 'border-red-300 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 text-red-950 dark:text-red-100'
+              : 'border-amber-300 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 text-amber-950 dark:text-amber-100'
+          }`}
+        >
+          <div className="flex items-start sm:items-center gap-2.5 text-xs sm:text-sm">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 sm:mt-0" />
+            <div>
+              <span className="font-bold">
+                {usersLimitStatus.isReached
+                  ? 'Limite de usuários do plano atingido'
+                  : 'Sua equipe está perto do limite do plano'}
+              </span>{' '}
+              <span className="font-medium">
+                ({usersLimitStatus.used} de {usersLimitStatus.max}{' '}
+                {usersLimitStatus.max === 1 ? 'usuário' : 'usuários'} ativos).{' '}
+                {usersLimitStatus.isReached
+                  ? 'Faça upgrade para cadastrar mais operadores e gerentes.'
+                  : 'Adicione mais acessos antes de expandir sua equipe.'}
+              </span>
+            </div>
+          </div>
+          {onOpenUpgrade && (
+            <button
+              type="button"
+              onClick={() => onOpenUpgrade('users', usersLimitStatus.isReached ? 'reached' : 'near')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold whitespace-nowrap self-start sm:self-center cursor-pointer shadow-xs"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Fazer upgrade</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500">
-                <th className="py-3 px-5 font-medium">Nome / Login</th>
-                <th className="py-3 px-4 font-medium">Função</th>
-                <th className="py-3 px-4 font-medium">Status</th>
-                <th className="py-3 px-4 font-medium">Último Acesso</th>
-                <th className="py-3 px-5 font-medium text-right">Ações</th>
+              <tr className="border-b border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60 text-xs font-bold uppercase tracking-wider text-[#334155] dark:text-slate-300">
+                <th className="py-3 px-5">Nome / Login</th>
+                <th className="py-3 px-4">Função</th>
+                <th className="py-3 px-4">Status</th>
+                <th className="py-3 px-4">Último Acesso</th>
+                <th className="py-3 px-5 text-right">Ações</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
+            <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-sm">
               {loading ? (
                 <tr>
-                  <td colSpan={5} className="py-8 text-center text-xs text-slate-500">
+                  <td colSpan={5} className="py-8 text-center text-sm font-medium text-[#334155] dark:text-slate-400">
                     Carregando...
                   </td>
                 </tr>
               ) : (
                 employees.map((u) => (
-                  <tr key={u.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                  <tr key={u.id} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40">
                     <td className="py-3 px-5">
-                      <div className="font-semibold">{u.name}</div>
-                      <div className="text-xs font-mono text-slate-500">@{u.username}</div>
+                      <div className="font-bold text-[#0F172A] dark:text-slate-100">{u.name}</div>
+                      <div className="text-xs font-mono font-medium text-[#334155] dark:text-slate-400">
+                        @{u.username}
+                      </div>
                     </td>
-                    <td className="py-3 px-4 text-xs">{ROLE_LABELS[u.role]}</td>
-                    <td className="py-3 px-4 text-xs font-semibold">
-                      <span className={u.active ? 'text-emerald-600' : 'text-red-600'}>
+                    <td className="py-3 px-4 text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-300">
+                      {ROLE_LABELS[u.role]}
+                    </td>
+                    <td className="py-3 px-4 text-xs sm:text-sm font-bold">
+                      <span className={u.active ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-red-400'}>
                         {u.active ? 'Ativo' : 'Desativado'}
                       </span>
                     </td>
-                    <td className="py-3 px-4 text-xs font-mono text-slate-500">{formatDateTime(u.last_login_at)}</td>
+                    <td className="py-3 px-4 text-xs font-mono font-medium text-[#334155] dark:text-slate-400">
+                      {formatDateTime(u.last_login_at)}
+                    </td>
                     <td className="py-3 px-5 text-right space-x-1.5">
                       <button
                         type="button"
                         onClick={() => openEdit(u)}
                         title="Editar permissões"
-                        className="p-1.5 rounded border border-slate-200 dark:border-slate-700 cursor-pointer"
+                        className="p-1.5 rounded border border-slate-300 dark:border-slate-700 text-[#0F172A] dark:text-slate-200 cursor-pointer"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
                       </button>
@@ -283,7 +367,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({ company, currentUs
                         type="button"
                         onClick={() => handleResetPassword(u)}
                         title="Gerar nova senha"
-                        className="p-1.5 rounded border border-slate-200 dark:border-slate-700 cursor-pointer"
+                        className="p-1.5 rounded border border-slate-300 dark:border-slate-700 text-[#0F172A] dark:text-slate-200 cursor-pointer"
                       >
                         <KeyRound className="w-3.5 h-3.5" />
                       </button>
@@ -292,14 +376,14 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({ company, currentUs
                           <button
                             type="button"
                             onClick={() => handleToggleActive(u)}
-                            className="px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 text-xs cursor-pointer"
+                            className="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 text-xs font-bold text-[#0F172A] dark:text-slate-200 cursor-pointer"
                           >
                             {u.active ? 'Desativar' : 'Ativar'}
                           </button>
                           <button
                             type="button"
                             onClick={() => handleDelete(u)}
-                            className="p-1.5 rounded border border-slate-200 dark:border-slate-700 text-red-600 cursor-pointer"
+                            className="p-1.5 rounded border border-slate-300 dark:border-slate-700 text-red-600 cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -316,12 +400,16 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({ company, currentUs
 
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
-          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
+          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-lg">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
-              <h3 className="font-display text-lg font-bold">
+              <h3 className="font-display text-lg font-extrabold text-[#0F172A] dark:text-slate-100">
                 {editing ? `Editar ${editing.name}` : 'Novo Funcionário'}
               </h3>
-              <button type="button" onClick={() => setModalOpen(false)}>
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="text-[#334155] hover:text-[#0F172A] dark:text-slate-400 dark:hover:text-slate-100 cursor-pointer"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -329,20 +417,22 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({ company, currentUs
             <form onSubmit={handleSave} className="mt-4 space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium mb-1">Nome Completo *</label>
+                  <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
+                    Nome Completo *
+                  </label>
                   <input
                     required
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium mb-1">Função</label>
+                  <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Função</label>
                   <select
                     value={role}
                     onChange={(e) => applyRoleDefaults(e.target.value as UserRole)}
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   >
                     <option value="cashier">Operador de Caixa</option>
                     <option value="stockist">Estoquista</option>
@@ -352,41 +442,43 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({ company, currentUs
                 </div>
                 {!editing && (
                   <div>
-                    <label className="block text-xs font-medium mb-1">Usuário de Login *</label>
+                    <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
+                      Usuário de Login *
+                    </label>
                     <input
                       required
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
                       placeholder="ex: maria.caixa"
-                      className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 font-mono"
+                      className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 placeholder:text-slate-500 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
                     />
                   </div>
                 )}
                 <div>
-                  <label className="block text-xs font-medium mb-1">
+                  <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
                     {editing ? 'Nova Senha (opcional)' : 'Senha (auto se vazia)'}
                   </label>
                   <input
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 font-mono"
+                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
               </div>
 
               <div>
-                <div className="text-xs font-semibold mb-2">Permissões de Acesso</div>
+                <div className="text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-2">Permissões de Acesso</div>
                 <div className="grid grid-cols-2 gap-2">
                   {(Object.keys(PERM_LABELS) as Array<keyof UserPermissions>).map((key) => (
                     <label
                       key={key}
-                      className="flex items-center gap-2 text-xs p-2 rounded-lg border border-slate-200 dark:border-slate-800 cursor-pointer"
+                      className="flex items-center gap-2 text-xs font-semibold text-[#0F172A] dark:text-slate-200 p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950 cursor-pointer"
                     >
                       <input
                         type="checkbox"
                         checked={perms[key]}
                         onChange={(e) => setPerms({ ...perms, [key]: e.target.checked })}
-                        className="accent-teal-700"
+                        className="accent-emerald-600"
                       />
                       <span>{PERM_LABELS[key]}</span>
                     </label>
@@ -398,7 +490,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({ company, currentUs
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold"
+                  className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                 >
                   Cancelar
                 </button>
@@ -406,7 +498,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({ company, currentUs
                   type="submit"
                   disabled={saving}
                   style={{ backgroundColor: company.theme_color }}
-                  className="px-4 py-2 rounded-lg text-white text-xs font-semibold cursor-pointer"
+                  className="px-4 py-2 rounded-lg text-white text-xs sm:text-sm font-bold cursor-pointer"
                 >
                   Salvar
                 </button>
@@ -418,9 +510,11 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({ company, currentUs
 
       {generatedCred && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
-          <div className="w-full max-w-sm rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
-            <h3 className="font-display text-lg font-bold">Acesso do Funcionário</h3>
-            <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 font-mono text-sm space-y-1">
+          <div className="w-full max-w-sm rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 shadow-lg">
+            <h3 className="font-display text-lg font-extrabold text-[#0F172A] dark:text-slate-100">
+              Acesso do Funcionário
+            </h3>
+            <div className="p-4 rounded-lg bg-[#F8FAFC] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 font-mono text-sm text-[#0F172A] dark:text-slate-100 space-y-1">
               <div>Usuário: <strong>{generatedCred.username}</strong></div>
               <div>Senha: <strong>{generatedCred.password}</strong></div>
             </div>
@@ -432,7 +526,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({ company, currentUs
                   setCopied(true);
                   setTimeout(() => setCopied(false), 2000);
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-teal-700 text-white text-xs font-semibold cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold cursor-pointer"
               >
                 {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                 <span>{copied ? 'Copiado' : 'Copiar'}</span>
@@ -440,7 +534,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({ company, currentUs
               <button
                 type="button"
                 onClick={() => setGeneratedCred(null)}
-                className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold"
+                className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 Fechar
               </button>

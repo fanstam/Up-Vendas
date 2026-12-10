@@ -23,7 +23,7 @@ const MOVEMENT_TYPE_LABELS: Record<CashMovement['type'], string> = {
 function formatPdfDiff(diff: number): string {
   const rounded = Number(diff.toFixed(2));
   if (Math.abs(rounded) < 0.01) return 'Exato (R$ 0,00)';
-  return rounded > 0 ? `Sobra (+ ${formatBRL(rounded)})` : `Falta (- ${formatBRL(Math.abs(rounded))})`;
+  return rounded > 0 ? `Sobra (+ ${formatBRL(rounded)})` : `Quebra (- ${formatBRL(Math.abs(rounded))})`;
 }
 
 export function downloadCashClosingPdf(company: Company, report: CashClosingReport): void {
@@ -90,6 +90,9 @@ export function downloadCashClosingPdf(company: Company, report: CashClosingRepo
   });
   y += 4.5;
   doc.text(`Emitido em: ${formatDateTime(new Date().toISOString())}`, margin, y);
+  if (register.closing_breakdown?.blind_count) {
+    doc.text('Modo: Conferencia Cega', pageWidth - margin, y, { align: 'right' });
+  }
   y += 7;
 
   const closingVal = register.closing_amount ?? register.expected_amount;

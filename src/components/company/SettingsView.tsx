@@ -1,17 +1,23 @@
-import { ArrowDown, ArrowUp, Check, Eye, EyeOff, Plus, Save, Trash2 } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, Check, Eye, EyeOff, FileText, Plus, Save, Shield, Trash2, X } from 'lucide-react';
 import React, { useState } from 'react';
 import { ApiError, apiFetch } from '../../lib/api';
+import { LEGAL_POLICIES, type LegalPolicyId } from '../../lib/legalPolicies';
 import {
   type BusinessSegment,
   type Company,
+  type CompanyUser,
   type NicheSettings,
   SEGMENT_LABELS,
   type SidebarConfigItem,
 } from '../../types/pos';
+import { LegalPoliciesModal } from '../LegalPoliciesModal';
 
 interface SettingsViewProps {
   company: Company;
+  currentUser?: CompanyUser;
+  isImpersonating?: boolean;
   onCompanyUpdated: (updated: Company) => void;
+  onAccountDeleted?: () => void;
 }
 
 const ACCENT_PRESETS = [
@@ -23,7 +29,13 @@ const ACCENT_PRESETS = [
   { name: 'Grafite', hex: '#334155' },
 ];
 
-export const SettingsView: React.FC<SettingsViewProps> = ({ company, onCompanyUpdated }) => {
+export const SettingsView: React.FC<SettingsViewProps> = ({
+  company,
+  currentUser,
+  isImpersonating = false,
+  onCompanyUpdated,
+  onAccountDeleted,
+}) => {
   const [tradeName, setTradeName] = useState(company.trade_name);
   const [legalName, setLegalName] = useState(company.name);
   const [document, setDocument] = useState(company.document);
@@ -42,6 +54,46 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ company, onCompanyUp
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
   const [error, setError] = useState('');
+
+  const [legalModalOpen, setLegalModalOpen] = useState(false);
+  const [legalTab, setLegalTab] = useState<LegalPolicyId>('terms');
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+
+  function openLegalPolicy(tab: LegalPolicyId) {
+    setLegalTab(tab);
+    setLegalModalOpen(true);
+  }
+
+  async function handleDeleteAccount(e: React.FormEvent) {
+    e.preventDefault();
+    setDeleteError('');
+    setDeletingAccount(true);
+    try {
+      await apiFetch<{ deleted: boolean; message: string }>('/api/company/delete-account', {
+        method: 'POST',
+        body: JSON.stringify({
+          confirmation: deleteConfirmText.trim(),
+          password: deletePassword,
+        }),
+      });
+      try {
+        window.localStorage.removeItem(`upvendas_pos_cache_${company.id}`);
+        window.localStorage.removeItem(`upvendas_pos_queue_${company.id}`);
+      } catch {
+        // Ignore storage cleanup error
+      }
+      setDeleteModalOpen(false);
+      onAccountDeleted?.();
+    } catch (err) {
+      setDeleteError(err instanceof ApiError ? err.message : 'Não foi possível excluir a conta.');
+    } finally {
+      setDeletingAccount(false);
+    }
+  }
 
   function moveSidebarItem(index: number, direction: -1 | 1) {
     const target = index + direction;
@@ -99,11 +151,111 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ company, onCompanyUp
   }
 
   return (
-    <form onSubmit={handleSave} className="space-y-6 max-w-5xl">
+    <div className="space-y-6 max-w-5xl">
+      <LegalPoliciesModal
+        open={legalModalOpen}
+        initialTab={legalTab}
+        onClose={() => setLegalModalOpen(false)}
+      />
+
+      {deleteModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60">
+          <div className="w-full max-w-md rounded-xl border border-red-300 dark:border-red-900/60 bg-white dark:bg-slate-900 p-6 space-y-4 shadow-lg">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+                <div>
+                  <h3 className="font-display text-lg font-extrabold text-red-700 dark:text-red-400">
+                    Excluir Conta e Dados
+                  </h3>
+                  <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400 mt-0.5">
+                    Ação irreversível para <strong className="text-[#0F172A] dark:text-slate-200">{company.trade_name}</strong>
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeleteModalOpen(false)}
+                className="p-1.5 rounded-lg text-[#334155] hover:text-[#0F172A] dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                aria-label="Fechar"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3.5 rounded-lg border border-red-300 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 text-xs sm:text-sm font-medium text-red-900 dark:text-red-200 space-y-1 leading-relaxed">
+              <p>
+                Todos os usuários, produtos, clientes, vendas, caixas e faturas locais da empresa serão apagados permanentemente, além do cache offline neste navegador.
+              </p>
+              <p>
+                Transações já liquidadas no Mercado Pago seguem os prazos mínimos legais de guarda da operadora.
+              </p>
+            </div>
+
+            {deleteError && (
+              <div className="p-3 rounded-lg border border-red-300 bg-red-50 dark:bg-red-950/40 text-xs sm:text-sm font-medium text-red-800 dark:text-red-300">
+                {deleteError}
+              </div>
+            )}
+
+            <form onSubmit={handleDeleteAccount} className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
+                  Digite <span className="font-mono font-extrabold">EXCLUIR</span> para confirmar *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={deleteConfirmText}
+                  onChange={(e) => setDeleteConfirmText(e.target.value)}
+                  placeholder="EXCLUIR"
+                  className="w-full px-3 py-2 text-sm font-bold text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 font-mono focus:outline-none focus:ring-2 focus:ring-red-600"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
+                  Senha do Proprietário *
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={deletePassword}
+                  onChange={(e) => setDeletePassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-red-600"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={deletingAccount}
+                  onClick={() => setDeleteModalOpen(false)}
+                  className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={deletingAccount}
+                  className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-xs sm:text-sm font-bold cursor-pointer"
+                >
+                  {deletingAccount ? 'Excluindo...' : 'Excluir Definitivamente'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+    <form onSubmit={handleSave} className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="font-display text-xl font-bold">Personalização e Configurações do Nicho</h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[#0F172A] dark:text-slate-100">
+            Personalização e Configurações do Nicho
+          </h1>
+          <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400">
             Adapte identidade visual, formas de pagamento, regras de operação e menu lateral da sua empresa.
           </p>
         </div>
@@ -111,7 +263,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ company, onCompanyUp
           type="submit"
           disabled={saving}
           style={{ backgroundColor: themeColor }}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-white text-xs font-semibold cursor-pointer self-start"
+          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-white text-xs sm:text-sm font-bold cursor-pointer self-start"
         >
           {savedNotice ? <Check className="w-4 h-4" /> : <Save className="w-4 h-4" />}
           <span>{saving ? 'Salvando...' : savedNotice ? 'Alterações Salvas' : 'Salvar Personalização'}</span>
@@ -119,38 +271,42 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ company, onCompanyUp
       </div>
 
       {error && (
-        <div className="p-3.5 rounded-lg border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 text-xs text-red-700 dark:text-red-300">
+        <div className="p-3.5 rounded-lg border border-red-300 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 text-xs sm:text-sm font-medium text-red-800 dark:text-red-300">
           {error}
         </div>
       )}
 
       {/* Brand & Identity */}
-      <section className="p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-5">
-        <h2 className="font-display text-base font-bold">Identidade Visual e Dados da Empresa</h2>
+      <section className="p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-5 shadow-xs">
+        <h2 className="font-display text-base font-extrabold text-[#0F172A] dark:text-slate-100">
+          Identidade Visual e Dados da Empresa
+        </h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           <div>
-            <label className="block text-xs font-medium mb-1">Nome Fantasia *</label>
+            <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Nome Fantasia *</label>
             <input
               required
               value={tradeName}
               onChange={(e) => setTradeName(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+              className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium mb-1">Razão Social</label>
+            <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Razão Social</label>
             <input
               value={legalName}
               onChange={(e) => setLegalName(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+              className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium mb-1">Segmento de Atuação</label>
+            <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
+              Segmento de Atuação
+            </label>
             <select
               value={segment}
               onChange={(e) => applySegmentPreset(e.target.value as BusinessSegment)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+              className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
             >
               {Object.entries(SEGMENT_LABELS).map(([k, label]) => (
                 <option key={k} value={k}>
@@ -160,61 +316,69 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ company, onCompanyUp
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium mb-1">CNPJ / CPF</label>
+            <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">CNPJ / CPF</label>
             <input
               value={document}
               onChange={(e) => setDocument(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 font-mono"
+              className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium mb-1">Telefone</label>
+            <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Telefone</label>
             <input
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+              className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium mb-1">Sigla / Monograma (até 3 letras)</label>
+            <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
+              Sigla / Monograma (até 3 letras)
+            </label>
             <input
               maxLength={3}
               value={logoInitials}
               onChange={(e) => setLogoInitials(e.target.value.toUpperCase())}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 font-display font-bold"
+              className="w-full px-3 py-2 text-sm font-bold text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 font-display focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
           </div>
           <div className="sm:col-span-2">
-            <label className="block text-xs font-medium mb-1">Endereço Comercial</label>
+            <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
+              Endereço Comercial
+            </label>
             <input
               value={address}
               onChange={(e) => setAddress(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+              className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium mb-1">E-mail de Contato</label>
+            <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
+              E-mail de Contato
+            </label>
             <input
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+              className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
           </div>
         </div>
 
         <div className="pt-2">
-          <div className="text-xs font-medium mb-2">Cor Principal do Tema da Empresa</div>
+          <div className="text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-2">
+            Cor Principal do Tema da Empresa
+          </div>
           <div className="flex flex-wrap items-center gap-3">
             {ACCENT_PRESETS.map((preset) => (
               <button
                 key={preset.hex}
                 type="button"
                 onClick={() => setThemeColor(preset.hex)}
-                className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer ${
+                className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-bold cursor-pointer ${
                   themeColor === preset.hex
-                    ? 'border-slate-900 dark:border-white bg-slate-100 dark:bg-slate-800'
-                    : 'border-slate-200 dark:border-slate-700'
+                    ? 'border-[#0F172A] dark:border-white bg-slate-100 dark:bg-slate-800 text-[#0F172A] dark:text-white'
+                    : 'border-slate-300 dark:border-slate-700 text-[#334155] dark:text-slate-300'
                 }`}
               >
                 <span className="w-3.5 h-3.5 rounded-full" style={{ backgroundColor: preset.hex }} />
@@ -225,7 +389,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ company, onCompanyUp
               type="color"
               value={themeColor}
               onChange={(e) => setThemeColor(e.target.value)}
-              className="w-9 h-8 rounded border border-slate-200 dark:border-slate-700 cursor-pointer"
+              className="w-9 h-8 rounded border border-slate-300 dark:border-slate-700 cursor-pointer"
               title="Cor personalizada"
             />
           </div>
@@ -234,18 +398,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ company, onCompanyUp
 
       {/* Niche Operations & Payment Methods */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <section className="p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-4">
-          <h2 className="font-display text-base font-bold">Regras Operacionais por Segmento</h2>
-          <div className="space-y-3 text-xs">
+        <section className="p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-4 shadow-xs">
+          <h2 className="font-display text-base font-extrabold text-[#0F172A] dark:text-slate-100">
+            Regras Operacionais por Segmento
+          </h2>
+          <div className="space-y-3 text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-300">
             <label className="flex items-start gap-3 cursor-pointer">
               <input
                 type="checkbox"
                 checked={niche.allow_decimal_qty}
                 onChange={(e) => setNiche({ ...niche, allow_decimal_qty: e.target.checked })}
-                className="mt-0.5 accent-teal-700"
+                className="mt-1 accent-emerald-600"
               />
               <span>
-                <strong>Venda fracionada / por peso (KG/L)</strong> — permite quantidades decimais no PDV (ideal para
+                <strong className="text-[#0F172A] dark:text-slate-100">Venda fracionada / por peso (KG/L)</strong> — permite quantidades decimais no PDV (ideal para
                 açougues, hortifruti e mercadinhos).
               </span>
             </label>
@@ -254,10 +420,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ company, onCompanyUp
                 type="checkbox"
                 checked={niche.require_open_register}
                 onChange={(e) => setNiche({ ...niche, require_open_register: e.target.checked })}
-                className="mt-0.5 accent-teal-700"
+                className="mt-1 accent-emerald-600"
               />
               <span>
-                <strong>Exigir caixa aberto</strong> — impede finalizar vendas enquanto não houver turno de caixa aberto.
+                <strong className="text-[#0F172A] dark:text-slate-100">Exigir caixa aberto</strong> — impede finalizar vendas enquanto não houver turno de caixa aberto.
               </span>
             </label>
             <label className="flex items-start gap-3 cursor-pointer">
@@ -265,10 +431,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ company, onCompanyUp
                 type="checkbox"
                 checked={niche.track_expiry_batch}
                 onChange={(e) => setNiche({ ...niche, track_expiry_batch: e.target.checked })}
-                className="mt-0.5 accent-teal-700"
+                className="mt-1 accent-emerald-600"
               />
               <span>
-                <strong>Campos de Lote e Validade</strong> — exibe controle de lote/validade no cadastro (farmácias e
+                <strong className="text-[#0F172A] dark:text-slate-100">Campos de Lote e Validade</strong> — exibe controle de lote/validade no cadastro (farmácias e
                 alimentos).
               </span>
             </label>
@@ -277,10 +443,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ company, onCompanyUp
                 type="checkbox"
                 checked={niche.track_size_color}
                 onChange={(e) => setNiche({ ...niche, track_size_color: e.target.checked })}
-                className="mt-0.5 accent-teal-700"
+                className="mt-1 accent-emerald-600"
               />
               <span>
-                <strong>Grade de Tamanho e Cor</strong> — habilita tamanho e cor no catálogo (lojas de roupas e calçados).
+                <strong className="text-[#0F172A] dark:text-slate-100">Grade de Tamanho e Cor</strong> — habilita tamanho e cor no catálogo (lojas de roupas e calçados).
               </span>
             </label>
             <label className="flex items-start gap-3 cursor-pointer">
@@ -288,10 +454,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ company, onCompanyUp
                 type="checkbox"
                 checked={niche.track_warranty_serial}
                 onChange={(e) => setNiche({ ...niche, track_warranty_serial: e.target.checked })}
-                className="mt-0.5 accent-teal-700"
+                className="mt-1 accent-emerald-600"
               />
               <span>
-                <strong>Marca e Garantia</strong> — exibe marca/modelo e prazo de garantia (eletrônicos e assistência).
+                <strong className="text-[#0F172A] dark:text-slate-100">Marca e Garantia</strong> — exibe marca/modelo e prazo de garantia (eletrônicos e assistência).
               </span>
             </label>
             <label className="flex items-start gap-3 cursor-pointer">
@@ -299,24 +465,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ company, onCompanyUp
                 type="checkbox"
                 checked={niche.enable_table_reference}
                 onChange={(e) => setNiche({ ...niche, enable_table_reference: e.target.checked })}
-                className="mt-0.5 accent-teal-700"
+                className="mt-1 accent-emerald-600"
               />
               <span>
-                <strong>Referência de Mesa / Comanda</strong> — adiciona campo de mesa ou pedido na tela de venda
+                <strong className="text-[#0F172A] dark:text-slate-100">Referência de Mesa / Comanda</strong> — adiciona campo de mesa ou pedido na tela de venda
                 (restaurantes e lanchonetes).
               </span>
             </label>
           </div>
         </section>
 
-        <section className="p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-4">
-          <h2 className="font-display text-base font-bold">Formas de Pagamento e Cupom</h2>
+        <section className="p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-4 shadow-xs">
+          <h2 className="font-display text-base font-extrabold text-[#0F172A] dark:text-slate-100">
+            Formas de Pagamento e Cupom
+          </h2>
           <div className="flex gap-2">
             <input
               value={newPayment}
               onChange={(e) => setNewPayment(e.target.value)}
               placeholder="Nova forma (ex: Vale Alimentação)"
-              className="flex-1 px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+              className="flex-1 px-3 py-2 text-xs sm:text-sm font-medium text-[#0F172A] dark:text-slate-100 placeholder:text-slate-500 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
             <button
               type="button"
@@ -326,17 +494,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ company, onCompanyUp
                   setNewPayment('');
                 }
               }}
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold cursor-pointer"
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Adicionar</span>
             </button>
           </div>
 
-          <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg">
+          <div className="divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg">
             {paymentMethods.map((pm) => (
-              <div key={pm} className="px-3 py-2 flex items-center justify-between text-xs">
-                <span className="font-medium">{pm}</span>
+              <div key={pm} className="px-3 py-2 flex items-center justify-between text-xs sm:text-sm">
+                <span className="font-bold text-[#0F172A] dark:text-slate-100">{pm}</span>
                 {paymentMethods.length > 1 && (
                   <button
                     type="button"
@@ -351,25 +519,29 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ company, onCompanyUp
           </div>
 
           <div>
-            <label className="block text-xs font-medium mb-1">Rodapé do Comprovante de Venda</label>
+            <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
+              Rodapé do Comprovante de Venda
+            </label>
             <input
               value={receiptFooter}
               onChange={(e) => setReceiptFooter(e.target.value)}
-              className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+              className="w-full px-3 py-2 text-xs sm:text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
           </div>
         </section>
       </div>
 
       {/* Customizable Sidebar Menu */}
-      <section className="p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-4">
+      <section className="p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-4 shadow-xs">
         <div>
-          <h2 className="font-display text-base font-bold">Personalização do Menu Lateral</h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <h2 className="font-display text-base font-extrabold text-[#0F172A] dark:text-slate-100">
+            Personalização do Menu Lateral
+          </h2>
+          <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400">
             Reordene, renomeie ou oculte itens do menu lateral para simplificar o fluxo da sua equipe.
           </p>
         </div>
-        <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg">
+        <div className="divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg">
           {sidebarOrder.map((item, idx) => (
             <div key={item.id} className="px-4 py-2.5 flex items-center justify-between gap-3">
               <input
@@ -379,14 +551,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ company, onCompanyUp
                   next[idx] = { ...next[idx], label: e.target.value };
                   setSidebarOrder(next);
                 }}
-                className="flex-1 max-w-xs px-2.5 py-1.5 text-xs font-medium rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                className="flex-1 max-w-xs px-2.5 py-1.5 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-100 rounded border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => moveSidebarItem(idx, -1)}
                   disabled={idx === 0}
-                  className="p-1.5 rounded border border-slate-200 dark:border-slate-700 disabled:opacity-30 cursor-pointer"
+                  className="p-1.5 rounded border border-slate-300 dark:border-slate-700 text-[#0F172A] dark:text-slate-200 disabled:opacity-30 cursor-pointer"
                 >
                   <ArrowUp className="w-3.5 h-3.5" />
                 </button>
@@ -394,7 +566,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ company, onCompanyUp
                   type="button"
                   onClick={() => moveSidebarItem(idx, 1)}
                   disabled={idx === sidebarOrder.length - 1}
-                  className="p-1.5 rounded border border-slate-200 dark:border-slate-700 disabled:opacity-30 cursor-pointer"
+                  className="p-1.5 rounded border border-slate-300 dark:border-slate-700 text-[#0F172A] dark:text-slate-200 disabled:opacity-30 cursor-pointer"
                 >
                   <ArrowDown className="w-3.5 h-3.5" />
                 </button>
@@ -408,8 +580,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ company, onCompanyUp
                     }}
                     className={`p-1.5 rounded border cursor-pointer ${
                       item.visible
-                        ? 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                        : 'border-amber-300 text-amber-600'
+                        ? 'border-slate-300 dark:border-slate-700 text-[#334155] dark:text-slate-300'
+                        : 'border-amber-400 text-amber-700 dark:text-amber-400'
                     }`}
                     title={item.visible ? 'Visível no menu' : 'Oculto no menu'}
                   >
@@ -422,5 +594,56 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ company, onCompanyUp
         </div>
       </section>
     </form>
+
+      {/* Legal Documents & LGPD Account Deletion */}
+      <section className="p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-5 shadow-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="font-display text-base font-extrabold text-[#0F172A] dark:text-slate-100 flex items-center gap-2">
+              <Shield className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+              <span>Termos, Privacidade e Exclusão de Conta (LGPD)</span>
+            </h2>
+            <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400 mt-0.5">
+              Consulte as regras completas de uso, cookies, cobrança por boleto/cartão, cancelamento e eliminação de dados.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {LEGAL_POLICIES.map((doc) => (
+            <button
+              key={doc.id}
+              type="button"
+              onClick={() => openLegalPolicy(doc.id)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 text-xs font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              <FileText className="w-3.5 h-3.5 text-[#334155] dark:text-slate-400" />
+              <span>{doc.shortLabel}</span>
+            </button>
+          ))}
+        </div>
+
+        {currentUser?.role === 'owner' && !isImpersonating && onAccountDeleted && (
+          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400">
+              <strong className="text-red-700 dark:text-red-400">Exclusão de conta e dados da empresa:</strong> remove permanentemente os dados operacionais e usuários desta loja no Up Vendas.
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setDeleteConfirmText('');
+                setDeletePassword('');
+                setDeleteError('');
+                setDeleteModalOpen(true);
+              }}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-red-300 dark:border-red-900/60 text-red-700 dark:text-red-300 text-xs sm:text-sm font-bold hover:bg-red-50 dark:hover:bg-red-950/30 whitespace-nowrap self-start sm:self-center cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Excluir Conta e Dados</span>
+            </button>
+          </div>
+        )}
+      </section>
+    </div>
   );
 };

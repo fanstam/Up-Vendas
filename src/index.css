@@ -6,17 +6,48 @@
     --font-display: 'Outfit', system-ui, -apple-system, sans-serif;
     --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
-    --brand-accent: #0f766e;
-    --brand-accent-hover: #0d9488;
-    --brand-accent-soft: rgba(15, 118, 110, 0.1);
+    --brand-accent: #059669;
+    --brand-accent-hover: #047857;
+    --brand-accent-bright: #10B981;
+    --brand-accent-soft: rgba(16, 185, 129, 0.12);
+    color-scheme: light;
+  }
+
+  html.dark {
+    color-scheme: dark;
+  }
+
+  html {
+    font-size: 16px;
   }
 
   body {
     font-family: var(--font-sans);
+    font-weight: 500;
+    line-height: 1.55;
+    background-color: #F8FAFC;
+    color: #0F172A;
+  }
+
+  html.dark body {
+    background-color: #020617;
+    color: #F1F5F9;
   }
 
   h1, h2, h3, .font-display {
     font-family: var(--font-display);
+    letter-spacing: -0.015em;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: #64748B;
+    opacity: 1;
+  }
+
+  html.dark input::placeholder,
+  html.dark textarea::placeholder {
+    color: #94A3B8;
   }
 
   .font-mono, .tabular-nums {

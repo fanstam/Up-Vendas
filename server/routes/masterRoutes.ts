@@ -195,9 +195,9 @@ masterRouter.post(
 
     const id = `plan_${crypto.randomUUID().slice(0, 8)}`;
     const price_monthly = Number(req.body?.price_monthly || 0);
-    const max_users = Math.max(1, Number(req.body?.max_users || 5));
-    const max_products = Math.max(10, Number(req.body?.max_products || 500));
-    const max_monthly_sales = Math.max(50, Number(req.body?.max_monthly_sales || 2000));
+    const max_users = Math.max(1, Number(req.body?.max_users || 3));
+    const max_products = Math.max(10, Number(req.body?.max_products || 1000));
+    const max_monthly_sales = Math.max(50, Number(req.body?.max_monthly_sales || 2500));
     const default_features: FeatureFlags = { ...DEFAULT_FEATURES, ...(req.body?.default_features || {}) };
     const description = typeof req.body?.description === 'string' ? req.body.description.trim() : '';
 

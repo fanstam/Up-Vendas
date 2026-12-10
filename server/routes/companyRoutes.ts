@@ -1,8 +1,16 @@
 import crypto from 'crypto';
 import { type NextFunction, type Response, Router } from 'express';
 import type { BusinessSegment, Company, CompanyUser, UserPermissions, UserRole } from '../../src/types/pos';
-import { type AuthenticatedRequest, generateReadablePassword, hashPassword, requireAuth } from '../auth';
-import { FULL_PERMISSIONS, db, logAudit, mapCompanyRow, mapUserRow } from '../db';
+import { isUnlimitedLimit } from '../../src/lib/planLimits';
+import {
+  type AuthenticatedRequest,
+  clearSessionCookie,
+  generateReadablePassword,
+  hashPassword,
+  requireAuth,
+  verifyPassword,
+} from '../auth';
+import { FULL_PERMISSIONS, db, logAudit, mapCompanyRow, mapPlanRow, mapUserRow } from '../db';
 import { asyncHandler } from '../utils/asyncHandler';
 
 export const companyRouter = Router();
@@ -20,7 +28,7 @@ const requireCompanyScope = asyncHandler<ScopedRequest>(async (req, res, next) =
 
   const [companyRow, userRow] = await Promise.all([
     db.get<Record<string, unknown>>(
-      `SELECT c.*, p.name as plan_name
+      `SELECT c.*, p.name as plan_name, p.max_monthly_sales as max_monthly_sales
        FROM companies c LEFT JOIN plans p ON c.plan_id = p.id WHERE c.id = ?`,
       req.auth.companyId
     ),
@@ -91,6 +99,45 @@ function isCrediarioMethod(methodName: string): boolean {
   const lower = methodName.toLowerCase();
   return lower.includes('crediário') || lower.includes('crediario') || lower.includes('fiado');
 }
+
+companyRouter.get(
+  '/plan-usage',
+  asyncHandler<ScopedRequest>(async (req, res) => {
+    const company = req.company!;
+    const currentMonthPrefix = new Date().toISOString().slice(0, 7);
+
+    const [usageCounts, planRows] = await Promise.all([
+      db.get<{ users_used: number; products_used: number; monthly_sales_used: number }>(
+        `SELECT
+          (SELECT COUNT(*) FROM users WHERE company_id = ?) as users_used,
+          (SELECT COUNT(*) FROM products WHERE company_id = ?) as products_used,
+          (SELECT COUNT(*) FROM sales WHERE company_id = ? AND status = 'completed' AND substr(created_at, 1, 7) = ?) as monthly_sales_used`,
+        company.id,
+        company.id,
+        company.id,
+        currentMonthPrefix
+      ),
+      db.all<Record<string, unknown>>('SELECT * FROM plans ORDER BY price_monthly ASC'),
+    ]);
+
+    const plans = planRows.map(mapPlanRow);
+    const currentPlan = plans.find((p) => p.id === company.plan_id);
+
+    res.json({
+      usage: {
+        plan_id: company.plan_id,
+        plan_name: currentPlan?.name || company.plan_name || company.plan_id,
+        users_used: Number(usageCounts?.users_used || 0),
+        max_users: company.max_users,
+        products_used: Number(usageCounts?.products_used || 0),
+        max_products: company.max_products,
+        monthly_sales_used: Number(usageCounts?.monthly_sales_used || 0),
+        max_monthly_sales: Number(currentPlan?.max_monthly_sales ?? company.max_monthly_sales ?? 2500),
+      },
+      plans,
+    });
+  })
+);
 
 companyRouter.get(
   '/dashboard',
@@ -289,9 +336,16 @@ companyRouter.post(
   asyncHandler<ScopedRequest>(async (req, res) => {
     const company = req.company!;
     const countRow = await db.get<{ c: number }>('SELECT COUNT(*) as c FROM products WHERE company_id = ?', company.id);
-    if (Number(countRow?.c || 0) >= company.max_products) {
+    const productsCount = Number(countRow?.c || 0);
+    if (!isUnlimitedLimit(company.max_products) && productsCount >= company.max_products) {
       res.status(403).json({
-        error: `Limite do plano atingido (${company.max_products} produtos/serviços). Solicite upgrade ao Administrador Master.`,
+        error: `Limite do plano atingido (${company.max_products.toLocaleString('pt-BR')} produtos/serviços). Faça upgrade em Assinatura & Planos para continuar cadastrando.`,
+        code: 'PLAN_LIMIT_REACHED',
+        limitType: 'products',
+        currentUsage: productsCount,
+        maxLimit: company.max_products,
+        planId: company.plan_id,
+        planName: company.plan_name || company.plan_id,
       });
       return;
     }
@@ -956,9 +1010,16 @@ companyRouter.post(
   asyncHandler<ScopedRequest>(async (req, res) => {
     const company = req.company!;
     const countRow = await db.get<{ c: number }>('SELECT COUNT(*) as c FROM users WHERE company_id = ?', company.id);
-    if (Number(countRow?.c || 0) >= company.max_users) {
+    const usersCount = Number(countRow?.c || 0);
+    if (!isUnlimitedLimit(company.max_users) && usersCount >= company.max_users) {
       res.status(403).json({
-        error: `Limite de usuários do plano atingido (${company.max_users} usuários). Contate o Administrador Master.`,
+        error: `Limite de usuários do plano atingido (${company.max_users} ${company.max_users === 1 ? 'usuário' : 'usuários'}). Faça upgrade em Assinatura & Planos para liberar novos acessos.`,
+        code: 'PLAN_LIMIT_REACHED',
+        limitType: 'users',
+        currentUsage: usersCount,
+        maxLimit: company.max_users,
+        planId: company.plan_id,
+        planName: company.plan_name || company.plan_id,
       });
       return;
     }
@@ -1358,6 +1419,7 @@ companyRouter.post(
       debit: { expected: expDebit, counted: countedDebit, diff: Number((countedDebit - expDebit).toFixed(2)) },
       credit: { expected: expCredit, counted: countedCredit, diff: Number((countedCredit - expCredit).toFixed(2)) },
       crediario: expCrediario,
+      blind_count: Boolean(rawBreakdown?.blind_count),
       total_expected: totalExpected,
       total_counted: totalCounted,
       total_diff: Number((totalCounted - totalExpected).toFixed(2)),
@@ -1574,7 +1636,8 @@ companyRouter.post(
       return;
     }
 
-    const [openRegister, custRow, maxNumRow] = await Promise.all([
+    const currentMonthPrefix = new Date().toISOString().slice(0, 7);
+    const [openRegister, custRow, maxNumRow, planRow, monthSalesRow] = await Promise.all([
       db.get<Record<string, unknown>>(
         "SELECT * FROM cash_registers WHERE company_id = ? AND status = 'open' ORDER BY opened_at DESC LIMIT 1",
         company.id
@@ -1586,7 +1649,35 @@ companyRouter.post(
         'SELECT COALESCE(MAX(sale_number), 100) as max_num FROM sales WHERE company_id = ?',
         company.id
       ),
+      db.get<{ max_monthly_sales: number }>('SELECT max_monthly_sales FROM plans WHERE id = ?', company.plan_id),
+      !client_sale_id
+        ? db.get<{ c: number }>(
+            "SELECT COUNT(*) as c FROM sales WHERE company_id = ? AND status = 'completed' AND substr(created_at, 1, 7) = ?",
+            company.id,
+            currentMonthPrefix
+          )
+        : Promise.resolve(undefined),
     ]);
+
+    const maxMonthlySales = Number(planRow?.max_monthly_sales || 0);
+    const currentMonthSales = Number(monthSalesRow?.c || 0);
+    if (
+      !client_sale_id &&
+      maxMonthlySales > 0 &&
+      !isUnlimitedLimit(maxMonthlySales) &&
+      currentMonthSales >= maxMonthlySales
+    ) {
+      res.status(403).json({
+        error: `Limite mensal do plano atingido (${maxMonthlySales.toLocaleString('pt-BR')} vendas/mês). Faça upgrade para continuar registrando vendas neste mês.`,
+        code: 'PLAN_LIMIT_REACHED',
+        limitType: 'monthly_sales',
+        currentUsage: currentMonthSales,
+        maxLimit: maxMonthlySales,
+        planId: company.plan_id,
+        planName: company.plan_name || company.plan_id,
+      });
+      return;
+    }
 
     if (company.niche_settings.require_open_register && !openRegister && !client_sale_id) {
       res.status(400).json({ error: 'É necessário abrir o caixa financeiro antes de registrar vendas.' });
@@ -2154,10 +2245,73 @@ companyRouter.patch(
     );
 
     const updatedRow = await db.get<Record<string, unknown>>(
-      'SELECT c.*, p.name as plan_name FROM companies c LEFT JOIN plans p ON c.plan_id = p.id WHERE c.id = ?',
+      'SELECT c.*, p.name as plan_name, p.max_monthly_sales as max_monthly_sales FROM companies c LEFT JOIN plans p ON c.plan_id = p.id WHERE c.id = ?',
       current.id
     );
 
     res.json(mapCompanyRow(updatedRow!));
+  })
+);
+
+// Self-service LGPD Company Account & Data Deletion (Owner only, with password confirmation)
+companyRouter.post(
+  '/delete-account',
+  asyncHandler<ScopedRequest>(async (req, res) => {
+    if (req.auth?.impersonating) {
+      res.status(403).json({ error: 'Não é permitido excluir a conta em modo de suporte Master.' });
+      return;
+    }
+
+    if (req.companyUser?.role !== 'owner') {
+      res.status(403).json({ error: 'Somente o usuário proprietário pode excluir a conta e os dados da empresa.' });
+      return;
+    }
+
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const confirmation = typeof req.body?.confirmation === 'string' ? req.body.confirmation.trim().toUpperCase() : '';
+
+    if (confirmation !== 'EXCLUIR') {
+      res.status(400).json({ error: 'Digite exatamente EXCLUIR no campo de confirmação.' });
+      return;
+    }
+
+    if (!password) {
+      res.status(400).json({ error: 'Informe sua senha atual de proprietário para confirmar a exclusão.' });
+      return;
+    }
+
+    const companyId = req.company!.id;
+    const ownerId = req.companyUser.id;
+
+    const ownerRow = await db.get<{ password_hash: string; password_salt: string }>(
+      'SELECT password_hash, password_salt FROM users WHERE id = ? AND company_id = ?',
+      ownerId,
+      companyId
+    );
+
+    if (!ownerRow || !verifyPassword(password, ownerRow.password_hash, ownerRow.password_salt)) {
+      res.status(401).json({ error: 'Senha atual incorreta. A exclusão não foi autorizada.' });
+      return;
+    }
+
+    await db.transaction(async (tx) => {
+      await tx.run('DELETE FROM audit_logs WHERE company_id = ?', companyId);
+      await tx.run('DELETE FROM mp_webhook_events WHERE company_id = ?', companyId);
+      await tx.run('DELETE FROM companies WHERE id = ?', companyId);
+      await logAudit(
+        null,
+        'Titular LGPD',
+        'owner',
+        'Exclusão de Conta e Dados',
+        `Conta empresarial ${companyId} excluída definitivamente pelo proprietário.`,
+        tx
+      );
+    });
+
+    clearSessionCookie(res);
+    res.json({
+      deleted: true,
+      message: 'Conta empresarial e dados operacionais excluídos com sucesso.',
+    });
   })
 );

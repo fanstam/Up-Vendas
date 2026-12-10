@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import express from 'express';
 import fs from 'fs';
+import http from 'http';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import { attachErrorHandler, createApiApp } from './server/app';
@@ -11,11 +12,15 @@ async function startServer() {
   await initSchema();
 
   const app = createApiApp();
+  const httpServer = http.createServer(app);
   const PORT = 3000;
 
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        ws: { server: httpServer },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -31,7 +36,7 @@ async function startServer() {
 
   attachErrorHandler(app);
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     safeLogInfo('SERVER_READY', `Up Vendas server running on http://0.0.0.0:${PORT}`);
   });
 }
