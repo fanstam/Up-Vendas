@@ -8,7 +8,7 @@ import {
   signToken,
   timingSafeStringEqual,
   verifyPassword,
-} from '../auth';
+} from '../auth.js';
 import {
   classifyDatabaseError,
   db,
@@ -16,10 +16,10 @@ import {
   logAudit,
   mapCompanyRow,
   mapUserRow,
-} from '../db';
-import { createRateLimiter } from '../middleware/security';
-import { asyncHandler } from '../utils/asyncHandler';
-import { isValidEmail, safeLogError, safeLogInfo, safeLogWarn } from '../utils/safeLog';
+} from '../db.js';
+import { createRateLimiter } from '../middleware/security.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
+import { isValidEmail, safeLogError, safeLogInfo, safeLogWarn } from '../utils/safeLog.js';
 
 export const authRouter = Router();
 

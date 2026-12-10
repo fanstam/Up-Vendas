@@ -1,7 +1,7 @@
 import { Router } from 'express';
-import { type AuthenticatedRequest, requireAuth, requireMaster } from '../auth';
-import { db } from '../db';
-import { createRateLimiter } from '../middleware/security';
+import { type AuthenticatedRequest, requireAuth, requireMaster } from '../auth.js';
+import { db } from '../db.js';
+import { createRateLimiter } from '../middleware/security.js';
 import {
   type BillingType,
   MercadoPagoError,
@@ -10,10 +10,10 @@ import {
   processMercadoPagoResource,
   verifyInvoiceByExternalReference,
   verifyMercadoPagoWebhookSignature,
-} from '../services/mercadoPagoService';
-import { subscriptionStore } from '../services/subscriptionStore';
-import { asyncHandler } from '../utils/asyncHandler';
-import { isValidEntityId, isValidMpResourceId, safeLogError, safeLogInfo, safeLogWarn } from '../utils/safeLog';
+} from '../services/mercadoPagoService.js';
+import { subscriptionStore } from '../services/subscriptionStore.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
+import { isValidEntityId, isValidMpResourceId, safeLogError, safeLogInfo, safeLogWarn } from '../utils/safeLog.js';
 
 export const mercadoPagoRouter = Router();
 

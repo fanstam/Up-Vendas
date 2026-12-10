@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { Router } from 'express';
-import type { BusinessSegment, FeatureFlags, UserPermissions, UserRole } from '../../src/types/pos';
-import { DEFAULT_SIDEBAR_ORDER, SEGMENT_LABELS } from '../../src/types/pos';
+import type { BusinessSegment, FeatureFlags, UserPermissions, UserRole } from '../../src/types/pos.js';
+import { DEFAULT_SIDEBAR_ORDER, SEGMENT_LABELS } from '../../src/types/pos.js';
 import {
   type AuthenticatedRequest,
   generateReadablePassword,
@@ -10,7 +10,7 @@ import {
   requireMaster,
   setSessionCookie,
   signToken,
-} from '../auth';
+} from '../auth.js';
 import {
   DEFAULT_FEATURES,
   FULL_PERMISSIONS,
@@ -20,8 +20,8 @@ import {
   mapCompanyRow,
   mapPlanRow,
   mapUserRow,
-} from '../db';
-import { asyncHandler } from '../utils/asyncHandler';
+} from '../db.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
 
 export const masterRouter = Router();
 masterRouter.use(requireAuth, requireMaster);

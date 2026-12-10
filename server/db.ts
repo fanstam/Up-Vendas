@@ -11,11 +11,11 @@ import type {
   Plan,
   SidebarConfigItem,
   UserPermissions,
-} from '../src/types/pos';
-import { DEFAULT_SIDEBAR_ORDER } from '../src/types/pos';
-import { UNLIMITED_PLAN_LIMIT } from '../src/lib/planLimits';
-import { hashPassword, hasEnvSessionSecret, setPersistedSessionSecret } from './auth';
-import { safeLogInfo, safeLogWarn } from './utils/safeLog';
+} from '../src/types/pos.js';
+import { DEFAULT_SIDEBAR_ORDER } from '../src/types/pos.js';
+import { UNLIMITED_PLAN_LIMIT } from '../src/lib/planLimits.js';
+import { hashPassword, hasEnvSessionSecret, setPersistedSessionSecret } from './auth.js';
+import { safeLogInfo, safeLogWarn } from './utils/safeLog.js';
 
 const CURRENT_SCHEMA_VERSION = 4;
 

@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import type { Request } from 'express';
 import QRCode from 'qrcode';
-import type { Company, Plan, SubscriptionInvoice } from '../../src/types/pos';
+import type { Company, Plan, SubscriptionInvoice } from '../../src/types/pos.js';
 import {
   isValidEmail,
   isValidEntityId,
@@ -9,8 +9,8 @@ import {
   redactSensitiveText,
   safeLogInfo,
   safeLogWarn,
-} from '../utils/safeLog';
-import { type WebhookTransitionResult, subscriptionStore } from './subscriptionStore';
+} from '../utils/safeLog.js';
+import { type WebhookTransitionResult, subscriptionStore } from './subscriptionStore.js';
 
 export type BillingType = 'pix' | 'checkout' | 'recurring';
 

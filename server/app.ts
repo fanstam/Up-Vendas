@@ -1,12 +1,12 @@
 import express, { type Express } from 'express';
-import { classifyDatabaseError, DatabaseConfigError, getDatabaseMode, initSchema } from './db';
-import { securityHeaders, strictCors } from './middleware/security';
-import { authRouter } from './routes/authRoutes';
-import { companyRouter } from './routes/companyRoutes';
-import { masterRouter } from './routes/masterRoutes';
-import { mercadoPagoRouter } from './routes/mercadoPagoRoutes';
-import { asyncHandler } from './utils/asyncHandler';
-import { safeLogError } from './utils/safeLog';
+import { classifyDatabaseError, DatabaseConfigError, getDatabaseMode, initSchema } from './db.js';
+import { securityHeaders, strictCors } from './middleware/security.js';
+import { authRouter } from './routes/authRoutes.js';
+import { companyRouter } from './routes/companyRoutes.js';
+import { masterRouter } from './routes/masterRoutes.js';
+import { mercadoPagoRouter } from './routes/mercadoPagoRoutes.js';
+import { asyncHandler } from './utils/asyncHandler.js';
+import { safeLogError } from './utils/safeLog.js';
 
 function isKnownDatabaseFailure(err: unknown): boolean {
   if (err instanceof DatabaseConfigError) return true;

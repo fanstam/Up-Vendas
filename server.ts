@@ -4,9 +4,9 @@ import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
-import { attachErrorHandler, createApiApp } from './server/app';
-import { initSchema } from './server/db';
-import { safeLogError, safeLogInfo } from './server/utils/safeLog';
+import { attachErrorHandler, createApiApp } from './server/app.js';
+import { initSchema } from './server/db.js';
+import { safeLogError, safeLogInfo } from './server/utils/safeLog.js';
 
 async function startServer() {
   await initSchema();

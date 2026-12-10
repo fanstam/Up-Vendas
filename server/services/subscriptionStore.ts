@@ -1,6 +1,6 @@
 import crypto from 'crypto';
-import type { Company, Plan, SubscriptionInvoice, SubscriptionStatus } from '../../src/types/pos';
-import { type DbQueryExecutor, db, logAudit, mapCompanyRow, mapPlanRow } from '../db';
+import type { Company, Plan, SubscriptionInvoice, SubscriptionStatus } from '../../src/types/pos.js';
+import { type DbQueryExecutor, db, logAudit, mapCompanyRow, mapPlanRow } from '../db.js';
 
 export interface CreateInvoiceInput {
   id: string;

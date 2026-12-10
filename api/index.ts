@@ -1,8 +1,19 @@
 import type { IncomingMessage, ServerResponse } from 'http';
+import { attachErrorHandler, createApiApp } from '../server/app.js';
+import { classifyDatabaseError } from '../server/db.js';
 
 type ExpressHandler = (req: IncomingMessage, res: ServerResponse) => void;
 
 let cachedApp: ExpressHandler | null = null;
+
+function getApp(): ExpressHandler {
+  if (!cachedApp) {
+    const app = createApiApp();
+    attachErrorHandler(app);
+    cachedApp = app as unknown as ExpressHandler;
+  }
+  return cachedApp;
+}
 
 function sendJsonError(
   res: ServerResponse,
@@ -16,12 +27,22 @@ function sendJsonError(
   res.end(JSON.stringify(payload));
 }
 
-function classifyBootstrapError(err: unknown): {
+function classifyRuntimeError(err: unknown): {
   status: number;
   error: string;
   code: string;
-  hint: string;
+  hint?: string;
 } {
+  const classifiedDb = classifyDatabaseError(err);
+  if (classifiedDb.code !== 'DB_QUERY_FAILED') {
+    return {
+      status: classifiedDb.status,
+      error: classifiedDb.message,
+      code: classifiedDb.code,
+      ...(classifiedDb.hint ? { hint: classifiedDb.hint } : {}),
+    };
+  }
+
   const errObj = err && typeof err === 'object' ? (err as Record<string, unknown>) : null;
   const errCode = typeof errObj?.code === 'string' ? errObj.code : '';
   const rawMessage = err instanceof Error ? err.message : String(err || '');
@@ -33,40 +54,26 @@ function classifyBootstrapError(err: unknown): {
   ) {
     return {
       status: 500,
-      error: 'Falha ao carregar módulo interno da função serverless na Vercel.',
+      error: 'Falha ao localizar módulo interno da função serverless na Vercel.',
       code: 'SERVERLESS_MODULE_NOT_FOUND',
-      hint: 'Verifique os Function Logs de /api na Vercel para identificar o módulo ausente no bundle.',
-    };
-  }
-
-  if (rawMessage.includes('Dynamic require') || errCode === 'ERR_REQUIRE_ESM') {
-    return {
-      status: 500,
-      error: 'Erro de compatibilidade ESM/CommonJS ao carregar a API serverless na Vercel.',
-      code: 'SERVERLESS_MODULE_FORMAT_ERROR',
-      hint: 'Verifique os Function Logs de /api na Vercel e o build de api/index.ts.',
+      hint: 'Verifique os Function Logs de /api na Vercel para confirmar os arquivos incluídos no deploy.',
     };
   }
 
   return {
     status: 500,
-    error: 'Falha ao inicializar a API serverless na Vercel.',
+    error: 'Falha ao executar a API serverless na Vercel.',
     code:
       errCode && /^[A-Z0-9_]{3,40}$/.test(errCode)
-        ? `BOOTSTRAP_${errCode}`
-        : 'SERVERLESS_BOOTSTRAP_ERROR',
+        ? `SERVERLESS_${errCode}`
+        : 'SERVERLESS_RUNTIME_ERROR',
     hint: 'Verifique os Function Logs de /api na Vercel e confirme TURSO_DATABASE_URL, TURSO_AUTH_TOKEN e SESSION_SECRET.',
   };
 }
 
 export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
   try {
-    if (!cachedApp) {
-      const { attachErrorHandler, createApiApp } = await import('../server/app');
-      const app = createApiApp();
-      attachErrorHandler(app);
-      cachedApp = app as unknown as ExpressHandler;
-    }
+    const app = getApp();
 
     await new Promise<void>((resolve) => {
       let settled = false;
@@ -78,30 +85,16 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       res.once('finish', done);
       res.once('close', done);
       try {
-        cachedApp!(req, res);
+        app(req, res);
       } catch (invokeErr) {
         if (!res.headersSent && !res.writableEnded) {
-          sendJsonError(res, 500, classifyBootstrapError(invokeErr));
+          sendJsonError(res, 500, classifyRuntimeError(invokeErr));
         }
         done();
       }
     });
   } catch (err) {
     console.error('[VERCEL_ENTRYPOINT_ERROR]', err instanceof Error ? err.message : String(err));
-    try {
-      const { classifyDatabaseError } = await import('../server/db');
-      const classified = classifyDatabaseError(err);
-      if (classified.code !== 'DB_QUERY_FAILED') {
-        sendJsonError(res, classified.status, {
-          error: classified.message,
-          code: classified.code,
-          ...(classified.hint ? { hint: classified.hint } : {}),
-        });
-        return;
-      }
-    } catch {
-      // Ignore secondary import failure during fallback classification
-    }
-    sendJsonError(res, 500, classifyBootstrapError(err));
+    sendJsonError(res, 500, classifyRuntimeError(err));
   }
 }

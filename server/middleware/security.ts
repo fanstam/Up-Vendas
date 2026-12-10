@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
-import type { AuthenticatedRequest } from '../auth';
-import { safeLogWarn } from '../utils/safeLog';
+import type { AuthenticatedRequest } from '../auth.js';
+import { safeLogWarn } from '../utils/safeLog.js';
 
 function normalizeOrigin(raw: string): string | null {
   try {

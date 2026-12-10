@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { type NextFunction, type Response, Router } from 'express';
-import type { BusinessSegment, Company, CompanyUser, UserPermissions, UserRole } from '../../src/types/pos';
-import { isUnlimitedLimit } from '../../src/lib/planLimits';
+import type { BusinessSegment, Company, CompanyUser, UserPermissions, UserRole } from '../../src/types/pos.js';
+import { isUnlimitedLimit } from '../../src/lib/planLimits.js';
 import {
   type AuthenticatedRequest,
   clearSessionCookie,
@@ -9,9 +9,9 @@ import {
   hashPassword,
   requireAuth,
   verifyPassword,
-} from '../auth';
-import { FULL_PERMISSIONS, db, logAudit, mapCompanyRow, mapPlanRow, mapUserRow } from '../db';
-import { asyncHandler } from '../utils/asyncHandler';
+} from '../auth.js';
+import { FULL_PERMISSIONS, db, logAudit, mapCompanyRow, mapPlanRow, mapUserRow } from '../db.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
 
 export const companyRouter = Router();
 
