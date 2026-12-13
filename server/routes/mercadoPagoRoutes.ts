@@ -4,6 +4,7 @@ import { db } from '../db.js';
 import { createRateLimiter } from '../middleware/security.js';
 import {
   type BillingType,
+  type CheckoutOperationType,
   MercadoPagoError,
   checkMercadoPagoCredentialStatus,
   createMercadoPagoCharge,
@@ -247,8 +248,15 @@ mercadoPagoRouter.post(
         return;
       }
 
-      const invoice = await createMercadoPagoCharge({ company, plan, billingType, req });
+      const rawOperation =
+        req.body?.operationType !== undefined ? String(req.body.operationType).trim() : 'subscription';
+      const operationType: CheckoutOperationType =
+        rawOperation === 'renewal' || rawOperation === 'upgrade' ? rawOperation : 'subscription';
+
+      const invoice = await createMercadoPagoCharge({ company, plan, billingType, operationType, req });
       res.status(201).json({
+        checkoutUrl: invoice.checkout_url || null,
+        init_point: invoice.checkout_url || null,
         invoice,
         ...(billingType === 'pix'
           ? {

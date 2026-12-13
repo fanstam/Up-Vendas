@@ -8,6 +8,7 @@ import {
   CreditCard,
   ExternalLink,
   FileText,
+  Loader2,
   RefreshCw,
   ShieldCheck,
   Sparkles,
@@ -33,8 +34,6 @@ interface SubscriptionViewProps {
   onCompanyUpdated: (updated: Company) => void;
   mpReturn?: MpReturnContext | null;
   onClearMpReturn?: () => void;
-  preloadedInvoice?: SubscriptionInvoice | null;
-  onClearPreloadedInvoice?: () => void;
 }
 
 interface SubscriptionPayload {
@@ -114,8 +113,6 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
   onCompanyUpdated,
   mpReturn,
   onClearMpReturn,
-  preloadedInvoice,
-  onClearPreloadedInvoice,
 }) => {
   const { firebaseUser } = useFirebase();
 
@@ -233,18 +230,6 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
   }, [company.id, loadSubscription, loadCredentialStatus]);
 
   useEffect(() => {
-    if (!preloadedInvoice) return;
-    setActiveInvoice(preloadedInvoice);
-    setError('');
-    setNoticeTone('info');
-    setNotice(
-      `Checkout gerado para o plano ${preloadedInvoice.plan_name}. Clique em "Pagar no Checkout Seguro do Mercado Pago" abaixo para concluir a renovação de +30 dias.`
-    );
-    onClearPreloadedInvoice?.();
-    setTimeout(() => scrollToElement(checkoutPanelRef.current || feedbackRef.current), 80);
-  }, [preloadedInvoice, onClearPreloadedInvoice, scrollToElement]);
-
-  useEffect(() => {
     let lastRefresh = Date.now();
     const onVisibility = () => {
       if (document.visibilityState === 'visible' && Date.now() - lastRefresh > 10_000) {
@@ -280,34 +265,36 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
   const safeCheckoutUrl = sanitizeExternalUrl(activeInvoice?.checkout_url);
 
   async function handleGenerateCheckout(plan: Plan) {
+    if (creatingPlanId) return;
+    const isCurrentPlan = plan.id === (currentCompany?.plan_id || company.plan_id);
     setCreatingPlanId(plan.id);
     setError('');
     setNotice('');
     try {
       const res = await apiFetch<{
-        invoice: SubscriptionInvoice;
+        checkoutUrl?: string | null;
+        init_point?: string | null;
+        invoice?: SubscriptionInvoice;
       }>('/api/mercadopago/create-checkout', {
         method: 'POST',
         body: JSON.stringify({
           companyId: company.id,
           planId: plan.id,
           billingType: 'checkout',
+          operationType: isCurrentPlan ? 'renewal' : 'subscription',
         }),
       });
 
-      setActiveInvoice(res.invoice);
-      setNoticeTone('info');
-      setNotice(
-        `Link de pagamento gerado para o plano ${plan.name}. Clique em "Pagar no Checkout Seguro do Mercado Pago" abaixo para concluir.`
-      );
+      const redirectUrl = sanitizeExternalUrl(res.checkoutUrl || res.init_point || res.invoice?.checkout_url);
+      if (!redirectUrl) {
+        throw new Error('O Mercado Pago não retornou a URL de checkout. Tente novamente.');
+      }
 
-      await loadSubscription({ preserveMessages: true });
-      setTimeout(() => scrollToElement(checkoutPanelRef.current || feedbackRef.current), 60);
+      window.location.href = redirectUrl;
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Não foi possível gerar o link de pagamento no Mercado Pago.');
-      setTimeout(() => scrollToElement(feedbackRef.current), 60);
-    } finally {
       setCreatingPlanId(null);
+      setError(err instanceof ApiError || err instanceof Error ? err.message : 'Não foi possível abrir o checkout no Mercado Pago.');
+      setTimeout(() => scrollToElement(feedbackRef.current), 60);
     }
   }
 
@@ -866,7 +853,7 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
             Escolher ou Renovar Plano (Ciclo de 30 dias)
           </h2>
           <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400">
-            Clique no plano desejado para gerar seu link no Checkout Mercado Pago (aceita Pix, Cartão de Crédito/Débito e Boleto Bancário).
+            Clique no plano desejado para ir direto ao Checkout Seguro do Mercado Pago (aceita Pix, Cartão de Crédito/Débito e Boleto Bancário).
           </p>
         </div>
 
@@ -938,13 +925,17 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
                       : 'bg-[#0F172A] dark:bg-emerald-700 hover:bg-slate-800 dark:hover:bg-emerald-600 text-white'
                   }`}
                 >
-                  <CreditCard className="w-3.5 h-3.5" />
+                  {isCreating ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <CreditCard className="w-4 h-4" />
+                  )}
                   <span>
                     {isCreating
-                      ? 'Gerando Checkout MP...'
+                      ? 'Abrindo Mercado Pago...'
                       : isCurrent
-                        ? 'Renovar via Checkout MP'
-                        : `Assinar ${plan.name} via Checkout MP`}
+                        ? 'Renovar agora'
+                        : `Assinar ${plan.name}`}
                   </span>
                 </button>
               </div>

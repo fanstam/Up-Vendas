@@ -3,6 +3,7 @@ import {
   ArrowRight,
   CheckCircle2,
   CreditCard,
+  Loader2,
   Package,
   ShoppingCart,
   Sparkles,
@@ -36,7 +37,6 @@ export interface PlanUpgradeModalProps {
   plans: Plan[];
   canManageSubscription: boolean;
   onClose: () => void;
-  onUpgradeCheckoutReady: (invoice: SubscriptionInvoice) => void;
   onGoToSubscription: () => void;
 }
 
@@ -96,7 +96,6 @@ export const PlanUpgradeModal: React.FC<PlanUpgradeModalProps> = ({
   plans,
   canManageSubscription,
   onClose,
-  onUpgradeCheckoutReady,
   onGoToSubscription,
 }) => {
   const [loadingPlanId, setLoadingPlanId] = useState<string | null>(null);
@@ -136,26 +135,46 @@ export const PlanUpgradeModal: React.FC<PlanUpgradeModalProps> = ({
   if (!open) return null;
 
   async function handleStartUpgrade(plan: Plan) {
+    if (loadingPlanId) return;
     setCheckoutError('');
     setLoadingPlanId(plan.id);
     try {
-      const res = await apiFetch<{ invoice: SubscriptionInvoice }>('/api/mercadopago/create-checkout', {
+      const res = await apiFetch<{
+        checkoutUrl?: string | null;
+        init_point?: string | null;
+        invoice?: SubscriptionInvoice;
+      }>('/api/mercadopago/create-checkout', {
         method: 'POST',
         body: JSON.stringify({
           companyId: company.id,
           planId: plan.id,
           billingType: 'checkout',
+          operationType: 'upgrade',
         }),
       });
-      onUpgradeCheckoutReady(res.invoice);
+
+      const rawUrl = res.checkoutUrl || res.init_point || res.invoice?.checkout_url || '';
+      let validUrl = '';
+      try {
+        const parsed = new URL(rawUrl);
+        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+          validUrl = parsed.toString();
+        }
+      } catch {
+        validUrl = '';
+      }
+      if (!validUrl) {
+        throw new Error('O Mercado Pago não retornou o link de checkout. Tente novamente.');
+      }
+
+      window.location.href = validUrl;
     } catch (err) {
-      setCheckoutError(
-        err instanceof ApiError
-          ? err.message
-          : 'Não foi possível gerar o checkout de upgrade no Mercado Pago agora.'
-      );
-    } finally {
       setLoadingPlanId(null);
+      setCheckoutError(
+        err instanceof ApiError || err instanceof Error
+          ? err.message
+          : 'Não foi possível abrir o checkout de upgrade no Mercado Pago agora.'
+      );
     }
   }
 
@@ -315,8 +334,12 @@ export const PlanUpgradeModal: React.FC<PlanUpgradeModalProps> = ({
                       onClick={() => void handleStartUpgrade(plan)}
                       className="mt-5 w-full py-2.5 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                     >
-                      <CreditCard className="w-4 h-4" />
-                      <span>{isBusy ? 'Gerando Checkout MP...' : `Fazer Upgrade para ${plan.name}`}</span>
+                      {isBusy ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <CreditCard className="w-4 h-4" />
+                      )}
+                      <span>{isBusy ? 'Abrindo Mercado Pago...' : `Fazer Upgrade para ${plan.name}`}</span>
                     </button>
                   </div>
                 );

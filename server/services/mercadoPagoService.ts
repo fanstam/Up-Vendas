@@ -13,6 +13,7 @@ import {
 import { type WebhookTransitionResult, subscriptionStore } from './subscriptionStore.js';
 
 export type BillingType = 'pix' | 'checkout' | 'recurring';
+export type CheckoutOperationType = 'subscription' | 'renewal' | 'upgrade';
 
 export class MercadoPagoError extends Error {
   status: number;
@@ -390,9 +391,10 @@ export async function createMercadoPagoCharge(params: {
   company: Company;
   plan: Plan;
   billingType: BillingType;
+  operationType?: CheckoutOperationType;
   req: Request;
 }): Promise<SubscriptionInvoice> {
-  const { company, plan, billingType, req } = params;
+  const { company, plan, billingType, operationType = 'subscription', req } = params;
   if (!isValidEntityId(company.id) || !isValidEntityId(plan.id)) {
     throw new MercadoPagoError('Identificadores da empresa ou plano inválidos.', 400);
   }
@@ -589,6 +591,7 @@ export async function createMercadoPagoCharge(params: {
       empresa_id: company.id,
       plan_id: plan.id,
       invoice_id: invoiceId,
+      operation_type: operationType,
     },
   };
   if (canSendWebhookUrl) {
@@ -610,6 +613,19 @@ export async function createMercadoPagoCharge(params: {
     body: JSON.stringify(prefBody),
   });
 
+  const isSandboxToken = getAccessToken().startsWith('TEST-');
+  const checkoutUrl = sanitizeHttpsUrl(
+    isSandboxToken
+      ? mpPref.sandbox_init_point || mpPref.init_point
+      : mpPref.init_point || mpPref.sandbox_init_point
+  );
+  if (!checkoutUrl) {
+    throw new MercadoPagoError(
+      'O Mercado Pago não retornou a URL de pagamento (init_point). Verifique as credenciais e tente novamente.',
+      502
+    );
+  }
+
   return subscriptionStore.createInvoice({
     id: invoiceId,
     companyId: company.id,
@@ -620,7 +636,7 @@ export async function createMercadoPagoCharge(params: {
     status: 'pending',
     mpPreferenceId: mpPref.id ? String(mpPref.id) : '',
     externalReference,
-    checkoutUrl: sanitizeHttpsUrl(mpPref.init_point || mpPref.sandbox_init_point),
+    checkoutUrl,
   });
 }
 

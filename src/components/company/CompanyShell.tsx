@@ -8,6 +8,7 @@ import {
   CloudUpload,
   CreditCard,
   LayoutDashboard,
+  Loader2,
   LogOut,
   Menu,
   Moon,
@@ -144,7 +145,6 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
 
   const [planUsage, setPlanUsage] = useState<PlanUsageSummary | null>(null);
   const [availablePlans, setAvailablePlans] = useState<Plan[]>([]);
-  const [preloadedInvoice, setPreloadedInvoice] = useState<SubscriptionInvoice | null>(null);
   const [renewingNow, setRenewingNow] = useState(false);
   const [renewalError, setRenewalError] = useState('');
   const [expiryBannerDismissed, setExpiryBannerDismissed] = useState(false);
@@ -198,28 +198,52 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
   }, [company.subscription_status, daysRemaining, expiryBannerDismissed]);
 
   async function handleRenewNow() {
-    if (!canManageSubscription) return;
+    if (!canManageSubscription || renewingNow) return;
+    const targetPlanId = (company.plan_id || availablePlans[0]?.id || '').trim();
+    if (!targetPlanId) {
+      setRenewalError('Plano atual não identificado. Acesse Assinatura e Planos para selecionar um plano.');
+      return;
+    }
+
     setRenewingNow(true);
     setRenewalError('');
     try {
-      const res = await apiFetch<{ invoice: SubscriptionInvoice }>('/api/mercadopago/create-checkout', {
+      const res = await apiFetch<{
+        checkoutUrl?: string | null;
+        init_point?: string | null;
+        invoice?: SubscriptionInvoice;
+      }>('/api/mercadopago/create-checkout', {
         method: 'POST',
         body: JSON.stringify({
           companyId: company.id,
-          planId: company.plan_id,
+          planId: targetPlanId,
           billingType: 'checkout',
+          operationType: 'renewal',
         }),
       });
-      setPreloadedInvoice(res.invoice);
-      setActiveTab('subscription');
+
+      const rawUrl = res.checkoutUrl || res.init_point || res.invoice?.checkout_url || '';
+      let validUrl = '';
+      try {
+        const parsed = new URL(rawUrl);
+        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+          validUrl = parsed.toString();
+        }
+      } catch {
+        validUrl = '';
+      }
+      if (!validUrl) {
+        throw new Error('O Mercado Pago não retornou o link de pagamento. Tente novamente.');
+      }
+
+      window.location.href = validUrl;
     } catch (err) {
-      setRenewalError(
-        err instanceof ApiError
-          ? err.message
-          : 'Não foi possível gerar o link de renovação no Mercado Pago agora.'
-      );
-    } finally {
       setRenewingNow(false);
+      setRenewalError(
+        err instanceof ApiError || err instanceof Error
+          ? err.message
+          : 'Não foi possível abrir o checkout de renovação no Mercado Pago agora.'
+      );
     }
   }
 
@@ -501,8 +525,12 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
                       onClick={() => void handleRenewNow()}
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold whitespace-nowrap cursor-pointer shadow-xs"
                     >
-                      <CreditCard className="w-3.5 h-3.5" />
-                      <span>{renewingNow ? 'Gerando checkout...' : 'Renovar agora'}</span>
+                      {renewingNow ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <CreditCard className="w-3.5 h-3.5" />
+                      )}
+                      <span>{renewingNow ? 'Abrindo Mercado Pago...' : 'Renovar agora'}</span>
                     </button>
                   )}
                   {daysRemaining !== null && daysRemaining > 0 && company.subscription_status !== 'past_due' && (
@@ -584,8 +612,6 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
                 }}
                 mpReturn={mpReturn}
                 onClearMpReturn={onClearMpReturn}
-                preloadedInvoice={preloadedInvoice}
-                onClearPreloadedInvoice={() => setPreloadedInvoice(null)}
               />
             )}
             {effectiveTab === 'settings' && (
@@ -610,11 +636,6 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
         plans={availablePlans}
         canManageSubscription={canManageSubscription}
         onClose={() => setUpgradeModal((prev) => ({ ...prev, open: false }))}
-        onUpgradeCheckoutReady={(invoice) => {
-          setUpgradeModal((prev) => ({ ...prev, open: false }));
-          setPreloadedInvoice(invoice);
-          setActiveTab('subscription');
-        }}
         onGoToSubscription={() => setActiveTab('subscription')}
       />
     </div>
