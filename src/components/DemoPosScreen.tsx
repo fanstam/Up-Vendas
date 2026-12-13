@@ -68,6 +68,11 @@ export const DemoPosScreen: React.FC<DemoPosScreenProps> = ({
       <div className="no-print border-b border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/60 px-4 sm:px-6 lg:px-8 py-3">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
+            <img
+              src="/logo.jpg"
+              alt="Up Vendas"
+              className="w-8 h-8 rounded-lg object-cover border border-emerald-200 dark:border-emerald-800 shadow-xs shrink-0"
+            />
             <button
               type="button"
               onClick={onExitDemo}

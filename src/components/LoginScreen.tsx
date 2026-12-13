@@ -363,9 +363,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       <header className="sticky top-0 z-30 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xs">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-6">
           <a href="#topo" className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
-            <div className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center font-display font-bold text-sm shadow-xs">
-              UP
-            </div>
+            <img
+              src="/logo.jpg"
+              alt="Up Vendas"
+              className="w-9 h-9 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shadow-xs shrink-0"
+            />
             <span className="font-display font-extrabold text-lg tracking-tight text-[#0F172A] dark:text-white">
               Up Vendas
             </span>
@@ -654,6 +656,22 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
             {/* Login Panel */}
             <div className="lg:col-span-5 p-7 sm:p-8 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col justify-center">
+              <div className="flex items-center gap-3 mb-5 pb-4 border-b border-slate-200 dark:border-slate-800">
+                <img
+                  src="/logo.jpg"
+                  alt="Up Vendas"
+                  className="w-10 h-10 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shadow-xs shrink-0"
+                />
+                <div className="min-w-0">
+                  <div className="font-display font-extrabold text-base text-[#0F172A] dark:text-white truncate">
+                    Up Vendas
+                  </div>
+                  <div className="text-xs font-medium text-[#334155] dark:text-slate-400 truncate">
+                    Acesso ao Sistema PDV &amp; Gestão
+                  </div>
+                </div>
+              </div>
+
               <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg mb-6">
                 <button
                   type="button"
@@ -1109,6 +1127,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-4">
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4 text-xs sm:text-sm text-[#334155] dark:text-slate-300">
             <div className="flex items-center gap-2.5">
+              <img
+                src="/logo.jpg"
+                alt="Up Vendas"
+                className="w-6 h-6 rounded-md object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+              />
               <span className="font-display font-bold text-[#0F172A] dark:text-slate-100">Up Vendas</span>
               <span>· Sistema PDV e Gestão Comercial</span>
             </div>

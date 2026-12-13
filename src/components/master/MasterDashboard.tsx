@@ -635,9 +635,11 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
       {/* Sidebar Desktop */}
       <aside className="hidden lg:flex lg:w-64 lg:flex-col border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0">
         <div className="h-16 px-5 flex items-center gap-3 border-b border-slate-200 dark:border-slate-800">
-          <div className="w-8 h-8 rounded-lg bg-[#0F172A] dark:bg-emerald-700 text-white flex items-center justify-center font-display font-bold text-sm">
-            UP
-          </div>
+          <img
+            src="/logo.jpg"
+            alt="Up Vendas"
+            className="w-9 h-9 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shadow-xs shrink-0"
+          />
           <div className="min-w-0">
             <div className="font-display font-extrabold text-sm text-[#0F172A] dark:text-slate-100 truncate">
               Up Vendas
@@ -688,7 +690,16 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
           <div className="fixed inset-0 bg-black/50" onClick={() => setMobileMenuOpen(false)} />
           <div className="relative w-64 bg-white dark:bg-slate-900 h-full flex flex-col border-r border-slate-200 dark:border-slate-800 z-10">
             <div className="h-16 px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
-              <span className="font-display font-extrabold text-sm text-[#0F172A] dark:text-slate-100">Up Vendas</span>
+              <div className="flex items-center gap-2.5 min-w-0">
+                <img
+                  src="/logo.jpg"
+                  alt="Up Vendas"
+                  className="w-7 h-7 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                />
+                <span className="font-display font-extrabold text-sm text-[#0F172A] dark:text-slate-100 truncate">
+                  Up Vendas
+                </span>
+              </div>
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
@@ -743,6 +754,11 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
             >
               <Menu className="w-4 h-4" />
             </button>
+            <img
+              src="/logo.jpg"
+              alt="Up Vendas"
+              className="lg:hidden w-7 h-7 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+            />
             <div className="text-sm font-semibold text-[#334155] dark:text-slate-400 truncate">
               Painel Master <span aria-hidden="true">/</span>{' '}
               <span className="text-[#0F172A] dark:text-slate-100 font-bold">

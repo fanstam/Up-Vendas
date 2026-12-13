@@ -171,8 +171,13 @@ export default function App() {
 
   if (restoringSession) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] dark:bg-slate-950 text-[#334155] dark:text-slate-300 text-base font-medium">
-        Restaurando sessão do Up Vendas...
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-[#F8FAFC] dark:bg-slate-950 text-[#334155] dark:text-slate-300 text-base font-medium">
+        <img
+          src="/logo.jpg"
+          alt="Up Vendas"
+          className="w-12 h-12 rounded-xl object-cover border border-slate-200 dark:border-slate-800 shadow-sm"
+        />
+        <span>Restaurando sessão do Up Vendas...</span>
       </div>
     );
   }

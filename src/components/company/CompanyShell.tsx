@@ -305,6 +305,16 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
               <LogOut className="w-4 h-4" />
               <span>Encerrar Sessão</span>
             </button>
+            <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center gap-2">
+              <img
+                src="/logo.jpg"
+                alt="Up Vendas"
+                className="w-6 h-6 rounded-md object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+              />
+              <span className="text-xs font-bold text-[#334155] dark:text-slate-400 truncate">
+                Up Vendas · Sistema PDV
+              </span>
+            </div>
           </div>
         </aside>
 
@@ -314,9 +324,16 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
             <div className="fixed inset-0 bg-black/50" onClick={() => setMobileMenuOpen(false)} />
             <div className="relative w-68 bg-white dark:bg-slate-900 h-full flex flex-col border-r border-slate-200 dark:border-slate-800 z-10">
               <div className="h-16 px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
-                <span className="font-display font-extrabold text-sm text-[#0F172A] dark:text-slate-100 truncate">
-                  {company.trade_name}
-                </span>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <img
+                    src="/logo.jpg"
+                    alt="Up Vendas"
+                    className="w-7 h-7 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                  />
+                  <span className="font-display font-extrabold text-sm text-[#0F172A] dark:text-slate-100 truncate">
+                    {company.trade_name}
+                  </span>
+                </div>
                 <button
                   type="button"
                   onClick={() => setMobileMenuOpen(false)}
@@ -375,6 +392,11 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
               >
                 <Menu className="w-4 h-4" />
               </button>
+              <img
+                src="/logo.jpg"
+                alt="Up Vendas"
+                className="w-7 h-7 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+              />
               <div className="text-sm sm:text-base font-semibold text-[#334155] dark:text-slate-400 truncate">
                 {company.trade_name} <span aria-hidden="true">/</span>{' '}
                 <span className="text-[#0F172A] dark:text-slate-100 font-extrabold">{currentTabLabel}</span>
