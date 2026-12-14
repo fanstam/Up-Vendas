@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { ApiError, apiFetch, formatBRL, formatDateTime, formatShortDate } from '../../lib/api';
 import { formatCompactLimit, getLimitStatus, UNLIMITED_PLAN_LIMIT } from '../../lib/planLimits';
 import type { Company, PlanLimitResource, PlanUsageSummary } from '../../types/pos';
+import { CompanyLogo } from '../CompanyLogo';
 
 interface OverviewViewProps {
   company: Company;
@@ -123,15 +124,24 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
     <div className="space-y-6">
       {/* Quick Action Banner */}
       <div className="p-5 sm:p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
-        <div>
-          <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[#0F172A] dark:text-slate-100">
-            {company.trade_name}
-          </h1>
-          <p className="text-sm font-medium text-[#334155] dark:text-slate-300 mt-1">
-            {data.activeRegister
-              ? `Caixa aberto por ${data.activeRegister.user_name} · Saldo esperado em dinheiro: ${formatBRL(data.activeRegister.expected_amount)}`
-              : 'Nenhum caixa aberto no momento. Abra o caixa para registrar vendas em dinheiro.'}
-          </p>
+        <div className="flex items-center gap-3.5 min-w-0">
+          <CompanyLogo
+            logoUrl={company.logo_url}
+            logoInitials={company.logo_initials}
+            tradeName={company.trade_name}
+            themeColor={company.theme_color}
+            size="lg"
+          />
+          <div className="min-w-0">
+            <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[#0F172A] dark:text-slate-100 truncate">
+              {company.trade_name}
+            </h1>
+            <p className="text-sm font-medium text-[#334155] dark:text-slate-300 mt-1">
+              {data.activeRegister
+                ? `Caixa aberto por ${data.activeRegister.user_name} · Saldo esperado em dinheiro: ${formatBRL(data.activeRegister.expected_amount)}`
+                : 'Nenhum caixa aberto no momento. Abra o caixa para registrar vendas em dinheiro.'}
+            </p>
+          </div>
         </div>
         <div className="flex items-center gap-3 shrink-0">
           <button

@@ -12,6 +12,7 @@ import {
 } from '../auth.js';
 import { FULL_PERMISSIONS, db, logAudit, mapCompanyRow, mapPlanRow, mapUserRow } from '../db.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { sanitizeCompanyLogoInput } from '../utils/companyLogo.js';
 
 export const companyRouter = Router();
 
@@ -2205,6 +2206,15 @@ companyRouter.patch(
       typeof req.body?.logo_initials === 'string' && req.body.logo_initials.trim()
         ? req.body.logo_initials.trim().slice(0, 3).toUpperCase()
         : current.logo_initials;
+    let logo_url = current.logo_url || '';
+    if (req.body?.logo_url !== undefined) {
+      const logoCheck = sanitizeCompanyLogoInput(req.body.logo_url);
+      if (logoCheck.ok === false) {
+        res.status(400).json({ error: logoCheck.error });
+        return;
+      }
+      logo_url = logoCheck.value;
+    }
     const receipt_footer =
       typeof req.body?.receipt_footer === 'string' ? req.body.receipt_footer.trim() : current.receipt_footer;
     const payment_methods = Array.isArray(req.body?.payment_methods)
@@ -2218,7 +2228,7 @@ companyRouter.patch(
     await db.run(
       `UPDATE companies
        SET name = ?, trade_name = ?, document = ?, phone = ?, email = ?, address = ?, segment = ?,
-           theme_color = ?, logo_initials = ?, receipt_footer = ?, payment_methods_json = ?, sidebar_order_json = ?, niche_settings_json = ?
+           theme_color = ?, logo_initials = ?, logo_url = ?, receipt_footer = ?, payment_methods_json = ?, sidebar_order_json = ?, niche_settings_json = ?
        WHERE id = ?`,
       name,
       trade_name,
@@ -2229,6 +2239,7 @@ companyRouter.patch(
       segment,
       theme_color,
       logo_initials,
+      logo_url,
       receipt_footer,
       JSON.stringify(payment_methods),
       JSON.stringify(sidebar_order),

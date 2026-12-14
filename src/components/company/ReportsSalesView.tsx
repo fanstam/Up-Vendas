@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ApiError, apiFetch, downloadCsv, formatBRL, formatDateTime } from '../../lib/api';
 import { buildWhatsAppUrl, formatSaleWhatsAppText } from '../../lib/whatsappReceipt';
 import type { Company, Customer, Sale } from '../../types/pos';
+import { CompanyReceiptLogo } from '../CompanyLogo';
 
 interface ReportsSalesViewProps {
   company: Company;
@@ -345,6 +346,7 @@ export const ReportsSalesView: React.FC<ReportsSalesViewProps> = ({ company }) =
               }`}
             >
               <div className="text-center border-b border-dashed border-slate-300 dark:border-slate-700 pb-2">
+                <CompanyReceiptLogo logoUrl={company.logo_url} tradeName={company.trade_name} />
                 <div className="font-bold text-sm">{company.trade_name}</div>
                 {company.document && <div>CNPJ/CPF: {company.document}</div>}
                 {company.address && <div>{company.address}</div>}

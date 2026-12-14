@@ -689,6 +689,7 @@ export async function initSchema(): Promise<void> {
         features_json TEXT NOT NULL,
         theme_color TEXT NOT NULL DEFAULT '#0f766e',
         logo_initials TEXT NOT NULL DEFAULT 'PD',
+        logo_url TEXT NOT NULL DEFAULT '',
         payment_methods_json TEXT NOT NULL,
         receipt_footer TEXT NOT NULL DEFAULT 'Obrigado pela preferência!',
         sidebar_order_json TEXT NOT NULL,
@@ -1013,6 +1014,9 @@ async function ensureSubscriptionColumns(): Promise<void> {
   }
   if (!existing.has('subscription_synced_at')) {
     await db.exec('ALTER TABLE companies ADD COLUMN subscription_synced_at TEXT');
+  }
+  if (!existing.has('logo_url')) {
+    await db.exec("ALTER TABLE companies ADD COLUMN logo_url TEXT NOT NULL DEFAULT ''");
   }
 
   await db.run(
@@ -1595,6 +1599,7 @@ export function mapCompanyRow(row: Record<string, unknown>): Company {
     features,
     theme_color: String(row.theme_color || '#0f766e'),
     logo_initials: String(row.logo_initials || 'PD'),
+    logo_url: typeof row.logo_url === 'string' ? row.logo_url : '',
     payment_methods: paymentMethods,
     receipt_footer: String(row.receipt_footer || ''),
     sidebar_order: sidebarOrder,

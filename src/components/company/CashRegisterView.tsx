@@ -17,6 +17,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ApiError, apiFetch, formatBRL, formatDateTime } from '../../lib/api';
 import { type CashClosingReport, downloadCashClosingPdf } from '../../lib/cashClosingPdf';
 import type { CashMovement, CashRegister, Company, CompanyUser } from '../../types/pos';
+import { CompanyReceiptLogo } from '../CompanyLogo';
 
 interface CashRegisterViewProps {
   company: Company;
@@ -961,6 +962,7 @@ export const CashRegisterView: React.FC<CashRegisterViewProps> = ({ company, cur
 
             <div className="p-4 rounded-lg bg-[#F8FAFC] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 font-mono text-xs text-[#0F172A] dark:text-slate-100 space-y-3 print:bg-white print:border-slate-300 print:text-black">
               <div className="text-center border-b border-dashed border-slate-300 dark:border-slate-700 pb-3">
+                <CompanyReceiptLogo logoUrl={company.logo_url} tradeName={company.trade_name} />
                 <div className="font-bold text-sm">{company.trade_name}</div>
                 {company.document && <div>CNPJ/CPF: {company.document}</div>}
                 {company.address && <div>{company.address}</div>}

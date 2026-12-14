@@ -29,6 +29,8 @@ import {
 import React, { useCallback, useEffect, useState } from 'react';
 import { useFirebase } from '../../contexts/FirebaseContext';
 import { ApiError, apiFetch, formatBRL, formatDateTime, formatShortDate } from '../../lib/api';
+import { CompanyLogo } from '../CompanyLogo';
+import { CompanyLogoField } from '../CompanyLogoField';
 import {
   UNLIMITED_PLAN_LIMIT,
   formatCompactLimit,
@@ -195,6 +197,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
   const [cMaxUsers, setCMaxUsers] = useState(3);
   const [cMaxProducts, setCMaxProducts] = useState(1000);
   const [cThemeColor, setCThemeColor] = useState('#0f766e');
+  const [cLogoUrl, setCLogoUrl] = useState('');
   const [cOwnerName, setCOwnerName] = useState('');
   const [cUsername, setCUsername] = useState('');
   const [cPassword, setCPassword] = useState('');
@@ -320,6 +323,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
     setCMaxUsers(defaultPlan?.max_users || 3);
     setCMaxProducts(defaultPlan?.max_products || 1000);
     setCThemeColor('#0f766e');
+    setCLogoUrl('');
     setCOwnerName('');
     setCUsername('');
     setCPassword('');
@@ -353,6 +357,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
     setCMaxUsers(comp.max_users);
     setCMaxProducts(comp.max_products);
     setCThemeColor(comp.theme_color);
+    setCLogoUrl(comp.logo_url || '');
     setCFeatures({ ...comp.features });
     setCompanyModalOpen(true);
   }
@@ -387,6 +392,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
             max_users: Number(cMaxUsers),
             max_products: Number(cMaxProducts),
             theme_color: cThemeColor,
+            logo_url: cLogoUrl.trim(),
             features: cFeatures,
           }),
         });
@@ -409,6 +415,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
             max_users: Number(cMaxUsers),
             max_products: Number(cMaxProducts),
             theme_color: cThemeColor,
+            logo_url: cLogoUrl.trim(),
             features: cFeatures,
             owner_name: cOwnerName || 'Administrador',
             username: cUsername || undefined,
@@ -1049,12 +1056,13 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                           <tr key={comp.id} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40">
                             <td className="py-3.5 px-5">
                               <div className="flex items-center gap-3">
-                                <div
-                                  style={{ backgroundColor: comp.theme_color }}
-                                  className="w-9 h-9 rounded-lg text-white font-display font-bold text-xs flex items-center justify-center shrink-0"
-                                >
-                                  {comp.logo_initials}
-                                </div>
+                                <CompanyLogo
+                                  logoUrl={comp.logo_url}
+                                  logoInitials={comp.logo_initials}
+                                  tradeName={comp.trade_name}
+                                  themeColor={comp.theme_color}
+                                  size="md"
+                                />
                                 <div className="min-w-0">
                                   <div className="font-bold text-[#0F172A] dark:text-slate-100 truncate">
                                     {comp.trade_name}
@@ -1454,6 +1462,23 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
             </div>
 
             <form onSubmit={handleSaveCompany} className="mt-5 space-y-5">
+              <CompanyLogoField
+                logoUrl={cLogoUrl}
+                logoInitials={
+                  editingCompany?.logo_initials ||
+                  cTradeName
+                    .split(/\s+/)
+                    .filter(Boolean)
+                    .slice(0, 2)
+                    .map((w) => w[0]?.toUpperCase() || '')
+                    .join('') ||
+                  'PD'
+                }
+                tradeName={cTradeName || 'Nova Empresa'}
+                themeColor={cThemeColor}
+                onChange={setCLogoUrl}
+              />
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Nome Fantasia *</label>
@@ -1712,15 +1737,26 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
         <div className="fixed inset-0 z-50 flex justify-end bg-black/50">
           <div className="w-full max-w-xl bg-white dark:bg-slate-900 h-full overflow-y-auto border-l border-slate-200 dark:border-slate-800 p-6 space-y-6 shadow-2xl">
             <div className="flex items-start justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
-              <div>
-                <h3 className="font-display text-xl font-extrabold text-[#0F172A] dark:text-slate-100">{detailsDrawer.company.trade_name}</h3>
-                <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400">
-                  {SEGMENT_LABELS[detailsDrawer.company.segment]} · Plano {detailsDrawer.company.plan_name} ·{' '}
-                  {SUBSCRIPTION_META[detailsDrawer.company.subscription_status || 'active'].label}
-                  {detailsDrawer.company.subscription_expires_at
-                    ? ` (até ${formatShortDate(detailsDrawer.company.subscription_expires_at)})`
-                    : ''}
-                </p>
+              <div className="flex items-center gap-3 min-w-0">
+                <CompanyLogo
+                  logoUrl={detailsDrawer.company.logo_url}
+                  logoInitials={detailsDrawer.company.logo_initials}
+                  tradeName={detailsDrawer.company.trade_name}
+                  themeColor={detailsDrawer.company.theme_color}
+                  size="lg"
+                />
+                <div className="min-w-0">
+                  <h3 className="font-display text-xl font-extrabold text-[#0F172A] dark:text-slate-100 truncate">
+                    {detailsDrawer.company.trade_name}
+                  </h3>
+                  <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400">
+                    {SEGMENT_LABELS[detailsDrawer.company.segment]} · Plano {detailsDrawer.company.plan_name} ·{' '}
+                    {SUBSCRIPTION_META[detailsDrawer.company.subscription_status || 'active'].label}
+                    {detailsDrawer.company.subscription_expires_at
+                      ? ` (até ${formatShortDate(detailsDrawer.company.subscription_expires_at)})`
+                      : ''}
+                  </p>
+                </div>
               </div>
               <button type="button" onClick={() => setDetailsDrawer(null)} className="p-1.5 text-[#334155] dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-slate-100 cursor-pointer">
                 <X className="w-5 h-5" />

@@ -114,6 +114,7 @@ export interface Company {
   features: FeatureFlags;
   theme_color: string;
   logo_initials: string;
+  logo_url?: string;
   payment_methods: string[];
   receipt_footer: string;
   sidebar_order: SidebarConfigItem[];

@@ -10,6 +10,7 @@ import {
   SEGMENT_LABELS,
   type SidebarConfigItem,
 } from '../../types/pos';
+import { CompanyLogoField } from '../CompanyLogoField';
 import { LegalPoliciesModal } from '../LegalPoliciesModal';
 
 interface SettingsViewProps {
@@ -45,6 +46,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [segment, setSegment] = useState<BusinessSegment>(company.segment);
   const [themeColor, setThemeColor] = useState(company.theme_color);
   const [logoInitials, setLogoInitials] = useState(company.logo_initials);
+  const [logoUrl, setLogoUrl] = useState(company.logo_url || '');
   const [receiptFooter, setReceiptFooter] = useState(company.receipt_footer);
   const [paymentMethods, setPaymentMethods] = useState<string[]>(company.payment_methods);
   const [newPayment, setNewPayment] = useState('');
@@ -134,6 +136,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           segment,
           theme_color: themeColor,
           logo_initials: logoInitials,
+          logo_url: logoUrl.trim(),
           receipt_footer: receiptFooter,
           payment_methods: paymentMethods,
           sidebar_order: sidebarOrder,
@@ -281,6 +284,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <h2 className="font-display text-base font-extrabold text-[#0F172A] dark:text-slate-100">
           Identidade Visual e Dados da Empresa
         </h2>
+
+        <CompanyLogoField
+          logoUrl={logoUrl}
+          logoInitials={logoInitials}
+          tradeName={tradeName}
+          themeColor={themeColor}
+          onChange={setLogoUrl}
+        />
+
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           <div>
             <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Nome Fantasia *</label>

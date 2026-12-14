@@ -38,6 +38,7 @@ import {
   type SubscriptionInvoice,
   SEGMENT_LABELS,
 } from '../../types/pos';
+import { CompanyLogo } from '../CompanyLogo';
 import { FullscreenButton } from '../FullscreenButton';
 import { PWAInstallButton } from '../PWAInstallButton';
 import { CashRegisterView } from './CashRegisterView';
@@ -276,12 +277,13 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
         {/* Desktop Sidebar */}
         <aside className="hidden lg:flex lg:w-64 lg:flex-col border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0 no-print">
           <div className="h-16 px-5 flex items-center gap-3 border-b border-slate-200 dark:border-slate-800">
-            <div
-              style={{ backgroundColor: company.theme_color }}
-              className="w-9 h-9 rounded-lg text-white flex items-center justify-center font-display font-extrabold text-sm shrink-0 shadow-xs"
-            >
-              {company.logo_initials}
-            </div>
+            <CompanyLogo
+              logoUrl={company.logo_url}
+              logoInitials={company.logo_initials}
+              tradeName={company.trade_name}
+              themeColor={company.theme_color}
+              size="md"
+            />
             <div className="min-w-0">
               <div className="font-display font-extrabold text-sm text-[#0F172A] dark:text-slate-100 truncate">
                 {company.trade_name}
@@ -349,10 +351,12 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
             <div className="relative w-68 bg-white dark:bg-slate-900 h-full flex flex-col border-r border-slate-200 dark:border-slate-800 z-10">
               <div className="h-16 px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <img
-                    src="/logo.jpg"
-                    alt="Up Vendas"
-                    className="w-7 h-7 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                  <CompanyLogo
+                    logoUrl={company.logo_url}
+                    logoInitials={company.logo_initials}
+                    tradeName={company.trade_name}
+                    themeColor={company.theme_color}
+                    size="sm"
                   />
                   <span className="font-display font-extrabold text-sm text-[#0F172A] dark:text-slate-100 truncate">
                     {company.trade_name}
@@ -390,7 +394,7 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
                   );
                 })}
               </nav>
-              <div className="p-4 border-t border-slate-200 dark:border-slate-800">
+              <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
                 <button
                   type="button"
                   onClick={onLogout}
@@ -399,6 +403,16 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
                   <LogOut className="w-4 h-4" />
                   <span>Sair</span>
                 </button>
+                <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center gap-2">
+                  <img
+                    src="/logo.jpg"
+                    alt="Up Vendas"
+                    className="w-6 h-6 rounded-md object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                  />
+                  <span className="text-xs font-bold text-[#334155] dark:text-slate-400 truncate">
+                    Up Vendas · Sistema PDV
+                  </span>
+                </div>
               </div>
             </div>
           </div>
@@ -416,10 +430,12 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
               >
                 <Menu className="w-4 h-4" />
               </button>
-              <img
-                src="/logo.jpg"
-                alt="Up Vendas"
-                className="w-7 h-7 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+              <CompanyLogo
+                logoUrl={company.logo_url}
+                logoInitials={company.logo_initials}
+                tradeName={company.trade_name}
+                themeColor={company.theme_color}
+                size="sm"
               />
               <div className="text-sm sm:text-base font-semibold text-[#334155] dark:text-slate-400 truncate">
                 {company.trade_name} <span aria-hidden="true">/</span>{' '}

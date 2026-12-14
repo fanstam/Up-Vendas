@@ -42,10 +42,23 @@ export function downloadCashClosingPdf(company: Company, report: CashClosingRepo
   };
 
   // Header
+  let headerTextX = margin;
+  const rawLogo = (company.logo_url || '').trim();
+  const dataMatch = /^data:image\/(png|jpe?g);base64,/i.exec(rawLogo);
+  if (dataMatch) {
+    try {
+      const imgType = dataMatch[1].toLowerCase() === 'png' ? 'PNG' : 'JPEG';
+      doc.addImage(rawLogo, imgType, margin, y - 4, 12, 12);
+      headerTextX = margin + 15;
+    } catch {
+      headerTextX = margin;
+    }
+  }
+
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(15);
   doc.setTextColor(15, 23, 42);
-  doc.text(company.trade_name || 'Empresa', margin, y);
+  doc.text(company.trade_name || 'Empresa', headerTextX, y);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
@@ -59,9 +72,12 @@ export function downloadCashClosingPdf(company: Company, report: CashClosingRepo
     .filter(Boolean)
     .join(' | ');
   if (companyMeta) {
-    const metaLines = doc.splitTextToSize(companyMeta, contentWidth);
-    doc.text(metaLines, margin, y);
+    const metaLines = doc.splitTextToSize(companyMeta, pageWidth - margin - headerTextX);
+    doc.text(metaLines, headerTextX, y);
     y += metaLines.length * 4;
+  }
+  if (headerTextX > margin && y < 28) {
+    y = 28;
   }
 
   y += 2;

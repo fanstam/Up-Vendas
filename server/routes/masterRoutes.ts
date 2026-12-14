@@ -22,6 +22,7 @@ import {
   mapUserRow,
 } from '../db.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { sanitizeCompanyLogoInput } from '../utils/companyLogo.js';
 
 export const masterRouter = Router();
 masterRouter.use(requireAuth, requireMaster);
@@ -298,6 +299,12 @@ masterRouter.post(
     const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
     const address = typeof req.body?.address === 'string' ? req.body.address.trim() : '';
     const theme_color = typeof req.body?.theme_color === 'string' ? req.body.theme_color.trim() : '#0f766e';
+    const logoCheck = sanitizeCompanyLogoInput(req.body?.logo_url);
+    if (logoCheck.ok === false) {
+      res.status(400).json({ error: logoCheck.error });
+      return;
+    }
+    const logo_url = logoCheck.value;
 
     const owner_name = typeof req.body?.owner_name === 'string' && req.body.owner_name.trim() ? req.body.owner_name.trim() : 'Administrador';
     const rawUsername = typeof req.body?.username === 'string' ? req.body.username.trim().toLowerCase() : '';
@@ -360,9 +367,9 @@ masterRouter.post(
         `INSERT INTO companies (
           id, name, trade_name, document, segment, email, phone, address, status, plan_id,
           subscription_status, subscription_expires_at,
-          max_users, max_products, features_json, theme_color, logo_initials,
+          max_users, max_products, features_json, theme_color, logo_initials, logo_url,
           payment_methods_json, receipt_footer, sidebar_order_json, niche_settings_json, last_access_at, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
         companyId,
         name,
         trade_name,
@@ -378,6 +385,7 @@ masterRouter.post(
         JSON.stringify(features),
         theme_color,
         initials,
+        logo_url,
         JSON.stringify(['Dinheiro', 'PIX', 'Cartão de Crédito', 'Cartão de Débito']),
         `${trade_name} · Obrigado pela preferência!`,
         JSON.stringify(DEFAULT_SIDEBAR_ORDER),
@@ -464,6 +472,15 @@ masterRouter.patch(
       req.body?.max_products !== undefined ? Math.max(10, Number(req.body.max_products)) : current.max_products;
     const features = req.body?.features ? { ...current.features, ...req.body.features } : current.features;
     const theme_color = typeof req.body?.theme_color === 'string' ? req.body.theme_color : current.theme_color;
+    let logo_url = current.logo_url || '';
+    if (req.body?.logo_url !== undefined) {
+      const logoCheck = sanitizeCompanyLogoInput(req.body.logo_url);
+      if (logoCheck.ok === false) {
+        res.status(400).json({ error: logoCheck.error });
+        return;
+      }
+      logo_url = logoCheck.value;
+    }
 
     const allowedSubStatuses = new Set(['active', 'trial', 'pending', 'past_due', 'cancelled']);
     const requestedSubStatus =
@@ -505,7 +522,7 @@ masterRouter.patch(
        SET name = ?, trade_name = ?, document = ?, segment = ?, email = ?, phone = ?, address = ?,
            status = ?, plan_id = ?, subscription_status = ?, subscription_expires_at = ?,
            subscription_synced_at = CASE WHEN ? = 1 THEN NULL ELSE subscription_synced_at END,
-           max_users = ?, max_products = ?, features_json = ?, theme_color = ?
+           max_users = ?, max_products = ?, features_json = ?, theme_color = ?, logo_url = ?
        WHERE id = ?`,
       name,
       trade_name,
@@ -523,6 +540,7 @@ masterRouter.patch(
       max_products,
       JSON.stringify(features),
       theme_color,
+      logo_url,
       id
     );
 
