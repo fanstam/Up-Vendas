@@ -17,7 +17,8 @@ import { UNLIMITED_PLAN_LIMIT } from '../src/lib/planLimits.js';
 import { hashPassword, hasEnvSessionSecret, setPersistedSessionSecret } from './auth.js';
 import { safeLogInfo, safeLogWarn } from './utils/safeLog.js';
 
-const CURRENT_SCHEMA_VERSION = 4;
+const CURRENT_SCHEMA_VERSION = 5;
+let companyLogoColumnReady = false;
 
 export class DatabaseConfigError extends Error {
   status: number;
@@ -638,6 +639,7 @@ export async function initSchema(): Promise<void> {
             await ensurePersistedSessionSecret();
           }
         }
+        await ensureCompanyLogoColumn();
         return;
       }
     } catch {
@@ -1015,9 +1017,7 @@ async function ensureSubscriptionColumns(): Promise<void> {
   if (!existing.has('subscription_synced_at')) {
     await db.exec('ALTER TABLE companies ADD COLUMN subscription_synced_at TEXT');
   }
-  if (!existing.has('logo_url')) {
-    await db.exec("ALTER TABLE companies ADD COLUMN logo_url TEXT NOT NULL DEFAULT ''");
-  }
+  await ensureCompanyLogoColumn();
 
   await db.run(
     `UPDATE companies
@@ -1031,6 +1031,34 @@ async function ensureSubscriptionColumns(): Promise<void> {
   const existingInv = new Set(invCols.map((c) => c.name));
   if (!existingInv.has('pix_qr_code_base64')) {
     await db.exec("ALTER TABLE subscription_invoices ADD COLUMN pix_qr_code_base64 TEXT NOT NULL DEFAULT ''");
+  }
+}
+
+export async function ensureCompanyLogoColumn(): Promise<void> {
+  if (companyLogoColumnReady) return;
+  try {
+    const cols = await db.all<{ name: string }>("PRAGMA table_info('companies')");
+    if (!cols.some((c) => c.name === 'logo_url')) {
+      await db.exec("ALTER TABLE companies ADD COLUMN logo_url TEXT NOT NULL DEFAULT ''");
+    }
+    companyLogoColumnReady = true;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/duplicate column|already exists/i.test(msg)) {
+      companyLogoColumnReady = true;
+      return;
+    }
+    try {
+      await db.exec("ALTER TABLE companies ADD COLUMN logo_url TEXT NOT NULL DEFAULT ''");
+      companyLogoColumnReady = true;
+    } catch (alterErr) {
+      const alterMsg = alterErr instanceof Error ? alterErr.message : String(alterErr);
+      if (/duplicate column|already exists/i.test(alterMsg)) {
+        companyLogoColumnReady = true;
+        return;
+      }
+      throw alterErr;
+    }
   }
 }
 

@@ -16,6 +16,7 @@ import {
   FULL_PERMISSIONS,
   db,
   defaultNicheForSegment,
+  ensureCompanyLogoColumn,
   logAudit,
   mapCompanyRow,
   mapPlanRow,
@@ -304,7 +305,7 @@ masterRouter.post(
       res.status(400).json({ error: logoCheck.error });
       return;
     }
-    const logo_url = logoCheck.value;
+    const logo_url = logoCheck.value || '';
 
     const owner_name = typeof req.body?.owner_name === 'string' && req.body.owner_name.trim() ? req.body.owner_name.trim() : 'Administrador';
     const rawUsername = typeof req.body?.username === 'string' ? req.body.username.trim().toLowerCase() : '';
@@ -361,6 +362,8 @@ masterRouter.post(
     const now = new Date().toISOString();
     const initialExpiresAt = new Date(Date.now() + 30 * 86400_000).toISOString();
     const { hash, salt } = hashPassword(generatedPassword);
+
+    await ensureCompanyLogoColumn();
 
     await db.transaction(async (tx) => {
       await tx.run(
@@ -479,8 +482,10 @@ masterRouter.patch(
         res.status(400).json({ error: logoCheck.error });
         return;
       }
-      logo_url = logoCheck.value;
+      logo_url = logoCheck.value || '';
     }
+
+    await ensureCompanyLogoColumn();
 
     const allowedSubStatuses = new Set(['active', 'trial', 'pending', 'past_due', 'cancelled']);
     const requestedSubStatus =

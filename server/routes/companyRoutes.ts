@@ -10,7 +10,15 @@ import {
   requireAuth,
   verifyPassword,
 } from '../auth.js';
-import { FULL_PERMISSIONS, db, logAudit, mapCompanyRow, mapPlanRow, mapUserRow } from '../db.js';
+import {
+  FULL_PERMISSIONS,
+  db,
+  ensureCompanyLogoColumn,
+  logAudit,
+  mapCompanyRow,
+  mapPlanRow,
+  mapUserRow,
+} from '../db.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { sanitizeCompanyLogoInput } from '../utils/companyLogo.js';
 
@@ -2213,7 +2221,7 @@ companyRouter.patch(
         res.status(400).json({ error: logoCheck.error });
         return;
       }
-      logo_url = logoCheck.value;
+      logo_url = logoCheck.value || '';
     }
     const receipt_footer =
       typeof req.body?.receipt_footer === 'string' ? req.body.receipt_footer.trim() : current.receipt_footer;
@@ -2224,6 +2232,8 @@ companyRouter.patch(
     const niche_settings = req.body?.niche_settings
       ? { ...current.niche_settings, ...req.body.niche_settings }
       : current.niche_settings;
+
+    await ensureCompanyLogoColumn();
 
     await db.run(
       `UPDATE companies
