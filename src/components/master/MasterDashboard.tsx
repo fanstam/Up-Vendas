@@ -40,6 +40,7 @@ import {
   isUnlimitedLimit,
 } from '../../lib/planLimits';
 import { syncMasterBillingToFirestore } from '../../services/firebase';
+import { FirebaseGoogleAuthError, formatFirebaseAuthError } from '../../services/firebase/authService';
 import {
   type AuditLog,
   type AuthSession,
@@ -151,13 +152,27 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
   onLogout,
   onImpersonate,
 }) => {
-  const { firebaseUser, tenantSession, signInWithGoogle } = useFirebase();
-  const [activeTab, setActiveTab] = useState<MasterTab>('overview');
+  const { firebaseUser, tenantSession, authError, clearAuthError, signInWithGoogle, signInWithGoogleRedirect } =
+    useFirebase();
+  const [activeTab, setActiveTab] = useState<MasterTab>(() => {
+    try {
+      const saved = sessionStorage.getItem('upvendas_master_redirect_tab');
+      if (saved === 'plans') {
+        sessionStorage.removeItem('upvendas_master_redirect_tab');
+        return 'plans';
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+    return 'overview';
+  });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [syncingFirestore, setSyncingFirestore] = useState(false);
   const [syncNotice, setSyncNotice] = useState('');
+  const [syncError, setSyncError] = useState('');
+  const [canRetryRedirect, setCanRetryRedirect] = useState(false);
   const [pendingSyncInvoices, setPendingSyncInvoices] = useState<number>(0);
 
   const [overview, setOverview] = useState<OverviewData | null>(null);
@@ -274,37 +289,145 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
     loadAll();
   }, [loadAll]);
 
+  const executeFirestoreSync = useCallback(async () => {
+    const queue = await apiFetch<{ plans: Plan[]; companies: Company[]; invoices: SubscriptionInvoice[] }>(
+      '/api/mercadopago/master/sync-queue'
+    );
+    const synced = await syncMasterBillingToFirestore(queue);
+    await apiFetch('/api/mercadopago/master/mark-synced', {
+      method: 'POST',
+      body: JSON.stringify({
+        companyIds: synced.syncedCompanies,
+        invoiceIds: synced.syncedInvoices,
+      }),
+    });
+    setSyncNotice(
+      `Sincronizado no Firestore: ${synced.syncedPlans} plano(s), ${synced.syncedCompanies.length} empresa(s) e ${synced.syncedInvoices.length} fatura(s).`
+    );
+    await loadAll();
+  }, [loadAll]);
+
+  useEffect(() => {
+    if (!authError) return;
+    try {
+      sessionStorage.removeItem('upvendas_master_pending_sync');
+      sessionStorage.removeItem('upvendas_master_redirect_tab');
+    } catch {
+      // Ignore storage errors
+    }
+    setActiveTab('plans');
+    setSyncError(authError);
+    setError(authError);
+    clearAuthError();
+  }, [authError, clearAuthError]);
+
+  useEffect(() => {
+    if (!tenantSession?.isMaster) return;
+    let hasPendingSync = false;
+    try {
+      hasPendingSync = sessionStorage.getItem('upvendas_master_pending_sync') === '1';
+      if (hasPendingSync) {
+        sessionStorage.removeItem('upvendas_master_pending_sync');
+        sessionStorage.removeItem('upvendas_master_redirect_tab');
+      }
+    } catch {
+      hasPendingSync = false;
+    }
+    if (!hasPendingSync) return;
+
+    setActiveTab('plans');
+    setSyncingFirestore(true);
+    setSyncError('');
+    setError('');
+    void executeFirestoreSync()
+      .catch((err) => {
+        const msg = err instanceof ApiError || err instanceof Error ? err.message : 'Erro ao sincronizar com o Firestore.';
+        setSyncError(msg);
+        setError(msg);
+      })
+      .finally(() => {
+        setSyncingFirestore(false);
+      });
+  }, [executeFirestoreSync, tenantSession?.isMaster]);
+
   async function handleConnectAndSyncFirestore() {
     setSyncingFirestore(true);
     setError('');
+    setSyncError('');
     setSyncNotice('');
+    setCanRetryRedirect(false);
     try {
       let currentTenant = tenantSession;
       if (!firebaseUser || !currentTenant) {
+        try {
+          sessionStorage.setItem('upvendas_master_redirect_tab', 'plans');
+          sessionStorage.setItem('upvendas_master_pending_sync', '1');
+        } catch {
+          // Ignore storage errors
+        }
         currentTenant = await signInWithGoogle();
+        if (!currentTenant) {
+          setSyncNotice('Redirecionando para o login seguro do Google na mesma janela...');
+          return;
+        }
+        try {
+          sessionStorage.removeItem('upvendas_master_pending_sync');
+          sessionStorage.removeItem('upvendas_master_redirect_tab');
+        } catch {
+          // Ignore storage errors
+        }
       }
       if (!currentTenant?.isMaster) {
         throw new Error('Sua conta Google autenticada não possui permissão Master em /admins/{uid}.');
       }
 
-      const queue = await apiFetch<{ plans: Plan[]; companies: Company[]; invoices: SubscriptionInvoice[] }>(
-        '/api/mercadopago/master/sync-queue'
-      );
-      const synced = await syncMasterBillingToFirestore(queue);
-      await apiFetch('/api/mercadopago/master/mark-synced', {
-        method: 'POST',
-        body: JSON.stringify({
-          companyIds: synced.syncedCompanies,
-          invoiceIds: synced.syncedInvoices,
-        }),
-      });
-      setSyncNotice(
-        `Sincronizado no Firestore: ${synced.syncedPlans} plano(s), ${synced.syncedCompanies.length} empresa(s) e ${synced.syncedInvoices.length} fatura(s).`
-      );
-      await loadAll();
+      await executeFirestoreSync();
     } catch (err) {
-      setError(err instanceof ApiError || err instanceof Error ? err.message : 'Erro ao sincronizar com o Firestore.');
+      try {
+        sessionStorage.removeItem('upvendas_master_pending_sync');
+        sessionStorage.removeItem('upvendas_master_redirect_tab');
+      } catch {
+        // Ignore storage errors
+      }
+      const msg =
+        err instanceof FirebaseGoogleAuthError || err instanceof ApiError || err instanceof Error
+          ? err.message
+          : formatFirebaseAuthError(err);
+      setSyncError(msg);
+      setError(msg);
+      if (err instanceof FirebaseGoogleAuthError && err.canRetryWithRedirect) {
+        setCanRetryRedirect(true);
+      }
     } finally {
+      setSyncingFirestore(false);
+    }
+  }
+
+  async function handleGoogleRedirectFallback() {
+    setSyncingFirestore(true);
+    setError('');
+    setSyncError('');
+    setSyncNotice('Redirecionando para o login seguro do Google...');
+    setCanRetryRedirect(false);
+    try {
+      try {
+        sessionStorage.setItem('upvendas_master_redirect_tab', 'plans');
+        sessionStorage.setItem('upvendas_master_pending_sync', '1');
+      } catch {
+        // Ignore storage errors
+      }
+      await signInWithGoogleRedirect();
+    } catch (err) {
+      try {
+        sessionStorage.removeItem('upvendas_master_pending_sync');
+        sessionStorage.removeItem('upvendas_master_redirect_tab');
+      } catch {
+        // Ignore storage errors
+      }
+      const msg = err instanceof Error ? err.message : formatFirebaseAuthError(err);
+      setSyncNotice('');
+      setSyncError(msg);
+      setError(msg);
       setSyncingFirestore(false);
     }
   }
@@ -1325,26 +1448,44 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                   </p>
                   {syncNotice && (
                     <div className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-400 pt-1">
-                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                       <span>{syncNotice}</span>
                     </div>
                   )}
+                  {syncError && (
+                    <div className="text-xs font-semibold text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 rounded-lg px-3 py-2 mt-1.5">
+                      {syncError}
+                    </div>
+                  )}
                 </div>
-                <button
-                  type="button"
-                  disabled={syncingFirestore}
-                  onClick={() => void handleConnectAndSyncFirestore()}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer disabled:opacity-60 shrink-0 self-start lg:self-auto"
-                >
-                  <CloudUpload className="w-4 h-4" />
-                  <span>
-                    {syncingFirestore
-                      ? 'Sincronizando...'
-                      : tenantSession?.isMaster
-                        ? 'Sincronizar no Firestore'
-                        : 'Conectar Google e Sincronizar'}
-                  </span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2 shrink-0 self-start lg:self-auto">
+                  {canRetryRedirect && !tenantSession?.isMaster && (
+                    <button
+                      type="button"
+                      disabled={syncingFirestore}
+                      onClick={() => void handleGoogleRedirectFallback()}
+                      className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      <LogIn className="w-4 h-4" />
+                      <span>Tentar sem Popup</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={syncingFirestore}
+                    onClick={() => void handleConnectAndSyncFirestore()}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    <CloudUpload className="w-4 h-4" />
+                    <span>
+                      {syncingFirestore
+                        ? 'Sincronizando...'
+                        : tenantSession?.isMaster
+                          ? 'Sincronizar no Firestore'
+                          : 'Conectar Google e Sincronizar'}
+                    </span>
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">

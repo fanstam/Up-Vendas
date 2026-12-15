@@ -1,8 +1,11 @@
 import type { User } from 'firebase/auth';
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import {
+  consumeGoogleRedirectResult,
+  formatFirebaseAuthError,
   resolveTenantSession,
   signInWithGoogleFirebase,
+  signInWithGoogleRedirect as triggerGoogleRedirect,
   signOutFirebase,
   subscribeFirebaseAuth,
 } from '../services/firebase/authService';
@@ -13,7 +16,10 @@ interface FirebaseContextValue {
   firebaseUser: User | null;
   tenantSession: TenantSession | null;
   loadingSession: boolean;
-  signInWithGoogle: () => Promise<TenantSession>;
+  authError: string | null;
+  clearAuthError: () => void;
+  signInWithGoogle: () => Promise<TenantSession | null>;
+  signInWithGoogleRedirect: () => Promise<void>;
   signOut: () => Promise<void>;
   refreshSession: () => Promise<void>;
 }
@@ -25,6 +31,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [tenantSession, setTenantSession] = useState<TenantSession | null>(null);
   const [loadingSession, setLoadingSession] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
 
   const loadTenantSession = useCallback(async (user: User | null) => {
     if (!user) {
@@ -43,21 +50,53 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, []);
 
   useEffect(() => {
+    let active = true;
+
+    void consumeGoogleRedirectResult()
+      .then((redirectSession) => {
+        if (active && redirectSession) {
+          setTenantSession(redirectSession);
+          setAuthError(null);
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setAuthError(formatFirebaseAuthError(err));
+        }
+      });
+
     const unsubscribe = subscribeFirebaseAuth((user) => {
+      if (!active) return;
       setFirebaseUser(user);
       setAuthReady(true);
       void loadTenantSession(user);
     });
-    return unsubscribe;
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, [loadTenantSession]);
 
+  const clearAuthError = useCallback(() => {
+    setAuthError(null);
+  }, []);
+
   const signInWithGoogle = useCallback(async () => {
+    setAuthError(null);
     const session = await signInWithGoogleFirebase();
-    setTenantSession(session);
+    if (session) {
+      setTenantSession(session);
+    }
     return session;
   }, []);
 
+  const signInWithGoogleRedirect = useCallback(async () => {
+    setAuthError(null);
+    await triggerGoogleRedirect();
+  }, []);
+
   const signOut = useCallback(async () => {
+    setAuthError(null);
     await signOutFirebase();
     setTenantSession(null);
   }, []);
@@ -73,7 +112,10 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         firebaseUser,
         tenantSession,
         loadingSession,
+        authError,
+        clearAuthError,
         signInWithGoogle,
+        signInWithGoogleRedirect,
         signOut,
         refreshSession,
       }}

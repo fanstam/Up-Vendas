@@ -3,11 +3,36 @@ import { GoogleAuthProvider, getAuth } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
-const app = initializeApp(firebaseConfig);
+function resolveFirebaseAuthDomain(): string {
+  const envAuthDomain = import.meta.env.VITE_FIREBASE_AUTH_DOMAIN?.trim();
+  if (envAuthDomain) {
+    return envAuthDomain;
+  }
 
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  if (
+    typeof window !== 'undefined' &&
+    window.location.hostname &&
+    window.location.hostname !== 'localhost' &&
+    window.location.hostname !== '127.0.0.1'
+  ) {
+    return window.location.hostname;
+  }
+
+  return firebaseConfig.authDomain || 'gen-lang-client-0069553992.firebaseapp.com';
+}
+
+const resolvedFirebaseConfig = {
+  ...firebaseConfig,
+  authDomain: resolveFirebaseAuthDomain(),
+};
+
+const app = initializeApp(resolvedFirebaseConfig);
+
+export const db = getFirestore(app, resolvedFirebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: 'select_account' });
+export const FIREBASE_AUTH_DOMAIN = resolvedFirebaseConfig.authDomain;
 
 export const FIREBASE_ID_REGEX = /^[a-zA-Z0-9_-]+$/;
 export const HEX_COLOR_REGEX = /^#[0-9a-fA-F]{6}$/;
