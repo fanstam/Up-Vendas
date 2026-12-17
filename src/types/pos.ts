@@ -358,12 +358,107 @@ export interface AuditLog {
   created_at: string;
 }
 
+export type PlatformTeamRole = 'suporte' | 'operacao' | 'admin_equipe';
+
+export interface PlatformTeamPermissions {
+  overview: boolean;
+  companies_read: boolean;
+  companies_write: boolean;
+  companies_impersonate: boolean;
+  companies_delete: boolean;
+  users_read: boolean;
+  users_write: boolean;
+  plans_read: boolean;
+  plans_write: boolean;
+  billing_read: boolean;
+  billing_sync: boolean;
+  audit_read: boolean;
+  team_manage: boolean;
+}
+
+export interface PlatformTeamMember {
+  id: string;
+  name: string;
+  email: string;
+  role: PlatformTeamRole;
+  permissions: PlatformTeamPermissions;
+  active: boolean;
+  last_login_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export const FULL_PLATFORM_TEAM_PERMISSIONS: PlatformTeamPermissions = {
+  overview: true,
+  companies_read: true,
+  companies_write: true,
+  companies_impersonate: true,
+  companies_delete: true,
+  users_read: true,
+  users_write: true,
+  plans_read: true,
+  plans_write: true,
+  billing_read: true,
+  billing_sync: true,
+  audit_read: true,
+  team_manage: true,
+};
+
+export function defaultPermissionsForTeamRole(role: PlatformTeamRole): PlatformTeamPermissions {
+  switch (role) {
+    case 'admin_equipe':
+      return { ...FULL_PLATFORM_TEAM_PERMISSIONS };
+    case 'operacao':
+      return {
+        overview: true,
+        companies_read: true,
+        companies_write: true,
+        companies_impersonate: true,
+        companies_delete: false,
+        users_read: true,
+        users_write: true,
+        plans_read: true,
+        plans_write: true,
+        billing_read: true,
+        billing_sync: true,
+        audit_read: true,
+        team_manage: false,
+      };
+    case 'suporte':
+    default:
+      return {
+        overview: true,
+        companies_read: true,
+        companies_write: false,
+        companies_impersonate: true,
+        companies_delete: false,
+        users_read: true,
+        users_write: false,
+        plans_read: true,
+        plans_write: false,
+        billing_read: true,
+        billing_sync: false,
+        audit_read: true,
+        team_manage: false,
+      };
+  }
+}
+
+export const PLATFORM_TEAM_ROLE_LABELS: Record<PlatformTeamRole, string> = {
+  suporte: 'Suporte',
+  operacao: 'Operação',
+  admin_equipe: 'Admin da Equipe',
+};
+
 export interface AuthSession {
   mode: 'master' | 'company';
   token: string;
   impersonating?: boolean;
   masterTokenBackup?: string;
   masterEmail?: string;
+  isRootMaster?: boolean;
+  teamMember?: PlatformTeamMember | null;
+  masterPermissions?: PlatformTeamPermissions;
   user?: CompanyUser;
   company?: Company;
 }

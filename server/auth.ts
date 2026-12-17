@@ -1,5 +1,12 @@
 import crypto from 'crypto';
 import type { NextFunction, Request, Response } from 'express';
+import {
+  FULL_PLATFORM_TEAM_PERMISSIONS,
+  type PlatformTeamMember,
+  type PlatformTeamPermissions,
+  type PlatformTeamRole,
+} from '../src/types/pos.js';
+import { db, mapPlatformTeamMemberRow } from './db.js';
 
 const EPHEMERAL_SECRET = crypto.randomBytes(32).toString('hex');
 let persistedFallbackSecret = '';
@@ -35,6 +42,9 @@ export interface TokenPayload {
   role: string;
   impersonating?: boolean;
   email?: string;
+  isRootMaster?: boolean;
+  teamMemberId?: string;
+  teamRole?: PlatformTeamRole;
   exp: number;
 }
 
@@ -183,9 +193,18 @@ function isSameHostRequest(req: Request): boolean {
   return false;
 }
 
+export interface MasterSessionContext {
+  isRootMaster: boolean;
+  actorName: string;
+  actorRole: string;
+  permissions: PlatformTeamPermissions;
+  teamMember?: PlatformTeamMember;
+}
+
 export interface AuthenticatedRequest extends Request {
   auth?: TokenPayload;
   authSource?: 'bearer' | 'cookie';
+  masterContext?: MasterSessionContext;
 }
 
 export function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
@@ -226,10 +245,72 @@ export function requireAuth(req: AuthenticatedRequest, res: Response, next: Next
   next();
 }
 
-export function requireMaster(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
-  if (!req.auth || req.auth.mode !== 'master' || req.auth.role !== 'master') {
-    res.status(403).json({ error: 'Acesso restrito ao Administrador Master da plataforma.' });
-    return;
+export async function requireMaster(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    if (!req.auth || req.auth.mode !== 'master') {
+      res.status(403).json({ error: 'Acesso restrito à administração da plataforma.' });
+      return;
+    }
+
+    if (req.auth.role === 'master' && !req.auth.teamMemberId) {
+      req.masterContext = {
+        isRootMaster: true,
+        actorName: req.auth.email || 'Master',
+        actorRole: 'master',
+        permissions: { ...FULL_PLATFORM_TEAM_PERMISSIONS },
+      };
+      next();
+      return;
+    }
+
+    if (req.auth.role === 'team' && req.auth.teamMemberId) {
+      const row = await db.get<Record<string, unknown>>(
+        'SELECT * FROM platform_team_members WHERE id = ?',
+        req.auth.teamMemberId
+      );
+      if (!row || !row.active) {
+        res.status(403).json({
+          error: 'Seu acesso à equipe interna foi desativado ou removido.',
+          code: 'TEAM_MEMBER_INACTIVE',
+        });
+        return;
+      }
+      const member = mapPlatformTeamMemberRow(row);
+      req.masterContext = {
+        isRootMaster: false,
+        actorName: `${member.name} (${member.email})`,
+        actorRole: `team:${member.role}`,
+        permissions: member.permissions,
+        teamMember: member,
+      };
+      next();
+      return;
+    }
+
+    res.status(403).json({ error: 'Acesso restrito à administração da plataforma.' });
+  } catch (err) {
+    next(err);
   }
-  next();
+}
+
+export function requireMasterPermission(permission: keyof PlatformTeamPermissions) {
+  return (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
+    const ctx = req.masterContext;
+    if (!ctx) {
+      res.status(403).json({ error: 'Acesso restrito à administração da plataforma.' });
+      return;
+    }
+    if (ctx.isRootMaster || ctx.permissions[permission]) {
+      next();
+      return;
+    }
+    res.status(403).json({
+      error: 'Seu perfil da equipe interna não possui permissão para esta operação.',
+      code: 'TEAM_PERMISSION_DENIED',
+    });
+  };
 }

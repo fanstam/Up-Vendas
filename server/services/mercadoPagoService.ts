@@ -23,18 +23,42 @@ export class MercadoPagoError extends Error {
   }
 }
 
+function sanitizeMpEnvValue(
+  raw: string | undefined,
+  envPrefixes: string[],
+  options: { stripBearer?: boolean } = {}
+): string {
+  let cleaned = (raw || '').trim();
+  for (const prefix of envPrefixes) {
+    cleaned = cleaned.replace(new RegExp(`^${prefix}\\s*=\\s*`, 'i'), '').trim();
+  }
+  while (
+    (cleaned.startsWith('"') && cleaned.endsWith('"')) ||
+    (cleaned.startsWith("'") && cleaned.endsWith("'")) ||
+    (cleaned.startsWith('[') && cleaned.endsWith(']'))
+  ) {
+    cleaned = cleaned.slice(1, -1).trim();
+  }
+  if (options.stripBearer) {
+    cleaned = cleaned.replace(/^bearer\s+/i, '').trim();
+  }
+  cleaned = cleaned.replace(/[\[\]\r\n\s]+/g, '').trim();
+  if (!cleaned || /^(?:MY_|undefined$|null$)/i.test(cleaned)) {
+    return '';
+  }
+  return cleaned;
+}
+
 function normalizeAccessToken(raw: string | undefined): string {
-  return (raw || '')
-    .trim()
-    .replace(/^(?:MP_ACCESS_TOKEN|MERCADOPAGO_ACCESS_TOKEN)\s*=\s*/i, '')
-    .replace(/^["']|["']$/g, '')
-    .replace(/^bearer\s+/i, '')
-    .replace(/[\r\n\s]+/g, '')
-    .trim();
+  return sanitizeMpEnvValue(raw, ['MP_ACCESS_TOKEN', 'MERCADOPAGO_ACCESS_TOKEN'], { stripBearer: true });
 }
 
 function getRawAccessToken(): string {
   return normalizeAccessToken(process.env.MP_ACCESS_TOKEN || process.env.MERCADOPAGO_ACCESS_TOKEN);
+}
+
+function getWebhookSecret(): string {
+  return sanitizeMpEnvValue(process.env.MP_WEBHOOK_SECRET, ['MP_WEBHOOK_SECRET']);
 }
 
 function getAccessToken(): string {
@@ -108,7 +132,7 @@ function appendSourceNewsWebhooks(rawUrl: string): string {
 }
 
 function getNotificationUrl(req?: Request): string {
-  const explicitWebhookUrl = (process.env.MP_WEBHOOK_URL || '').trim().replace(/^["']|["']$/g, '');
+  const explicitWebhookUrl = sanitizeMpEnvValue(process.env.MP_WEBHOOK_URL, ['MP_WEBHOOK_URL']);
   if (explicitWebhookUrl && /^https?:\/\//i.test(explicitWebhookUrl)) {
     return appendSourceNewsWebhooks(explicitWebhookUrl);
   }
@@ -220,7 +244,7 @@ export function verifyMercadoPagoWebhookSignature(req: Request): {
   statusCode?: number;
   verificationMode?: 'hmac' | 'api_lookup';
 } {
-  const secret = (process.env.MP_WEBHOOK_SECRET || '').trim();
+  const secret = getWebhookSecret();
   const xSignature = (req.header('x-signature') || '').trim();
   const xRequestId = (req.header('x-request-id') || '').trim();
 
@@ -386,7 +410,7 @@ export interface MercadoPagoCredentialStatus {
 
 export async function checkMercadoPagoCredentialStatus(): Promise<MercadoPagoCredentialStatus> {
   const rawToken = getRawAccessToken();
-  const webhookSecretConfigured = Boolean((process.env.MP_WEBHOOK_SECRET || '').trim());
+  const webhookSecretConfigured = Boolean(getWebhookSecret());
 
   if (!rawToken) {
     return {
@@ -471,6 +495,19 @@ export async function createMercadoPagoCharge(params: {
   const appUrl = getAppUrl(req);
   const notificationUrl = getNotificationUrl(req);
   const canSendWebhookUrl = isPublicHttpsUrl(notificationUrl);
+  if (!canSendWebhookUrl) {
+    safeLogWarn(
+      'MP_WEBHOOK_URL_INVALID',
+      'URL de notificação não é HTTPS público; notification_url omitida da cobrança no Mercado Pago.',
+      {
+        companyId: company.id,
+        planId: plan.id,
+        invoiceId,
+        billingType,
+        notificationUrl,
+      }
+    );
+  }
   const payerEmail = isValidEmail(company.email)
     ? company.email.trim().toLowerCase()
     : `financeiro+${company.id}@upvendas.com.br`;

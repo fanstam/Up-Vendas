@@ -1659,19 +1659,16 @@ companyRouter.post(
         company.id
       ),
       db.get<{ max_monthly_sales: number }>('SELECT max_monthly_sales FROM plans WHERE id = ?', company.plan_id),
-      !client_sale_id
-        ? db.get<{ c: number }>(
-            "SELECT COUNT(*) as c FROM sales WHERE company_id = ? AND status = 'completed' AND substr(created_at, 1, 7) = ?",
-            company.id,
-            currentMonthPrefix
-          )
-        : Promise.resolve(undefined),
+      db.get<{ c: number }>(
+        "SELECT COUNT(*) as c FROM sales WHERE company_id = ? AND status = 'completed' AND substr(created_at, 1, 7) = ?",
+        company.id,
+        currentMonthPrefix
+      ),
     ]);
 
     const maxMonthlySales = Number(planRow?.max_monthly_sales || 0);
     const currentMonthSales = Number(monthSalesRow?.c || 0);
     if (
-      !client_sale_id &&
       maxMonthlySales > 0 &&
       !isUnlimitedLimit(maxMonthlySales) &&
       currentMonthSales >= maxMonthlySales
@@ -1688,7 +1685,7 @@ companyRouter.post(
       return;
     }
 
-    if (company.niche_settings.require_open_register && !openRegister && !client_sale_id) {
+    if (company.niche_settings.require_open_register && !openRegister) {
       res.status(400).json({ error: 'É necessário abrir o caixa financeiro antes de registrar vendas.' });
       return;
     }

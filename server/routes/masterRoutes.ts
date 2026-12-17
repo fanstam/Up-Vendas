@@ -1,13 +1,25 @@
 import crypto from 'crypto';
 import { Router } from 'express';
-import type { BusinessSegment, FeatureFlags, UserPermissions, UserRole } from '../../src/types/pos.js';
-import { DEFAULT_SIDEBAR_ORDER, SEGMENT_LABELS } from '../../src/types/pos.js';
+import type {
+  BusinessSegment,
+  FeatureFlags,
+  PlatformTeamPermissions,
+  PlatformTeamRole,
+  UserPermissions,
+  UserRole,
+} from '../../src/types/pos.js';
+import {
+  DEFAULT_SIDEBAR_ORDER,
+  SEGMENT_LABELS,
+  defaultPermissionsForTeamRole,
+} from '../../src/types/pos.js';
 import {
   type AuthenticatedRequest,
   generateReadablePassword,
   hashPassword,
   requireAuth,
   requireMaster,
+  requireMasterPermission,
   setSessionCookie,
   signToken,
 } from '../auth.js';
@@ -20,13 +32,64 @@ import {
   logAudit,
   mapCompanyRow,
   mapPlanRow,
+  mapPlatformTeamMemberRow,
   mapUserRow,
 } from '../db.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { sanitizeCompanyLogoInput } from '../utils/companyLogo.js';
+import { isValidEmail } from '../utils/safeLog.js';
 
 export const masterRouter = Router();
 masterRouter.use(requireAuth, requireMaster);
+
+function getActorMeta(req: AuthenticatedRequest): { name: string; role: string } {
+  return {
+    name: req.masterContext?.actorName || req.auth?.email || 'Master',
+    role: req.masterContext?.actorRole || 'master',
+  };
+}
+
+function normalizeTeamRole(raw: unknown, fallback: PlatformTeamRole = 'suporte'): PlatformTeamRole {
+  return raw === 'suporte' || raw === 'operacao' || raw === 'admin_equipe' ? raw : fallback;
+}
+
+function sanitizeTeamPermissions(
+  raw: unknown,
+  role: PlatformTeamRole,
+  base?: PlatformTeamPermissions
+): PlatformTeamPermissions {
+  const defaults = base || defaultPermissionsForTeamRole(role);
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ...defaults };
+  }
+  const obj = raw as Record<string, unknown>;
+  return {
+    overview: typeof obj.overview === 'boolean' ? obj.overview : defaults.overview,
+    companies_read: typeof obj.companies_read === 'boolean' ? obj.companies_read : defaults.companies_read,
+    companies_write: typeof obj.companies_write === 'boolean' ? obj.companies_write : defaults.companies_write,
+    companies_impersonate:
+      typeof obj.companies_impersonate === 'boolean' ? obj.companies_impersonate : defaults.companies_impersonate,
+    companies_delete: typeof obj.companies_delete === 'boolean' ? obj.companies_delete : defaults.companies_delete,
+    users_read: typeof obj.users_read === 'boolean' ? obj.users_read : defaults.users_read,
+    users_write: typeof obj.users_write === 'boolean' ? obj.users_write : defaults.users_write,
+    plans_read: typeof obj.plans_read === 'boolean' ? obj.plans_read : defaults.plans_read,
+    plans_write: typeof obj.plans_write === 'boolean' ? obj.plans_write : defaults.plans_write,
+    billing_read: typeof obj.billing_read === 'boolean' ? obj.billing_read : defaults.billing_read,
+    billing_sync: typeof obj.billing_sync === 'boolean' ? obj.billing_sync : defaults.billing_sync,
+    audit_read: typeof obj.audit_read === 'boolean' ? obj.audit_read : defaults.audit_read,
+    team_manage: typeof obj.team_manage === 'boolean' ? obj.team_manage : defaults.team_manage,
+  };
+}
+
+async function isReservedMasterEmail(email: string): Promise<boolean> {
+  const envEmail = (process.env.SUPER_ADMIN_EMAIL || '').trim().replace(/^["']|["']$/g, '').toLowerCase();
+  if (envEmail && email === envEmail) {
+    return true;
+  }
+  const row = await db.get<{ master_email?: string }>('SELECT master_email FROM platform_config WHERE id = 1');
+  const storedEmail = String(row?.master_email || '').trim().toLowerCase();
+  return Boolean(storedEmail && email === storedEmail);
+}
 
 function defaultCategoriesForSegment(segment: BusinessSegment): Array<{ name: string; type: 'product' | 'service'; color: string }> {
   switch (segment) {
@@ -82,6 +145,7 @@ function defaultCategoriesForSegment(segment: BusinessSegment): Array<{ name: st
 
 masterRouter.get(
   '/overview',
+  requireMasterPermission('overview'),
   asyncHandler(async (_req, res) => {
     const [companyCounts, userCounts, salesTotals, mrrRow, bySegment, dailySales, topCompanies, recentLogs] =
       await Promise.all([
@@ -167,6 +231,7 @@ masterRouter.get(
 
 masterRouter.get(
   '/plans',
+  requireMasterPermission('plans_read'),
   asyncHandler(async (_req, res) => {
     const rows = await db.all<Record<string, unknown>>(
       `SELECT p.*, COUNT(c.id) as company_count
@@ -182,6 +247,7 @@ masterRouter.get(
 
 masterRouter.post(
   '/plans',
+  requireMasterPermission('plans_write'),
   asyncHandler(async (req: AuthenticatedRequest, res) => {
     const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
     if (!name) {
@@ -217,7 +283,8 @@ masterRouter.post(
       description
     );
 
-    await logAudit(null, req.auth?.email || 'Master', 'master', 'Plano Criado', `Novo plano "${name}" criado.`);
+    const actor = getActorMeta(req);
+    await logAudit(null, actor.name, actor.role, 'Plano Criado', `Novo plano "${name}" criado.`);
     const row = await db.get<Record<string, unknown>>('SELECT * FROM plans WHERE id = ?', id);
     res.status(201).json(mapPlanRow(row!));
   })
@@ -225,6 +292,7 @@ masterRouter.post(
 
 masterRouter.patch(
   '/plans/:id',
+  requireMasterPermission('plans_write'),
   asyncHandler(async (req: AuthenticatedRequest, res) => {
     const { id } = req.params;
     const existing = await db.get<Record<string, unknown>>('SELECT * FROM plans WHERE id = ?', id);
@@ -264,7 +332,8 @@ masterRouter.patch(
       id
     );
 
-    await logAudit(null, req.auth?.email || 'Master', 'master', 'Plano Atualizado', `Plano "${name}" atualizado.`);
+    const actor = getActorMeta(req);
+    await logAudit(null, actor.name, actor.role, 'Plano Atualizado', `Plano "${name}" atualizado.`);
     const updated = await db.get<Record<string, unknown>>('SELECT * FROM plans WHERE id = ?', id);
     res.json(mapPlanRow(updated!));
   })
@@ -272,6 +341,7 @@ masterRouter.patch(
 
 masterRouter.get(
   '/companies',
+  requireMasterPermission('companies_read'),
   asyncHandler(async (_req, res) => {
     const rows = await db.all<Record<string, unknown>>(
       `SELECT c.*, p.name as plan_name,
@@ -290,6 +360,7 @@ masterRouter.get(
 
 masterRouter.post(
   '/companies',
+  requireMasterPermission('companies_write'),
   asyncHandler(async (req: AuthenticatedRequest, res) => {
     const trade_name = typeof req.body?.trade_name === 'string' ? req.body.trade_name.trim() : '';
     const name = typeof req.body?.name === 'string' && req.body.name.trim() ? req.body.name.trim() : trade_name;
@@ -422,10 +493,11 @@ masterRouter.post(
       }
     });
 
+    const actor = getActorMeta(req);
     await logAudit(
       companyId,
-      req.auth?.email || 'Master',
-      'master',
+      actor.name,
+      actor.role,
       'Empresa Criada',
       `Empresa "${trade_name}" criada no plano ${plan.name} com usuário @${username}.`
     );
@@ -449,6 +521,7 @@ masterRouter.post(
 
 masterRouter.patch(
   '/companies/:id',
+  requireMasterPermission('companies_write'),
   asyncHandler(async (req: AuthenticatedRequest, res) => {
     const { id } = req.params;
     const existingRow = await db.get<Record<string, unknown>>('SELECT * FROM companies WHERE id = ?', id);
@@ -549,10 +622,11 @@ masterRouter.patch(
       id
     );
 
+    const actor = getActorMeta(req);
     await logAudit(
       id,
-      req.auth?.email || 'Master',
-      'master',
+      actor.name,
+      actor.role,
       'Empresa Atualizada',
       `Configurações/status (${status}) atualizados para "${trade_name}".`
     );
@@ -573,6 +647,7 @@ masterRouter.patch(
 
 masterRouter.delete(
   '/companies/:id',
+  requireMasterPermission('companies_delete'),
   asyncHandler(async (req: AuthenticatedRequest, res) => {
     const { id } = req.params;
     const existing = await db.get<{ trade_name: string }>('SELECT trade_name FROM companies WHERE id = ?', id);
@@ -582,10 +657,11 @@ masterRouter.delete(
     }
 
     await db.run('DELETE FROM companies WHERE id = ?', id);
+    const actor = getActorMeta(req);
     await logAudit(
       null,
-      req.auth?.email || 'Master',
-      'master',
+      actor.name,
+      actor.role,
       'Empresa Excluída',
       `Empresa "${existing.trade_name}" removida da plataforma.`
     );
@@ -595,6 +671,7 @@ masterRouter.delete(
 
 masterRouter.get(
   '/companies/:id/details',
+  requireMasterPermission('companies_read'),
   asyncHandler(async (req, res) => {
     const { id } = req.params;
     const companyRow = await db.get<Record<string, unknown>>(
@@ -646,6 +723,7 @@ masterRouter.get(
 
 masterRouter.post(
   '/companies/:id/impersonate',
+  requireMasterPermission('companies_impersonate'),
   asyncHandler(async (req: AuthenticatedRequest, res) => {
     const { id } = req.params;
     const companyRow = await db.get<Record<string, unknown>>(
@@ -672,13 +750,14 @@ masterRouter.post(
 
     const user = mapUserRow(ownerRow);
     const company = mapCompanyRow(companyRow);
+    const actor = getActorMeta(req);
 
     await logAudit(
       company.id,
-      req.auth?.email || 'Master',
-      'master',
+      actor.name,
+      actor.role,
       'Acesso Suporte (Impersonation)',
-      `Master acessou o painel de "${company.trade_name}" como ${user.name}.`
+      `${actor.name} acessou o painel de "${company.trade_name}" como ${user.name}.`
     );
 
     const token = signToken({
@@ -704,6 +783,7 @@ masterRouter.post(
 
 masterRouter.get(
   '/users',
+  requireMasterPermission('users_read'),
   asyncHandler(async (req, res) => {
     const companyId = typeof req.query.companyId === 'string' ? req.query.companyId : '';
     let rows: Record<string, unknown>[];
@@ -727,6 +807,7 @@ masterRouter.get(
 
 masterRouter.post(
   '/users',
+  requireMasterPermission('users_write'),
   asyncHandler(async (req: AuthenticatedRequest, res) => {
     const company_id = typeof req.body?.company_id === 'string' ? req.body.company_id : '';
     const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
@@ -789,11 +870,12 @@ masterRouter.post(
       now
     );
 
+    const actor = getActorMeta(req);
     await logAudit(
       company_id,
-      req.auth?.email || 'Master',
-      'master',
-      'Usuário Criado pelo Master',
+      actor.name,
+      actor.role,
+      'Usuário Criado pelo Painel Master',
       `Usuário @${username} criado para ${company.trade_name}.`
     );
 
@@ -811,6 +893,7 @@ masterRouter.post(
 
 masterRouter.patch(
   '/users/:id',
+  requireMasterPermission('users_write'),
   asyncHandler(async (req: AuthenticatedRequest, res) => {
     const { id } = req.params;
     const existingRow = await db.get<Record<string, unknown>>('SELECT * FROM users WHERE id = ?', id);
@@ -854,11 +937,12 @@ masterRouter.patch(
       );
     }
 
+    const actor = getActorMeta(req);
     await logAudit(
       current.company_id,
-      req.auth?.email || 'Master',
-      'master',
-      'Usuário Atualizado pelo Master',
+      actor.name,
+      actor.role,
+      'Usuário Atualizado pelo Painel Master',
       `Usuário @${current.username} (${active ? 'ativo' : 'inativo'}) atualizado${newPasswordPlain ? ' com nova senha' : ''}.`
     );
 
@@ -875,7 +959,274 @@ masterRouter.patch(
 );
 
 masterRouter.get(
+  '/team',
+  requireMasterPermission('team_manage'),
+  asyncHandler(async (_req, res) => {
+    const rows = await db.all<Record<string, unknown>>(
+      `SELECT id, name, email, role, permissions_json, active, last_login_at, created_at, updated_at
+       FROM platform_team_members
+       ORDER BY created_at DESC`
+    );
+    res.json(rows.map(mapPlatformTeamMemberRow));
+  })
+);
+
+masterRouter.post(
+  '/team',
+  requireMasterPermission('team_manage'),
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const role = normalizeTeamRole(req.body?.role, 'suporte');
+    const requestedPassword = typeof req.body?.password === 'string' ? req.body.password.trim() : '';
+    const active = req.body?.active !== undefined ? Boolean(req.body.active) : true;
+
+    if (!name || name.length < 2) {
+      res.status(400).json({ error: 'Informe o nome completo do membro da equipe.' });
+      return;
+    }
+
+    if (!email || !isValidEmail(email)) {
+      res.status(400).json({ error: 'Informe um e-mail corporativo válido.' });
+      return;
+    }
+
+    if (requestedPassword && (requestedPassword.length < 6 || requestedPassword.length > 128)) {
+      res.status(400).json({ error: 'A senha deve ter entre 6 e 128 caracteres.' });
+      return;
+    }
+
+    if (await isReservedMasterEmail(email)) {
+      res.status(409).json({
+        error: 'Este e-mail pertence à conta Master principal. Utilize um e-mail exclusivo para o membro da equipe.',
+      });
+      return;
+    }
+
+    const existing = await db.get<{ id: string }>(
+      'SELECT id FROM platform_team_members WHERE lower(email) = ?',
+      email
+    );
+    if (existing) {
+      res.status(409).json({ error: `Já existe um membro cadastrado com o e-mail "${email}".` });
+      return;
+    }
+
+    const generatedPassword = requestedPassword || generateReadablePassword(10);
+    const { hash, salt } = hashPassword(generatedPassword);
+    const permissions = sanitizeTeamPermissions(req.body?.permissions, role);
+    const id = `team_${crypto.randomUUID().slice(0, 10)}`;
+    const now = new Date().toISOString();
+
+    await db.run(
+      `INSERT INTO platform_team_members (
+        id, name, email, password_hash, password_salt, role, permissions_json, active, last_login_at, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+      id,
+      name,
+      email,
+      hash,
+      salt,
+      role,
+      JSON.stringify(permissions),
+      active ? 1 : 0,
+      now,
+      now
+    );
+
+    const actor = getActorMeta(req);
+    await logAudit(
+      null,
+      actor.name,
+      actor.role,
+      'Membro da Equipe Criado',
+      `Membro "${name}" (${email}) cadastrado com função "${role}".`
+    );
+
+    const createdRow = await db.get<Record<string, unknown>>(
+      `SELECT id, name, email, role, permissions_json, active, last_login_at, created_at, updated_at
+       FROM platform_team_members WHERE id = ?`,
+      id
+    );
+
+    res.status(201).json({
+      member: mapPlatformTeamMemberRow(createdRow!),
+      generatedPassword,
+    });
+  })
+);
+
+masterRouter.patch(
+  '/team/:id',
+  requireMasterPermission('team_manage'),
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const { id } = req.params;
+    const existingRow = await db.get<Record<string, unknown>>(
+      'SELECT * FROM platform_team_members WHERE id = ?',
+      id
+    );
+    if (!existingRow) {
+      res.status(404).json({ error: 'Membro da equipe não encontrado.' });
+      return;
+    }
+
+    const current = mapPlatformTeamMemberRow(existingRow);
+    const name =
+      typeof req.body?.name === 'string' && req.body.name.trim().length >= 2 ? req.body.name.trim() : current.name;
+    const nextEmail =
+      typeof req.body?.email === 'string' && req.body.email.trim()
+        ? req.body.email.trim().toLowerCase()
+        : current.email;
+
+    if (!isValidEmail(nextEmail)) {
+      res.status(400).json({ error: 'Informe um e-mail válido.' });
+      return;
+    }
+
+    if (nextEmail !== current.email) {
+      if (await isReservedMasterEmail(nextEmail)) {
+        res.status(409).json({
+          error: 'Este e-mail pertence à conta Master principal. Utilize outro e-mail para o membro.',
+        });
+        return;
+      }
+      const duplicate = await db.get<{ id: string }>(
+        'SELECT id FROM platform_team_members WHERE lower(email) = ? AND id != ?',
+        nextEmail,
+        id
+      );
+      if (duplicate) {
+        res.status(409).json({ error: `O e-mail "${nextEmail}" já está em uso por outro membro.` });
+        return;
+      }
+    }
+
+    const role = req.body?.role !== undefined ? normalizeTeamRole(req.body.role, current.role) : current.role;
+    const active = req.body?.active !== undefined ? Boolean(req.body.active) : current.active;
+    const baseForPermissions =
+      req.body?.role !== undefined && req.body.role !== current.role && req.body?.permissions === undefined
+        ? defaultPermissionsForTeamRole(role)
+        : current.permissions;
+    const permissions =
+      req.body?.permissions !== undefined
+        ? sanitizeTeamPermissions(req.body.permissions, role, baseForPermissions)
+        : baseForPermissions;
+
+    const actingSelfId = req.masterContext?.teamMember?.id;
+    if (actingSelfId && actingSelfId === id) {
+      if (!active || !permissions.team_manage) {
+        res.status(400).json({
+          error: 'Você não pode desativar sua própria conta nem remover sua própria permissão de gestão da equipe.',
+        });
+        return;
+      }
+    }
+
+    let generatedPassword: string | undefined;
+    const now = new Date().toISOString();
+    const explicitPassword = typeof req.body?.password === 'string' ? req.body.password.trim() : '';
+
+    if (explicitPassword) {
+      if (explicitPassword.length < 6 || explicitPassword.length > 128) {
+        res.status(400).json({ error: 'A senha deve ter entre 6 e 128 caracteres.' });
+        return;
+      }
+      generatedPassword = explicitPassword;
+    } else if (req.body?.resetPassword === true) {
+      generatedPassword = generateReadablePassword(10);
+    }
+
+    if (generatedPassword) {
+      const { hash, salt } = hashPassword(generatedPassword);
+      await db.run(
+        `UPDATE platform_team_members
+         SET name = ?, email = ?, role = ?, permissions_json = ?, active = ?, password_hash = ?, password_salt = ?, updated_at = ?
+         WHERE id = ?`,
+        name,
+        nextEmail,
+        role,
+        JSON.stringify(permissions),
+        active ? 1 : 0,
+        hash,
+        salt,
+        now,
+        id
+      );
+    } else {
+      await db.run(
+        `UPDATE platform_team_members
+         SET name = ?, email = ?, role = ?, permissions_json = ?, active = ?, updated_at = ?
+         WHERE id = ?`,
+        name,
+        nextEmail,
+        role,
+        JSON.stringify(permissions),
+        active ? 1 : 0,
+        now,
+        id
+      );
+    }
+
+    const actor = getActorMeta(req);
+    await logAudit(
+      null,
+      actor.name,
+      actor.role,
+      'Membro da Equipe Atualizado',
+      `Membro "${name}" (${nextEmail}) · função "${role}" · ${active ? 'ativo' : 'inativo'}${
+        generatedPassword ? ' · senha redefinida' : ''
+      }.`
+    );
+
+    const updatedRow = await db.get<Record<string, unknown>>(
+      `SELECT id, name, email, role, permissions_json, active, last_login_at, created_at, updated_at
+       FROM platform_team_members WHERE id = ?`,
+      id
+    );
+
+    res.json({
+      member: mapPlatformTeamMemberRow(updatedRow!),
+      ...(generatedPassword ? { generatedPassword } : {}),
+    });
+  })
+);
+
+masterRouter.delete(
+  '/team/:id',
+  requireMasterPermission('team_manage'),
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const { id } = req.params;
+    const actingSelfId = req.masterContext?.teamMember?.id;
+    if (actingSelfId && actingSelfId === id) {
+      res.status(400).json({ error: 'Você não pode excluir sua própria conta da equipe.' });
+      return;
+    }
+
+    const existing = await db.get<{ name: string; email: string }>(
+      'SELECT name, email FROM platform_team_members WHERE id = ?',
+      id
+    );
+    if (!existing) {
+      res.status(404).json({ error: 'Membro da equipe não encontrado.' });
+      return;
+    }
+
+    await db.run('DELETE FROM platform_team_members WHERE id = ?', id);
+    const actor = getActorMeta(req);
+    await logAudit(
+      null,
+      actor.name,
+      actor.role,
+      'Membro da Equipe Removido',
+      `Membro "${existing.name}" (${existing.email}) removido da equipe interna.`
+    );
+    res.json({ deleted: true });
+  })
+);
+
+masterRouter.get(
   '/audit-logs',
+  requireMasterPermission('audit_read'),
   asyncHandler(async (_req, res) => {
     const rows = await db.all<Record<string, unknown>>(
       `SELECT a.*, c.trade_name as company_name

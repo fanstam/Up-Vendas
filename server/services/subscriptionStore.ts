@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import type { Company, Plan, SubscriptionInvoice, SubscriptionStatus } from '../../src/types/pos.js';
 import { type DbQueryExecutor, db, logAudit, mapCompanyRow, mapPlanRow } from '../db.js';
-import { safeLogError } from '../utils/safeLog.js';
+import { safeLogError, safeLogWarn } from '../utils/safeLog.js';
 
 export interface CreateInvoiceInput {
   id: string;
@@ -40,6 +40,7 @@ export interface WebhookTransitionInput {
 export interface WebhookTransitionResult {
   duplicate: boolean;
   amountMismatch?: boolean;
+  manualReview?: boolean;
   companyId: string;
   invoiceId: string | null;
   mpStatus?: WebhookTransitionInput['mpStatus'];
@@ -303,13 +304,15 @@ class CloudSqlSubscriptionStore implements SubscriptionStore {
           return {
             duplicate: true,
             amountMismatch: existingEvent.status_applied === 'amount_mismatch',
+            manualReview: existingEvent.status_applied === 'manual_review_cancelled_invoice',
             companyId: existingEvent.company_id || input.companyId,
             invoiceId: existingEvent.invoice_id,
             mpStatus: input.mpStatus,
             invoiceStatus: existingInvoice?.status || null,
             subscriptionStatus:
               existingCompany?.subscription_status ||
-              (existingEvent.status_applied === 'amount_mismatch'
+              (existingEvent.status_applied === 'amount_mismatch' ||
+              existingEvent.status_applied === 'manual_review_cancelled_invoice'
                 ? 'pending'
                 : (existingEvent.status_applied as SubscriptionStatus)) ||
               null,
@@ -355,6 +358,14 @@ class CloudSqlSubscriptionStore implements SubscriptionStore {
 
         const nowIso = new Date().toISOString();
 
+        const parsedCurrentExpiry = company.subscription_expires_at
+          ? Date.parse(company.subscription_expires_at)
+          : NaN;
+        const hasActiveFutureTerm =
+          (company.subscription_status === 'active' || company.subscription_status === 'trial') &&
+          !Number.isNaN(parsedCurrentExpiry) &&
+          parsedCurrentExpiry > Date.now();
+
         let invoiceStatus: SubscriptionInvoice['status'] = 'pending';
         let nextSubStatus: SubscriptionStatus = company.subscription_status || 'pending';
         let nextExpiresAt: string | null = company.subscription_expires_at || null;
@@ -366,10 +377,10 @@ class CloudSqlSubscriptionStore implements SubscriptionStore {
           nextSubStatus = 'active';
         } else if (input.mpStatus === 'rejected' || input.mpStatus === 'paused') {
           invoiceStatus = 'rejected';
-          nextSubStatus = 'past_due';
+          nextSubStatus = hasActiveFutureTerm ? company.subscription_status || 'active' : 'past_due';
         } else if (input.mpStatus === 'cancelled') {
           invoiceStatus = 'cancelled';
-          nextSubStatus = 'cancelled';
+          nextSubStatus = hasActiveFutureTerm ? company.subscription_status || 'active' : 'cancelled';
         } else if (input.mpStatus === 'refunded' || input.mpStatus === 'charged_back') {
           invoiceStatus = 'refunded';
           nextSubStatus = 'cancelled';
@@ -528,6 +539,68 @@ class CloudSqlSubscriptionStore implements SubscriptionStore {
           };
         }
 
+        if (targetInvoice && targetInvoice.status === 'cancelled' && invoiceStatus === 'approved') {
+          const cancelledInvoiceId = String(targetInvoice.id);
+          safeLogWarn(
+            'MP_LATE_PAYMENT_CANCELLED_INVOICE',
+            `Pagamento aprovado recebido para fatura já cancelada/substituída ${cancelledInvoiceId}. Plano mantido sem ativação automática; requer revisão manual.`,
+            {
+              companyId: company.id,
+              planId: plan.id,
+              invoiceId: cancelledInvoiceId,
+              mpPaymentId: input.mpPaymentId || input.resourceId,
+            }
+          );
+
+          await tx.run(
+            `UPDATE subscription_invoices
+             SET status = 'pending',
+                 mp_payment_id = COALESCE(NULLIF(?, ''), mp_payment_id),
+                 mp_preapproval_id = COALESCE(NULLIF(?, ''), mp_preapproval_id),
+                 firestore_synced = 0,
+                 updated_at = ?
+             WHERE id = ?`,
+            input.mpPaymentId || '',
+            input.mpPreapprovalId || '',
+            nowIso,
+            cancelledInvoiceId
+          );
+
+          await tx.run(
+            `INSERT INTO mp_webhook_events (
+              event_key, topic, resource_id, action, status_applied, company_id, invoice_id, processed_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            input.eventKey,
+            input.topic,
+            input.resourceId,
+            input.action || '',
+            'manual_review_cancelled_invoice',
+            company.id,
+            cancelledInvoiceId,
+            nowIso
+          );
+
+          await logAudit(
+            company.id,
+            'Mercado Pago Webhook',
+            'system',
+            'Pagamento Tardio em Fatura Cancelada — Revisão Manual',
+            `Pagamento aprovado (${input.mpPaymentId || input.resourceId}) recebido na fatura cancelada ${cancelledInvoiceId} (${plan.name}). Plano e vencimento atual preservados para revisão manual.`,
+            tx
+          );
+
+          return {
+            duplicate: false,
+            manualReview: true,
+            companyId: company.id,
+            invoiceId: cancelledInvoiceId,
+            mpStatus: input.mpStatus,
+            invoiceStatus: 'pending',
+            subscriptionStatus: company.subscription_status || 'pending',
+            subscriptionExpiresAt: company.subscription_expires_at || null,
+          };
+        }
+
         if (invoiceStatus === 'approved') {
           const period = addDaysIso(company.subscription_expires_at, 30);
           periodStart = period.startIso;
@@ -612,7 +685,13 @@ class CloudSqlSubscriptionStore implements SubscriptionStore {
             input.mpPaymentId || '',
             company.id
           );
-        } else if (nextSubStatus === 'past_due' || nextSubStatus === 'cancelled') {
+        } else if (
+          (nextSubStatus === 'past_due' || nextSubStatus === 'cancelled') &&
+          !(
+            hasActiveFutureTerm &&
+            (input.mpStatus === 'rejected' || input.mpStatus === 'paused' || input.mpStatus === 'cancelled')
+          )
+        ) {
           await tx.run(
             `UPDATE companies
              SET subscription_status = ?,
@@ -684,13 +763,15 @@ class CloudSqlSubscriptionStore implements SubscriptionStore {
             return {
               duplicate: true,
               amountMismatch: existingEvent.status_applied === 'amount_mismatch',
+              manualReview: existingEvent.status_applied === 'manual_review_cancelled_invoice',
               companyId: existingEvent.company_id || input.companyId,
               invoiceId: existingEvent.invoice_id,
               mpStatus: input.mpStatus,
               invoiceStatus: existingInvoice?.status || null,
               subscriptionStatus:
                 existingCompany?.subscription_status ||
-                (existingEvent.status_applied === 'amount_mismatch'
+                (existingEvent.status_applied === 'amount_mismatch' ||
+                existingEvent.status_applied === 'manual_review_cancelled_invoice'
                   ? 'pending'
                   : (existingEvent.status_applied as SubscriptionStatus)) ||
                 null,

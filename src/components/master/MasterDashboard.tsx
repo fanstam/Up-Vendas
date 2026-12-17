@@ -21,12 +21,14 @@ import {
   RefreshCw,
   Search,
   Shield,
+  ShieldCheck,
   Sun,
   Trash2,
+  UserCog,
   Users,
   X,
 } from 'lucide-react';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useFirebase } from '../../contexts/FirebaseContext';
 import { ApiError, apiFetch, formatBRL, formatDateTime, formatShortDate } from '../../lib/api';
 import { CompanyLogo } from '../CompanyLogo';
@@ -48,12 +50,18 @@ import {
   type Company,
   type CompanyStatus,
   type CompanyUser,
+  FULL_PLATFORM_TEAM_PERMISSIONS,
   type FeatureFlags,
+  PLATFORM_TEAM_ROLE_LABELS,
   type Plan,
+  type PlatformTeamMember,
+  type PlatformTeamPermissions,
+  type PlatformTeamRole,
   SEGMENT_LABELS,
   type SubscriptionInvoice,
   type SubscriptionStatus,
   type UserRole,
+  defaultPermissionsForTeamRole,
 } from '../../types/pos';
 import { FullscreenButton } from '../FullscreenButton';
 
@@ -65,7 +73,7 @@ interface MasterDashboardProps {
   onImpersonate: (payload: { token: string; user: CompanyUser; company: Company }) => void;
 }
 
-type MasterTab = 'overview' | 'companies' | 'users' | 'plans' | 'audit';
+type MasterTab = 'overview' | 'companies' | 'users' | 'plans' | 'team' | 'audit';
 
 interface OverviewData {
   metrics: {
@@ -180,6 +188,50 @@ const MASTER_BILLING_LABELS: Record<SubscriptionInvoice['billing_type'], string>
   checkout: 'Checkout MP',
 };
 
+const TEAM_ROLE_META: Record<
+  PlatformTeamRole,
+  { label: string; badgeCls: string; summary: string }
+> = {
+  suporte: {
+    label: 'Suporte',
+    badgeCls:
+      'bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800',
+    summary: 'Consulta empresas, assinaturas, usuários e logs; acesso suporte ao painel do cliente.',
+  },
+  operacao: {
+    label: 'Operação',
+    badgeCls:
+      'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800',
+    summary: 'Cria e edita empresas, altera status, gerencia planos e sincroniza faturas.',
+  },
+  admin_equipe: {
+    label: 'Admin da Equipe',
+    badgeCls:
+      'bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 border-violet-200 dark:border-violet-800',
+    summary: 'Gestão ampla da plataforma e da equipe interna, sem alterar credenciais do Master raiz.',
+  },
+};
+
+const TEAM_PERMISSION_ITEMS: Array<{
+  key: keyof PlatformTeamPermissions;
+  label: string;
+  hint: string;
+}> = [
+  { key: 'overview', label: 'Visão Geral', hint: 'Métricas SaaS, MRR e ranking' },
+  { key: 'companies_read', label: 'Consultar Empresas', hint: 'Listar lojas e ver detalhes' },
+  { key: 'companies_write', label: 'Criar / Editar Empresas', hint: 'Cadastrar, editar e suspender/ativar' },
+  { key: 'companies_impersonate', label: 'Acesso Suporte (PDV)', hint: 'Entrar no painel da empresa cliente' },
+  { key: 'companies_delete', label: 'Excluir Empresas', hint: 'Remoção definitiva de loja' },
+  { key: 'users_read', label: 'Consultar Usuários Clientes', hint: 'Listar contas das lojas' },
+  { key: 'users_write', label: 'Gerenciar Usuários Clientes', hint: 'Criar, ativar/desativar e resetar senha' },
+  { key: 'plans_read', label: 'Consultar Planos', hint: 'Visualizar planos e limites' },
+  { key: 'plans_write', label: 'Editar Planos e Limites', hint: 'Criar e alterar preços/limites' },
+  { key: 'billing_read', label: 'Consultar Faturas MP', hint: 'Histórico de cobranças Mercado Pago' },
+  { key: 'billing_sync', label: 'Sincronizar Firestore', hint: 'Publicar fila de assinaturas no Firebase' },
+  { key: 'audit_read', label: 'Auditoria e Logs', hint: 'Histórico de ações da plataforma' },
+  { key: 'team_manage', label: 'Gerenciar Equipe Interna', hint: 'Cadastrar e editar equipe Up Vendas' },
+];
+
 export const MasterDashboard: React.FC<MasterDashboardProps> = ({
   session,
   darkMode,
@@ -189,6 +241,15 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
 }) => {
   const { firebaseUser, tenantSession, authError, clearAuthError, signInWithGoogle, signInWithGoogleRedirect } =
     useFirebase();
+  const isRootMaster = session.isRootMaster !== false && !session.teamMember;
+  const activeTeamMember = session.teamMember || null;
+  const masterPermissions = useMemo<PlatformTeamPermissions>(() => {
+    if (isRootMaster) {
+      return { ...FULL_PLATFORM_TEAM_PERMISSIONS };
+    }
+    return activeTeamMember?.permissions || session.masterPermissions || defaultPermissionsForTeamRole('suporte');
+  }, [isRootMaster, activeTeamMember, session.masterPermissions]);
+
   const [activeTab, setActiveTab] = useState<MasterTab>(() => {
     try {
       const saved = sessionStorage.getItem('upvendas_master_redirect_tab');
@@ -216,12 +277,16 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
   const [users, setUsers] = useState<CompanyUser[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [masterInvoices, setMasterInvoices] = useState<MasterInvoiceRow[]>([]);
+  const [teamMembers, setTeamMembers] = useState<PlatformTeamMember[]>([]);
 
   const [searchCompany, setSearchCompany] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | CompanyStatus>('all');
   const [userCompanyFilter, setUserCompanyFilter] = useState('all');
   const [invoiceStatusFilter, setInvoiceStatusFilter] = useState<InvoiceStatusFilter>('all');
   const [invoiceSearch, setInvoiceSearch] = useState('');
+  const [teamSearch, setTeamSearch] = useState('');
+  const [teamRoleFilter, setTeamRoleFilter] = useState<'all' | PlatformTeamRole>('all');
+  const [teamStatusFilter, setTeamStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
 
   // Modals & Drawers
   const [companyModalOpen, setCompanyModalOpen] = useState(false);
@@ -231,12 +296,17 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
     companyName: string;
     username: string;
     password: string;
+    title?: string;
+    accountLabel?: string;
   } | null>(null);
   const [copiedCred, setCopiedCred] = useState(false);
 
   const [userModalOpen, setUserModalOpen] = useState(false);
   const [planModalOpen, setPlanModalOpen] = useState(false);
   const [editingPlan, setEditingPlan] = useState<Plan | null>(null);
+  const [teamModalOpen, setTeamModalOpen] = useState(false);
+  const [editingTeamMember, setEditingTeamMember] = useState<PlatformTeamMember | null>(null);
+  const [deleteTeamTarget, setDeleteTeamTarget] = useState<PlatformTeamMember | null>(null);
 
   // Company Form State
   const [cTradeName, setCTradeName] = useState('');
@@ -283,20 +353,42 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
   const [pMaxSales, setPMaxSales] = useState(2500);
   const [pDesc, setPDesc] = useState('');
 
+  // Team Form State
+  const [tName, setTName] = useState('');
+  const [tEmail, setTEmail] = useState('');
+  const [tRole, setTRole] = useState<PlatformTeamRole>('suporte');
+  const [tPassword, setTPassword] = useState('');
+  const [tActive, setTActive] = useState(true);
+  const [tPermissions, setTPermissions] = useState<PlatformTeamPermissions>(() =>
+    defaultPermissionsForTeamRole('suporte')
+  );
+
   const loadAll = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const [ov, comps, pls, usrs, logs, syncQueue, invoicesList] = await Promise.all([
-        apiFetch<OverviewData>('/api/master/overview'),
-        apiFetch<Company[]>('/api/master/companies'),
-        apiFetch<Plan[]>('/api/master/plans'),
-        apiFetch<CompanyUser[]>('/api/master/users'),
-        apiFetch<AuditLog[]>('/api/master/audit-logs'),
-        apiFetch<{ plans: Plan[]; companies: Company[]; invoices: SubscriptionInvoice[] }>(
-          '/api/mercadopago/master/sync-queue'
-        ).catch(() => null),
-        apiFetch<MasterInvoiceRow[]>('/api/mercadopago/master/invoices').catch(() => []),
+      const canOverview = isRootMaster || masterPermissions.overview;
+      const canCompanies = isRootMaster || masterPermissions.companies_read;
+      const canPlans = isRootMaster || masterPermissions.plans_read;
+      const canUsers = isRootMaster || masterPermissions.users_read;
+      const canAudit = isRootMaster || masterPermissions.audit_read;
+      const canTeam = isRootMaster || masterPermissions.team_manage;
+      const canSync = isRootMaster || masterPermissions.billing_sync;
+      const canBilling = isRootMaster || masterPermissions.billing_read;
+
+      const [ov, comps, pls, usrs, logs, syncQueue, invoicesList, teamList] = await Promise.all([
+        canOverview ? apiFetch<OverviewData>('/api/master/overview') : Promise.resolve(null),
+        canCompanies ? apiFetch<Company[]>('/api/master/companies') : Promise.resolve([]),
+        canPlans ? apiFetch<Plan[]>('/api/master/plans') : Promise.resolve([]),
+        canUsers ? apiFetch<CompanyUser[]>('/api/master/users') : Promise.resolve([]),
+        canAudit ? apiFetch<AuditLog[]>('/api/master/audit-logs') : Promise.resolve([]),
+        canSync
+          ? apiFetch<{ plans: Plan[]; companies: Company[]; invoices: SubscriptionInvoice[] }>(
+              '/api/mercadopago/master/sync-queue'
+            ).catch(() => null)
+          : Promise.resolve(null),
+        canBilling ? apiFetch<MasterInvoiceRow[]>('/api/mercadopago/master/invoices').catch(() => []) : Promise.resolve([]),
+        canTeam ? apiFetch<PlatformTeamMember[]>('/api/master/team').catch(() => []) : Promise.resolve([]),
       ]);
       if (!Array.isArray(comps) || !Array.isArray(pls) || !Array.isArray(usrs) || !Array.isArray(logs)) {
         throw new Error('Resposta inesperada ao carregar dados da plataforma.');
@@ -318,12 +410,13 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
       setAuditLogs(logs);
       setPendingSyncInvoices(syncQueue?.invoices?.length || 0);
       setMasterInvoices(Array.isArray(invoicesList) ? invoicesList : []);
+      setTeamMembers(Array.isArray(teamList) ? teamList : []);
     } catch (err) {
       setError(err instanceof ApiError || err instanceof Error ? err.message : 'Erro ao carregar dados da plataforma.');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isRootMaster, masterPermissions]);
 
   useEffect(() => {
     loadAll();
@@ -768,11 +861,165 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
     }
   }
 
+  function openNewTeamModal() {
+    setEditingTeamMember(null);
+    setTName('');
+    setTEmail('');
+    setTRole('suporte');
+    setTPassword('');
+    setTActive(true);
+    setTPermissions(defaultPermissionsForTeamRole('suporte'));
+    setTeamModalOpen(true);
+  }
+
+  function openEditTeamModal(member: PlatformTeamMember) {
+    setEditingTeamMember(member);
+    setTName(member.name);
+    setTEmail(member.email);
+    setTRole(member.role);
+    setTPassword('');
+    setTActive(member.active);
+    setTPermissions({ ...member.permissions });
+    setTeamModalOpen(true);
+  }
+
+  function handleSelectTeamRole(nextRole: PlatformTeamRole) {
+    setTRole(nextRole);
+    setTPermissions(defaultPermissionsForTeamRole(nextRole));
+  }
+
+  async function handleSaveTeamMember(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setError('');
+    try {
+      if (editingTeamMember) {
+        const res = await apiFetch<{ member: PlatformTeamMember; generatedPassword?: string }>(
+          `/api/master/team/${editingTeamMember.id}`,
+          {
+            method: 'PATCH',
+            body: JSON.stringify({
+              name: tName,
+              email: tEmail,
+              role: tRole,
+              active: tActive,
+              permissions: tPermissions,
+              ...(tPassword.trim() ? { password: tPassword.trim() } : {}),
+            }),
+          }
+        );
+        setTeamModalOpen(false);
+        if (res.generatedPassword) {
+          setCreatedCredentials({
+            title: 'Senha da Equipe Atualizada',
+            accountLabel: 'E-mail de acesso:',
+            companyName: `${res.member.name} (Equipe Up Vendas)`,
+            username: res.member.email,
+            password: res.generatedPassword,
+          });
+        }
+      } else {
+        const res = await apiFetch<{ member: PlatformTeamMember; generatedPassword: string }>('/api/master/team', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: tName,
+            email: tEmail,
+            role: tRole,
+            active: tActive,
+            permissions: tPermissions,
+            ...(tPassword.trim() ? { password: tPassword.trim() } : {}),
+          }),
+        });
+        setTeamModalOpen(false);
+        setCreatedCredentials({
+          title: 'Acesso da Equipe Criado',
+          accountLabel: 'E-mail de acesso:',
+          companyName: `${res.member.name} (${PLATFORM_TEAM_ROLE_LABELS[res.member.role]})`,
+          username: res.member.email,
+          password: res.generatedPassword,
+        });
+      }
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Erro ao salvar membro da equipe.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleToggleTeamMemberActive(member: PlatformTeamMember) {
+    setError('');
+    try {
+      await apiFetch(`/api/master/team/${member.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ active: !member.active }),
+      });
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Erro ao alterar status do membro.');
+    }
+  }
+
+  async function handleResetTeamMemberPassword(member: PlatformTeamMember) {
+    setError('');
+    try {
+      const res = await apiFetch<{ member: PlatformTeamMember; generatedPassword?: string }>(
+        `/api/master/team/${member.id}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ resetPassword: true }),
+        }
+      );
+      if (res.generatedPassword) {
+        setCreatedCredentials({
+          title: 'Nova Senha Gerada',
+          accountLabel: 'E-mail de acesso:',
+          companyName: `${member.name} (Equipe Up Vendas)`,
+          username: member.email,
+          password: res.generatedPassword,
+        });
+      }
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Erro ao redefinir senha do membro.');
+    }
+  }
+
+  async function handleConfirmDeleteTeamMember() {
+    if (!deleteTeamTarget) return;
+    setSaving(true);
+    setError('');
+    try {
+      await apiFetch(`/api/master/team/${deleteTeamTarget.id}`, { method: 'DELETE' });
+      setDeleteTeamTarget(null);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Erro ao remover membro da equipe.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
   const safeCompanies = Array.isArray(companies) ? companies : [];
   const safePlans = Array.isArray(plans) ? plans : [];
   const safeUsers = Array.isArray(users) ? users : [];
   const safeAuditLogs = Array.isArray(auditLogs) ? auditLogs : [];
   const safeMasterInvoices = Array.isArray(masterInvoices) ? masterInvoices : [];
+  const safeTeamMembers = Array.isArray(teamMembers) ? teamMembers : [];
+
+  const filteredTeamMembers = safeTeamMembers.filter((m) => {
+    const matchesRole = teamRoleFilter === 'all' || m.role === teamRoleFilter;
+    const matchesStatus =
+      teamStatusFilter === 'all' ||
+      (teamStatusFilter === 'active' ? m.active : !m.active);
+    const q = teamSearch.trim().toLowerCase();
+    const matchesSearch =
+      !q ||
+      m.name.toLowerCase().includes(q) ||
+      m.email.toLowerCase().includes(q) ||
+      PLATFORM_TEAM_ROLE_LABELS[m.role].toLowerCase().includes(q);
+    return matchesRole && matchesStatus && matchesSearch;
+  });
 
   const invoiceCounts = {
     all: safeMasterInvoices.length,
@@ -816,13 +1063,55 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
 
   const filteredUsers = safeUsers.filter((u) => userCompanyFilter === 'all' || u.company_id === userCompanyFilter);
 
-  const navItems: Array<{ id: MasterTab; label: string; icon: React.ReactNode }> = [
-    { id: 'overview', label: 'Visão Geral', icon: <LayoutDashboard className="w-4 h-4" /> },
-    { id: 'companies', label: 'Empresas', icon: <Building2 className="w-4 h-4" /> },
-    { id: 'users', label: 'Usuários e Acessos', icon: <Users className="w-4 h-4" /> },
-    { id: 'plans', label: 'Planos e Limites', icon: <CreditCard className="w-4 h-4" /> },
-    { id: 'audit', label: 'Atividade e Logs', icon: <Activity className="w-4 h-4" /> },
-  ];
+  const navItems = useMemo(() => {
+    const allItems: Array<{ id: MasterTab; label: string; icon: React.ReactNode; visible: boolean }> = [
+      {
+        id: 'overview',
+        label: 'Visão Geral',
+        icon: <LayoutDashboard className="w-4 h-4" />,
+        visible: isRootMaster || masterPermissions.overview,
+      },
+      {
+        id: 'companies',
+        label: 'Empresas',
+        icon: <Building2 className="w-4 h-4" />,
+        visible: isRootMaster || masterPermissions.companies_read,
+      },
+      {
+        id: 'users',
+        label: 'Usuários e Acessos',
+        icon: <Users className="w-4 h-4" />,
+        visible: isRootMaster || masterPermissions.users_read,
+      },
+      {
+        id: 'plans',
+        label: 'Planos e Limites',
+        icon: <CreditCard className="w-4 h-4" />,
+        visible: isRootMaster || masterPermissions.plans_read || masterPermissions.billing_read,
+      },
+      {
+        id: 'team',
+        label: 'Equipe',
+        icon: <ShieldCheck className="w-4 h-4" />,
+        visible: isRootMaster || masterPermissions.team_manage,
+      },
+      {
+        id: 'audit',
+        label: 'Atividade e Logs',
+        icon: <Activity className="w-4 h-4" />,
+        visible: isRootMaster || masterPermissions.audit_read,
+      },
+    ];
+    return allItems
+      .filter((item) => item.visible)
+      .map(({ id, label, icon }) => ({ id, label, icon }));
+  }, [isRootMaster, masterPermissions]);
+
+  useEffect(() => {
+    if (navItems.length > 0 && !navItems.some((item) => item.id === activeTab)) {
+      setActiveTab(navItems[0].id);
+    }
+  }, [activeTab, navItems]);
 
   const dailySales = Array.isArray(overview?.dailySales) ? overview.dailySales : [];
   const bySegment = Array.isArray(overview?.bySegment) ? overview.bySegment : [];
@@ -869,8 +1158,20 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
         </nav>
 
         <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
-          <div className="text-xs font-medium text-[#334155] dark:text-slate-400 truncate">
-            {session.masterEmail || 'Proprietário da Plataforma'}
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-[#0F172A] dark:text-slate-100 truncate">
+              <span className="truncate">
+                {activeTeamMember ? activeTeamMember.name : 'Master Principal'}
+              </span>
+              {activeTeamMember && (
+                <span className={`px-1.5 py-0.5 rounded border text-[10px] font-bold shrink-0 ${TEAM_ROLE_META[activeTeamMember.role].badgeCls}`}>
+                  {TEAM_ROLE_META[activeTeamMember.role].label}
+                </span>
+              )}
+            </div>
+            <div className="text-xs font-medium text-[#334155] dark:text-slate-400 truncate">
+              {activeTeamMember?.email || session.masterEmail || 'Proprietário da Plataforma'}
+            </div>
           </div>
           <button
             type="button"
@@ -927,7 +1228,12 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                 </button>
               ))}
             </nav>
-            <div className="p-4 border-t border-slate-200 dark:border-slate-800">
+            <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
+              <div className="text-xs font-semibold text-[#0F172A] dark:text-slate-100 truncate">
+                {activeTeamMember
+                  ? `${activeTeamMember.name} · ${TEAM_ROLE_META[activeTeamMember.role].label}`
+                  : session.masterEmail || 'Master Principal'}
+              </div>
               <button
                 type="button"
                 onClick={onLogout}
@@ -984,14 +1290,16 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
               {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
               <span className="hidden sm:inline">{darkMode ? 'Claro' : 'Escuro'}</span>
             </button>
-            <button
-              type="button"
-              onClick={openNewCompanyModal}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Nova Empresa</span>
-            </button>
+            {(isRootMaster || masterPermissions.companies_write) && (
+              <button
+                type="button"
+                onClick={openNewCompanyModal}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Nova Empresa</span>
+              </button>
+            )}
           </div>
         </header>
 
@@ -1300,15 +1608,17 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                             </td>
                             <td className="py-3.5 px-5">
                               <div className="flex items-center justify-end gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => handleImpersonateCompany(comp.id)}
-                                  title="Acessar painel desta empresa"
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors whitespace-nowrap cursor-pointer"
-                                >
-                                  <LogIn className="w-3.5 h-3.5" />
-                                  <span>Acessar</span>
-                                </button>
+                                {(isRootMaster || masterPermissions.companies_impersonate) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleImpersonateCompany(comp.id)}
+                                    title="Acessar painel desta empresa"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors whitespace-nowrap cursor-pointer"
+                                  >
+                                    <LogIn className="w-3.5 h-3.5" />
+                                    <span>Acessar</span>
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => handleOpenDetails(comp)}
@@ -1317,51 +1627,57 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                                 >
                                   <Eye className="w-3.5 h-3.5" />
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() => openEditCompanyModal(comp)}
-                                  title="Editar empresa, recursos e limites"
-                                  className="p-1.5 rounded-md border border-slate-300 dark:border-slate-700 text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                                >
-                                  <Edit3 className="w-3.5 h-3.5" />
-                                </button>
-                                {comp.status === 'active' ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleUpdateCompanyStatus(comp, 'suspended')}
-                                    title="Suspender empresa"
-                                    className="p-1.5 rounded-md border border-slate-300 dark:border-slate-700 text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/30 cursor-pointer"
-                                  >
-                                    <PauseCircle className="w-3.5 h-3.5" />
-                                  </button>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleUpdateCompanyStatus(comp, 'active')}
-                                    title="Ativar empresa"
-                                    className="p-1.5 rounded-md border border-slate-300 dark:border-slate-700 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 cursor-pointer"
-                                  >
-                                    <PlayCircle className="w-3.5 h-3.5" />
-                                  </button>
+                                {(isRootMaster || masterPermissions.companies_write) && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => openEditCompanyModal(comp)}
+                                      title="Editar empresa, recursos e limites"
+                                      className="p-1.5 rounded-md border border-slate-300 dark:border-slate-700 text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                                    >
+                                      <Edit3 className="w-3.5 h-3.5" />
+                                    </button>
+                                    {comp.status === 'active' ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleUpdateCompanyStatus(comp, 'suspended')}
+                                        title="Suspender empresa"
+                                        className="p-1.5 rounded-md border border-slate-300 dark:border-slate-700 text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/30 cursor-pointer"
+                                      >
+                                        <PauseCircle className="w-3.5 h-3.5" />
+                                      </button>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleUpdateCompanyStatus(comp, 'active')}
+                                        title="Ativar empresa"
+                                        className="p-1.5 rounded-md border border-slate-300 dark:border-slate-700 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 cursor-pointer"
+                                      >
+                                        <PlayCircle className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                    {comp.status !== 'blocked' && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleUpdateCompanyStatus(comp, 'blocked')}
+                                        title="Bloquear empresa"
+                                        className="p-1.5 rounded-md border border-slate-300 dark:border-slate-700 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
+                                      >
+                                        <Ban className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                  </>
                                 )}
-                                {comp.status !== 'blocked' && (
+                                {(isRootMaster || masterPermissions.companies_delete) && (
                                   <button
                                     type="button"
-                                    onClick={() => handleUpdateCompanyStatus(comp, 'blocked')}
-                                    title="Bloquear empresa"
+                                    onClick={() => handleDeleteCompany(comp)}
+                                    title="Excluir empresa"
                                     className="p-1.5 rounded-md border border-slate-300 dark:border-slate-700 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
                                   >
-                                    <Ban className="w-3.5 h-3.5" />
+                                    <Trash2 className="w-3.5 h-3.5" />
                                   </button>
                                 )}
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteCompany(comp)}
-                                  title="Excluir empresa"
-                                  className="p-1.5 rounded-md border border-slate-300 dark:border-slate-700 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
                               </div>
                             </td>
                           </tr>
@@ -1392,21 +1708,23 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                     ))}
                   </select>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setUCompanyId(safeCompanies[0]?.id || '');
-                    setUName('');
-                    setUUsername('');
-                    setUPassword('');
-                    setURole('manager');
-                    setUserModalOpen(true);
-                  }}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0F172A] hover:bg-slate-800 dark:bg-emerald-700 dark:hover:bg-emerald-600 text-white text-xs sm:text-sm font-bold cursor-pointer self-start"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Novo Usuário</span>
-                </button>
+                {(isRootMaster || masterPermissions.users_write) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUCompanyId(safeCompanies[0]?.id || '');
+                      setUName('');
+                      setUUsername('');
+                      setUPassword('');
+                      setURole('manager');
+                      setUserModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0F172A] hover:bg-slate-800 dark:bg-emerald-700 dark:hover:bg-emerald-600 text-white text-xs sm:text-sm font-bold cursor-pointer self-start"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Novo Usuário</span>
+                  </button>
+                )}
               </div>
 
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
@@ -1446,21 +1764,27 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                             {formatDateTime(u.last_login_at)}
                           </td>
                           <td className="py-3 px-5 text-right space-x-2">
-                            <button
-                              type="button"
-                              onClick={() => handleResetUserPassword(u)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 text-xs font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                            >
-                              <KeyRound className="w-3.5 h-3.5" />
-                              <span>Gerar Nova Senha</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleToggleUserActive(u)}
-                              className="px-2.5 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 text-xs font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                            >
-                              {u.active ? 'Desativar' : 'Ativar'}
-                            </button>
+                            {(isRootMaster || masterPermissions.users_write) ? (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => handleResetUserPassword(u)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 text-xs font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                                >
+                                  <KeyRound className="w-3.5 h-3.5" />
+                                  <span>Gerar Nova Senha</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleUserActive(u)}
+                                  className="px-2.5 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 text-xs font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                                >
+                                  {u.active ? 'Desativar' : 'Ativar'}
+                                </button>
+                              </>
+                            ) : (
+                              <span className="text-xs text-[#334155] dark:text-slate-400">Somente leitura</span>
+                            )}
                           </td>
                         </tr>
                       ))}
@@ -1483,17 +1807,20 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                     Defina limites de usuários, produtos, vendas mensais e preço para cobranças no Mercado Pago.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => openPlanModal()}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0F172A] hover:bg-slate-800 dark:bg-emerald-700 dark:hover:bg-emerald-600 text-white text-xs sm:text-sm font-bold cursor-pointer self-start"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Novo Plano</span>
-                </button>
+                {(isRootMaster || masterPermissions.plans_write) && (
+                  <button
+                    type="button"
+                    onClick={() => openPlanModal()}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0F172A] hover:bg-slate-800 dark:bg-emerald-700 dark:hover:bg-emerald-600 text-white text-xs sm:text-sm font-bold cursor-pointer self-start"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Novo Plano</span>
+                  </button>
+                )}
               </div>
 
               {/* Firestore Billing Sync Panel */}
+              {(isRootMaster || masterPermissions.billing_sync) && (
               <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-xs">
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
@@ -1556,7 +1883,9 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                   </button>
                 </div>
               </div>
+              )}
 
+              {(isRootMaster || masterPermissions.plans_read) && (
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                 {safePlans.map((plan) => (
                   <div
@@ -1602,18 +1931,22 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                       </dl>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => openPlanModal(plan)}
-                      className="mt-6 w-full py-2 px-3 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-                    >
-                      Editar Limites e Preço
-                    </button>
+                    {(isRootMaster || masterPermissions.plans_write) && (
+                      <button
+                        type="button"
+                        onClick={() => openPlanModal(plan)}
+                        className="mt-6 w-full py-2 px-3 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                      >
+                        Editar Limites e Preço
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>
+              )}
 
               {/* Subscription Invoices History */}
+              {(isRootMaster || masterPermissions.billing_read) && (
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
                 <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                   <div>
@@ -1730,6 +2063,304 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                     </tbody>
                   </table>
                 </div>
+              </div>
+              )}
+            </div>
+          )}
+
+          {/* TEAM TAB */}
+          {activeTab === 'team' && (isRootMaster || masterPermissions.team_manage) && (
+            <div className="space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <h2 className="font-display text-lg font-extrabold text-[#0F172A] dark:text-slate-100">
+                    Equipe Interna Up Vendas
+                  </h2>
+                  <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400">
+                    Cadastre colaboradores de suporte, operação e gestão interna com e-mail e senha próprios, sem compartilhar o acesso Master principal.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={openNewTeamModal}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap cursor-pointer self-start"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Novo Membro</span>
+                </button>
+              </div>
+
+              {/* Team Metrics */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
+                  <div className="text-xs font-bold text-[#334155] dark:text-slate-400">Total na Equipe</div>
+                  <div className="mt-1.5 font-display text-2xl font-extrabold text-[#0F172A] dark:text-slate-100 tabular-nums">
+                    {safeTeamMembers.length}
+                  </div>
+                </div>
+                <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
+                  <div className="text-xs font-bold text-[#334155] dark:text-slate-400">Ativos</div>
+                  <div className="mt-1.5 font-display text-2xl font-extrabold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                    {safeTeamMembers.filter((m) => m.active).length}
+                  </div>
+                </div>
+                <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
+                  <div className="text-xs font-bold text-[#334155] dark:text-slate-400">Suporte / Operação</div>
+                  <div className="mt-1.5 font-display text-2xl font-extrabold text-[#0F172A] dark:text-slate-100 tabular-nums">
+                    {safeTeamMembers.filter((m) => m.role === 'suporte' || m.role === 'operacao').length}
+                  </div>
+                </div>
+                <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
+                  <div className="text-xs font-bold text-[#334155] dark:text-slate-400">Admins de Equipe</div>
+                  <div className="mt-1.5 font-display text-2xl font-extrabold text-[#0F172A] dark:text-slate-100 tabular-nums">
+                    {safeTeamMembers.filter((m) => m.role === 'admin_equipe').length}
+                  </div>
+                </div>
+              </div>
+
+              {/* Filters */}
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="relative flex-1 max-w-md">
+                  <Search className="w-4 h-4 text-[#334155] dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={teamSearch}
+                    onChange={(e) => setTeamSearch(e.target.value)}
+                    placeholder="Buscar membro por nome, e-mail ou função..."
+                    className="w-full pl-9 pr-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 placeholder:text-slate-500 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={teamRoleFilter}
+                    onChange={(e) => setTeamRoleFilter(e.target.value as 'all' | PlatformTeamRole)}
+                    className="px-3 py-2 text-xs sm:text-sm font-semibold text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  >
+                    <option value="all">Todas as funções</option>
+                    <option value="suporte">Suporte</option>
+                    <option value="operacao">Operação</option>
+                    <option value="admin_equipe">Admin da Equipe</option>
+                  </select>
+                  <div className="flex items-center gap-1 p-1 bg-slate-200/80 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
+                    {(['all', 'active', 'inactive'] as const).map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => setTeamStatusFilter(st)}
+                        className={`px-3 py-1.5 rounded-md text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                          teamStatusFilter === st
+                            ? 'bg-white dark:bg-slate-900 text-[#0F172A] dark:text-slate-100 shadow-xs'
+                            : 'text-[#334155] dark:text-slate-400 hover:text-[#0F172A]'
+                        }`}
+                      >
+                        {st === 'all' ? 'Todos' : st === 'active' ? 'Ativos' : 'Inativos'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Desktop Table */}
+              <div className="hidden md:block rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60 text-xs font-bold uppercase tracking-wider text-[#334155] dark:text-slate-300">
+                        <th className="py-3 px-5">Membro / E-mail</th>
+                        <th className="py-3 px-4">Função</th>
+                        <th className="py-3 px-4">Permissões</th>
+                        <th className="py-3 px-4">Status</th>
+                        <th className="py-3 px-4">Último Acesso</th>
+                        <th className="py-3 px-5 text-right">Ações</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-sm">
+                      {filteredTeamMembers.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="py-10 text-center text-sm font-medium text-[#334155] dark:text-slate-400">
+                            {safeTeamMembers.length === 0
+                              ? 'Nenhum membro cadastrado na equipe interna ainda. Clique em "Novo Membro" para adicionar.'
+                              : 'Nenhum membro encontrado com os filtros selecionados.'}
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredTeamMembers.map((member) => {
+                          const roleMeta = TEAM_ROLE_META[member.role];
+                          const enabledCount = Object.values(member.permissions).filter(Boolean).length;
+                          const isSelf = activeTeamMember?.id === member.id;
+                          return (
+                            <tr key={member.id} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40">
+                              <td className="py-3.5 px-5">
+                                <div className="flex items-center gap-2">
+                                  <span className="font-bold text-[#0F172A] dark:text-slate-100">{member.name}</span>
+                                  {isSelf && (
+                                    <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-[#334155] dark:text-slate-300">
+                                      Você
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-xs font-mono font-medium text-[#334155] dark:text-slate-400">
+                                  {member.email}
+                                </div>
+                              </td>
+                              <td className="py-3.5 px-4">
+                                <span className={`inline-flex px-2.5 py-0.5 rounded border text-xs font-bold ${roleMeta.badgeCls}`}>
+                                  {roleMeta.label}
+                                </span>
+                              </td>
+                              <td className="py-3.5 px-4 text-xs font-medium text-[#334155] dark:text-slate-300">
+                                <span className="font-bold text-[#0F172A] dark:text-slate-100 tabular-nums">
+                                  {enabledCount}
+                                </span>{' '}
+                                de {TEAM_PERMISSION_ITEMS.length} permissões
+                              </td>
+                              <td className="py-3.5 px-4 text-xs font-bold">
+                                <span
+                                  className={
+                                    member.active
+                                      ? 'text-emerald-700 dark:text-emerald-400'
+                                      : 'text-red-700 dark:text-red-400'
+                                  }
+                                >
+                                  {member.active ? 'Ativo' : 'Inativo'}
+                                </span>
+                              </td>
+                              <td className="py-3.5 px-4 text-xs font-mono font-medium text-[#334155] dark:text-slate-400 whitespace-nowrap">
+                                {formatDateTime(member.last_login_at)}
+                              </td>
+                              <td className="py-3.5 px-5">
+                                <div className="flex items-center justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditTeamModal(member)}
+                                    title="Editar função e permissões"
+                                    className="p-1.5 rounded-md border border-slate-300 dark:border-slate-700 text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                                  >
+                                    <Edit3 className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleResetTeamMemberPassword(member)}
+                                    title="Gerar nova senha"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 text-xs font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                                  >
+                                    <KeyRound className="w-3.5 h-3.5" />
+                                    <span>Nova Senha</span>
+                                  </button>
+                                  {!isSelf && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => void handleToggleTeamMemberActive(member)}
+                                        title={member.active ? 'Desativar acesso' : 'Reativar acesso'}
+                                        className="px-2.5 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 text-xs font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                                      >
+                                        {member.active ? 'Desativar' : 'Ativar'}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setDeleteTeamTarget(member)}
+                                        title="Remover membro"
+                                        className="p-1.5 rounded-md border border-slate-300 dark:border-slate-700 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Mobile Cards */}
+              <div className="md:hidden space-y-3">
+                {filteredTeamMembers.length === 0 ? (
+                  <div className="p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-center text-sm font-medium text-[#334155] dark:text-slate-400">
+                    {safeTeamMembers.length === 0
+                      ? 'Nenhum membro cadastrado na equipe interna ainda.'
+                      : 'Nenhum membro encontrado com os filtros atuais.'}
+                  </div>
+                ) : (
+                  filteredTeamMembers.map((member) => {
+                    const roleMeta = TEAM_ROLE_META[member.role];
+                    const enabledCount = Object.values(member.permissions).filter(Boolean).length;
+                    const isSelf = activeTeamMember?.id === member.id;
+                    return (
+                      <div
+                        key={member.id}
+                        className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-3 shadow-xs"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="font-bold text-[#0F172A] dark:text-slate-100 truncate">
+                              {member.name} {isSelf ? '(Você)' : ''}
+                            </div>
+                            <div className="text-xs font-mono text-[#334155] dark:text-slate-400 truncate">
+                              {member.email}
+                            </div>
+                          </div>
+                          <span className={`px-2 py-0.5 rounded border text-xs font-bold shrink-0 ${roleMeta.badgeCls}`}>
+                            {roleMeta.label}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span className={member.active ? 'font-bold text-emerald-700 dark:text-emerald-400' : 'font-bold text-red-700 dark:text-red-400'}>
+                            {member.active ? 'Ativo' : 'Inativo'}
+                          </span>
+                          <span className="text-[#334155] dark:text-slate-400">
+                            {enabledCount}/{TEAM_PERMISSION_ITEMS.length} permissões
+                          </span>
+                          <span className="font-mono text-[#334155] dark:text-slate-400">
+                            {formatDateTime(member.last_login_at)}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                          <button
+                            type="button"
+                            onClick={() => openEditTeamModal(member)}
+                            className="flex-1 inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-bold text-[#0F172A] dark:text-slate-200"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            <span>Editar</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleResetTeamMemberPassword(member)}
+                            className="flex-1 inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-bold text-[#0F172A] dark:text-slate-200"
+                          >
+                            <KeyRound className="w-3.5 h-3.5" />
+                            <span>Nova Senha</span>
+                          </button>
+                          {!isSelf && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => void handleToggleTeamMemberActive(member)}
+                                className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-bold text-[#0F172A] dark:text-slate-200"
+                              >
+                                {member.active ? 'Desativar' : 'Ativar'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setDeleteTeamTarget(member)}
+                                className="p-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-red-600"
+                                aria-label="Remover membro"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
               </div>
             </div>
           )}
@@ -2015,7 +2646,9 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
           <div className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 shadow-xl">
             <div className="flex items-center justify-between">
-              <h3 className="font-display text-lg font-extrabold text-[#0F172A] dark:text-slate-100">Credenciais Geradas</h3>
+              <h3 className="font-display text-lg font-extrabold text-[#0F172A] dark:text-slate-100">
+                {createdCredentials.title || 'Credenciais Geradas'}
+              </h3>
               <button type="button" onClick={() => setCreatedCredentials(null)} className="p-1 text-[#334155] dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-slate-100 cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
@@ -2026,7 +2659,9 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
             </p>
             <div className="p-4 rounded-lg bg-[#F8FAFC] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2 font-mono text-sm text-[#0F172A] dark:text-slate-100">
               <div>
-                <span className="text-xs font-semibold text-[#334155] dark:text-slate-400 block">Usuário:</span>
+                <span className="text-xs font-semibold text-[#334155] dark:text-slate-400 block">
+                  {createdCredentials.accountLabel || 'Usuário:'}
+                </span>
                 <strong>{createdCredentials.username}</strong>
               </div>
               <div>
@@ -2038,8 +2673,11 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  const accountText = createdCredentials.accountLabel
+                    ? `${createdCredentials.accountLabel} ${createdCredentials.username}`
+                    : `Usuário: ${createdCredentials.username}`;
                   navigator.clipboard.writeText(
-                    `Empresa: ${createdCredentials.companyName}\nUsuário: ${createdCredentials.username}\nSenha: ${createdCredentials.password}`
+                    `Conta: ${createdCredentials.companyName}\n${accountText}\nSenha: ${createdCredentials.password}`
                   );
                   setCopiedCred(true);
                   setTimeout(() => setCopiedCred(false), 2000);
@@ -2118,13 +2756,15 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                       <div className="font-bold text-[#0F172A] dark:text-slate-100">{u.name}</div>
                       <div className="font-mono font-medium text-[#334155] dark:text-slate-400">@{u.username} · {u.role}</div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => handleResetUserPassword(u)}
-                      className="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                    >
-                      Resetar Senha
-                    </button>
+                    {(isRootMaster || masterPermissions.users_write) && (
+                      <button
+                        type="button"
+                        onClick={() => handleResetUserPassword(u)}
+                        className="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                      >
+                        Resetar Senha
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>
@@ -2153,15 +2793,17 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
               </div>
             </div>
 
-            <div className="pt-2">
-              <button
-                type="button"
-                onClick={() => handleImpersonateCompany(detailsDrawer.company.id)}
-                className="w-full py-2.5 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold cursor-pointer"
-              >
-                Acessar Painel Completo da Empresa
-              </button>
-            </div>
+            {(isRootMaster || masterPermissions.companies_impersonate) && (
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={() => handleImpersonateCompany(detailsDrawer.company.id)}
+                  className="w-full py-2.5 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold cursor-pointer"
+                >
+                  Acessar Painel Completo da Empresa
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -2377,6 +3019,209 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Create / Edit Team Member Modal */}
+      {teamModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
+          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xl">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800">
+              <div className="flex items-center gap-2.5">
+                <UserCog className="w-5 h-5 text-emerald-700 dark:text-emerald-400" />
+                <h3 className="font-display text-lg font-extrabold text-[#0F172A] dark:text-slate-100">
+                  {editingTeamMember ? `Editar Membro: ${editingTeamMember.name}` : 'Novo Membro da Equipe Up Vendas'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTeamModalOpen(false)}
+                className="p-1.5 text-[#334155] dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-slate-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveTeamMember} className="mt-5 space-y-5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Nome Completo *</label>
+                  <input
+                    required
+                    value={tName}
+                    onChange={(e) => setTName(e.target.value)}
+                    placeholder="Ex: Ana Paula Silva"
+                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">E-mail de Acesso *</label>
+                  <input
+                    type="email"
+                    required
+                    value={tEmail}
+                    onChange={(e) => setTEmail(e.target.value)}
+                    placeholder="ana@upvendas.com"
+                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Função / Perfil *</label>
+                  <select
+                    value={tRole}
+                    onChange={(e) => handleSelectTeamRole(e.target.value as PlatformTeamRole)}
+                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  >
+                    <option value="suporte">Suporte</option>
+                    <option value="operacao">Operação</option>
+                    <option value="admin_equipe">Admin da Equipe</option>
+                  </select>
+                  <p className="mt-1 text-[11px] font-medium text-[#334155] dark:text-slate-400">
+                    {TEAM_ROLE_META[tRole].summary}
+                  </p>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
+                    {editingTeamMember ? 'Nova Senha (opcional — mantém a atual se vazio)' : 'Senha Inicial (opcional — gera automática)'}
+                  </label>
+                  <input
+                    type="password"
+                    minLength={tPassword ? 6 : undefined}
+                    value={tPassword}
+                    onChange={(e) => setTPassword(e.target.value)}
+                    placeholder={editingTeamMember ? 'Deixe em branco para manter' : 'Mín. 6 caracteres ou automática'}
+                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60">
+                <div>
+                  <div className="text-xs font-bold text-[#0F172A] dark:text-slate-100">Status da Conta</div>
+                  <div className="text-[11px] font-medium text-[#334155] dark:text-slate-400">
+                    Membros inativos perdem imediatamente o acesso ao Painel Master.
+                  </div>
+                </div>
+                <label className="inline-flex items-center gap-2 text-xs font-bold text-[#0F172A] dark:text-slate-100 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={tActive}
+                    disabled={editingTeamMember?.id === activeTeamMember?.id}
+                    onChange={(e) => setTActive(e.target.checked)}
+                    className="accent-emerald-600"
+                  />
+                  <span>{tActive ? 'Ativo' : 'Inativo'}</span>
+                </label>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <div className="text-xs font-bold text-[#0F172A] dark:text-slate-200">
+                    Permissões Granulares do Membro
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setTPermissions(defaultPermissionsForTeamRole(tRole))}
+                    className="text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+                  >
+                    Aplicar padrão ({TEAM_ROLE_META[tRole].label})
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {TEAM_PERMISSION_ITEMS.map((item) => {
+                    const lockSelfTeamManage =
+                      editingTeamMember?.id === activeTeamMember?.id && item.key === 'team_manage';
+                    return (
+                      <label
+                        key={item.key}
+                        className="flex items-start gap-2.5 p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60 cursor-pointer"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={tPermissions[item.key]}
+                          disabled={lockSelfTeamManage}
+                          onChange={(e) =>
+                            setTPermissions({
+                              ...tPermissions,
+                              [item.key]: e.target.checked,
+                            })
+                          }
+                          className="mt-0.5 accent-emerald-600"
+                        />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-[#0F172A] dark:text-slate-100">{item.label}</div>
+                          <div className="text-[11px] font-medium text-[#334155] dark:text-slate-400 leading-snug">
+                            {item.hint}
+                          </div>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-[11px] font-medium text-[#334155] dark:text-slate-400">
+                Proteção Master: nenhuma conta da equipe interna pode alterar a senha ou o e-mail do Administrador Master principal.
+              </div>
+
+              <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setTeamModalOpen(false)}
+                  className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs sm:text-sm font-bold cursor-pointer"
+                >
+                  {saving ? 'Salvando...' : editingTeamMember ? 'Salvar Alterações' : 'Cadastrar Membro'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Team Member Confirmation Modal */}
+      {deleteTeamTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
+          <div className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-lg font-extrabold text-[#0F172A] dark:text-slate-100">
+                Remover Membro da Equipe
+              </h3>
+              <button
+                type="button"
+                onClick={() => setDeleteTeamTarget(null)}
+                className="p-1 text-[#334155] dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-slate-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-sm font-medium text-[#334155] dark:text-slate-300">
+              Tem certeza que deseja remover <strong className="text-[#0F172A] dark:text-slate-100">{deleteTeamTarget.name}</strong> ({deleteTeamTarget.email}) da equipe interna da Up Vendas? Esta ação revoga o acesso imediatamente.
+            </p>
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTeamTarget(null)}
+                className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void handleConfirmDeleteTeamMember()}
+                className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-xs sm:text-sm font-bold cursor-pointer"
+              >
+                {saving ? 'Removendo...' : 'Confirmar Remoção'}
+              </button>
+            </div>
           </div>
         </div>
       )}

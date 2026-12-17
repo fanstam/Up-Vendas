@@ -3,7 +3,6 @@ import {
   Building2,
   Check,
   ChevronDown,
-  Database,
   KeyRound,
   Lock,
   MessageCircle,
@@ -16,8 +15,12 @@ import {
 import React, { useEffect, useState } from 'react';
 import { ApiError, apiFetch } from '../lib/api';
 import { type LegalPolicyId } from '../lib/legalPolicies';
-import type { AuthSession, MpReturnContext } from '../types/pos';
-import { FirebaseVerificationModal } from './FirebaseVerificationModal';
+import type {
+  AuthSession,
+  MpReturnContext,
+  PlatformTeamMember,
+  PlatformTeamPermissions,
+} from '../types/pos';
 import { FullscreenButton } from './FullscreenButton';
 import { LegalPoliciesModal } from './LegalPoliciesModal';
 
@@ -33,7 +36,6 @@ interface MasterStatus {
   envConfigured: boolean;
   requireEmail?: boolean;
   claimed: boolean;
-  masterEmail: string;
 }
 
 interface PublicPlanCard {
@@ -165,7 +167,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [errorMeta, setErrorMeta] = useState<{ code?: string; hint?: string } | null>(null);
-  const [firebaseModalOpen, setFirebaseModalOpen] = useState(false);
   const [legalModalOpen, setLegalModalOpen] = useState(false);
   const [legalInitialTab, setLegalInitialTab] = useState<LegalPolicyId>('terms');
   const [cookieNoticeDismissed, setCookieNoticeDismissed] = useState<boolean>(() => {
@@ -199,9 +200,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     try {
       const status = await apiFetch<MasterStatus>('/api/auth/master-status');
       setMasterStatus(status);
-      if (status.masterEmail) {
-        setMasterEmail(status.masterEmail);
-      }
     } catch (err) {
       if (err instanceof ApiError) {
         setMasterStatusError({
@@ -294,6 +292,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         mode: 'master';
         token: string;
         masterEmail: string;
+        isRootMaster?: boolean;
+        teamMember?: PlatformTeamMember | null;
+        masterPermissions?: PlatformTeamPermissions;
       }>(endpoint, {
         method: 'POST',
         body: JSON.stringify(payload),
@@ -305,6 +306,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         mode: 'master',
         token: res.token,
         masterEmail: res.masterEmail,
+        isRootMaster: res.isRootMaster,
+        teamMember: res.teamMember ?? null,
+        masterPermissions: res.masterPermissions,
       });
     } catch (err) {
       if (err instanceof ApiError) {
@@ -377,11 +381,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           </div>
         </div>
       </header>
-
-      <FirebaseVerificationModal
-        open={firebaseModalOpen}
-        onClose={() => setFirebaseModalOpen(false)}
-      />
 
       <LegalPoliciesModal
         open={legalModalOpen}
@@ -643,29 +642,35 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     <p className="mt-1 text-sm text-[#334155] dark:text-slate-300">
                       {needsMasterClaim
                         ? 'Primeiro acesso detectado. Defina o e-mail e a senha do proprietário da plataforma para proteger o controle geral.'
-                        : 'Autenticação exclusiva para administração de todas as empresas, planos e acessos.'}
+                        : 'Acesso exclusivo para o Administrador Master e equipe interna autorizada da Up Vendas.'}
                     </p>
                   </div>
 
-                  {(!masterStatus?.envConfigured || masterStatus?.requireEmail) && (
-                    <div>
-                      <label className="block text-sm font-semibold text-[#0F172A] dark:text-slate-200 mb-1.5">
-                        E-mail do Administrador Master
-                      </label>
-                      <input
-                        type="email"
-                        required
-                        value={masterEmail}
-                        onChange={(e) => setMasterEmail(e.target.value)}
-                        placeholder="proprietario@suaplataforma.com"
-                        className="w-full px-3 py-2.5 text-base sm:text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 text-[#0F172A] dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600"
-                      />
-                    </div>
-                  )}
+                  <div>
+                    <label className="block text-sm font-semibold text-[#0F172A] dark:text-slate-200 mb-1.5">
+                      {needsMasterClaim
+                        ? 'E-mail do Administrador Master'
+                        : masterStatus?.envConfigured && !masterStatus?.requireEmail
+                          ? 'E-mail de acesso (obrigatório para equipe interna)'
+                          : 'E-mail de acesso'}
+                    </label>
+                    <input
+                      type="email"
+                      required={Boolean(needsMasterClaim || !masterStatus?.envConfigured || masterStatus?.requireEmail)}
+                      value={masterEmail}
+                      onChange={(e) => setMasterEmail(e.target.value)}
+                      placeholder={
+                        masterStatus?.envConfigured && !masterStatus?.requireEmail && !needsMasterClaim
+                          ? 'equipe@upvendas.com (ou deixe vazio para Master)'
+                          : 'equipe@upvendas.com'
+                      }
+                      className="w-full px-3 py-2.5 text-base sm:text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 text-[#0F172A] dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600"
+                    />
+                  </div>
 
                   <div>
                     <label className="block text-sm font-semibold text-[#0F172A] dark:text-slate-200 mb-1.5">
-                      {needsMasterClaim ? 'Defina a Senha Master (mín. 6 caracteres)' : 'Senha Master'}
+                      {needsMasterClaim ? 'Defina a Senha Master (mín. 6 caracteres)' : 'Senha de acesso'}
                     </label>
                     <input
                       type="password"
@@ -960,14 +965,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               <a href="#faq" className="hover:text-emerald-700 dark:hover:text-emerald-400">
                 Dúvidas
               </a>
-              <button
-                type="button"
-                onClick={() => setFirebaseModalOpen(true)}
-                className="inline-flex items-center gap-1.5 hover:text-emerald-700 dark:hover:text-emerald-400 cursor-pointer"
-              >
-                <Database className="w-3.5 h-3.5" />
-                <span>Validar Firebase</span>
-              </button>
             </div>
           </div>
 

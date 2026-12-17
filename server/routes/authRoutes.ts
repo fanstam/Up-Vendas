@@ -1,4 +1,5 @@
 import { Router, type Response } from 'express';
+import { FULL_PLATFORM_TEAM_PERMISSIONS } from '../../src/types/pos.js';
 import {
   type AuthenticatedRequest,
   clearSessionCookie,
@@ -15,6 +16,7 @@ import {
   ensureMasterSetupReady,
   logAudit,
   mapCompanyRow,
+  mapPlatformTeamMemberRow,
   mapUserRow,
 } from '../db.js';
 import { createRateLimiter } from '../middleware/security.js';
@@ -92,7 +94,6 @@ authRouter.get(
         envConfigured: Boolean(cfg.envPassword),
         requireEmail: Boolean(cfg.envPassword && cfg.envEmail),
         claimed: cfg.claimed || Boolean(cfg.envPassword),
-        masterEmail: cfg.storedEmail || '',
       });
     } catch (err) {
       respondMasterRouteError(res, err, 'AUTH_MASTER_STATUS_ERROR');
@@ -220,6 +221,7 @@ authRouter.post(
         sub: 'master',
         mode: 'master',
         role: 'master',
+        isRootMaster: true,
         email,
       });
 
@@ -228,6 +230,9 @@ authRouter.post(
         mode: 'master',
         token,
         masterEmail: email,
+        isRootMaster: true,
+        teamMember: null,
+        masterPermissions: { ...FULL_PLATFORM_TEAM_PERMISSIONS },
       });
     } catch (err) {
       respondMasterRouteError(res, err, 'AUTH_MASTER_CLAIM_ERROR');
@@ -264,7 +269,7 @@ authRouter.post(
 
       if (!password) {
         res.status(400).json({
-          error: 'Informe a senha de Administrador Master.',
+          error: 'Informe a senha de acesso.',
           code: 'PASSWORD_REQUIRED',
         });
         return;
@@ -272,10 +277,91 @@ authRouter.post(
 
       if (cfg.envPassword && cfg.envEmail && !email) {
         res.status(400).json({
-          error: 'Informe o e-mail do Administrador Master.',
+          error: 'Informe o e-mail de acesso.',
           code: 'EMAIL_REQUIRED',
         });
         return;
+      }
+
+      // Check internal Up Vendas team member when an email is provided and doesn't match the root Master email
+      const isExplicitRootEmail = Boolean(
+        email && ((cfg.envEmail && email === cfg.envEmail) || (cfg.storedEmail && email === cfg.storedEmail.toLowerCase()))
+      );
+
+      if (email && !isExplicitRootEmail) {
+        const teamRow = await db.get<Record<string, unknown>>(
+          'SELECT * FROM platform_team_members WHERE lower(email) = ?',
+          email
+        );
+
+        if (teamRow) {
+          const passwordMatches = verifyPassword(
+            password,
+            String(teamRow.password_hash || ''),
+            String(teamRow.password_salt || '')
+          );
+          if (!passwordMatches) {
+            safeLogWarn('AUTH_TEAM_DENIED', 'Tentativa inválida de login de membro da equipe.', { email });
+            res.status(401).json({
+              error: 'Credenciais inválidas.',
+              code: 'INVALID_MASTER_CREDENTIALS',
+            });
+            return;
+          }
+
+          if (!teamRow.active) {
+            safeLogWarn('AUTH_TEAM_INACTIVE', 'Tentativa de login com conta de equipe desativada.', { email });
+            res.status(403).json({
+              error: 'Seu acesso à equipe interna está desativado. Contate o Administrador Master.',
+              code: 'TEAM_MEMBER_INACTIVE',
+            });
+            return;
+          }
+
+          const now = new Date().toISOString();
+          await db.run('UPDATE platform_team_members SET last_login_at = ? WHERE id = ?', now, String(teamRow.id));
+          const teamMember = mapPlatformTeamMemberRow({ ...teamRow, last_login_at: now });
+
+          try {
+            await logAudit(
+              null,
+              `${teamMember.name} (${teamMember.email})`,
+              `team:${teamMember.role}`,
+              'Login Equipe Up Vendas',
+              `Membro da equipe (${teamMember.role}) iniciou sessão no Painel Master.`
+            );
+          } catch (auditErr) {
+            safeLogWarn('AUTH_TEAM_LOGIN_AUDIT_WARN', 'Login da equipe realizado, mas falha ao gravar log de auditoria.', {
+              reason: auditErr instanceof Error ? auditErr.message : String(auditErr),
+            });
+          }
+
+          safeLogInfo('AUTH_TEAM_LOGIN', 'Sessão de membro da equipe iniciada.', {
+            teamMemberId: teamMember.id,
+            role: teamMember.role,
+          });
+
+          const token = signToken({
+            sub: teamMember.id,
+            mode: 'master',
+            role: 'team',
+            isRootMaster: false,
+            teamMemberId: teamMember.id,
+            teamRole: teamMember.role,
+            email: teamMember.email,
+          });
+
+          setSessionCookie(res, token);
+          res.json({
+            mode: 'master',
+            token,
+            masterEmail: teamMember.email,
+            isRootMaster: false,
+            teamMember,
+            masterPermissions: teamMember.permissions,
+          });
+          return;
+        }
       }
 
       let valid = false;
@@ -286,7 +372,7 @@ authRouter.post(
         }
       } else {
         valid = verifyPassword(password, cfg.storedHash, cfg.storedSalt);
-        if (valid && cfg.storedEmail && email && email !== cfg.storedEmail) {
+        if (valid && cfg.storedEmail && email && email !== cfg.storedEmail.toLowerCase()) {
           valid = false;
         }
       }
@@ -315,6 +401,7 @@ authRouter.post(
         sub: 'master',
         mode: 'master',
         role: 'master',
+        isRootMaster: true,
         email: resolvedEmail,
       });
 
@@ -323,6 +410,9 @@ authRouter.post(
         mode: 'master',
         token,
         masterEmail: resolvedEmail,
+        isRootMaster: true,
+        teamMember: null,
+        masterPermissions: { ...FULL_PLATFORM_TEAM_PERMISSIONS },
       });
     } catch (err) {
       respondMasterRouteError(res, err, 'AUTH_MASTER_LOGIN_ERROR');
@@ -446,9 +536,32 @@ authRouter.get(
   asyncHandler(async (req: AuthenticatedRequest, res) => {
     const auth = req.auth!;
     if (auth.mode === 'master') {
+      if (auth.role === 'team' && auth.teamMemberId) {
+        const teamRow = await db.get<Record<string, unknown>>(
+          'SELECT * FROM platform_team_members WHERE id = ?',
+          auth.teamMemberId
+        );
+        if (!teamRow || !teamRow.active) {
+          res.status(401).json({ error: 'Sessão da equipe encerrada ou membro desativado.' });
+          return;
+        }
+        const teamMember = mapPlatformTeamMemberRow(teamRow);
+        res.json({
+          mode: 'master',
+          masterEmail: teamMember.email,
+          isRootMaster: false,
+          teamMember,
+          masterPermissions: teamMember.permissions,
+        });
+        return;
+      }
+
       res.json({
         mode: 'master',
         masterEmail: auth.email || 'master@upvendas.com',
+        isRootMaster: true,
+        teamMember: null,
+        masterPermissions: { ...FULL_PLATFORM_TEAM_PERMISSIONS },
       });
       return;
     }

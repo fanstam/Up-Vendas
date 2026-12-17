@@ -4,7 +4,14 @@ import { LoginScreen } from './components/LoginScreen';
 import { CompanyShell } from './components/company/CompanyShell';
 import { MasterDashboard } from './components/master/MasterDashboard';
 import { apiFetch, setAuthToken } from './lib/api';
-import type { AuthSession, Company, CompanyUser, MpReturnContext } from './types/pos';
+import type {
+  AuthSession,
+  Company,
+  CompanyUser,
+  MpReturnContext,
+  PlatformTeamMember,
+  PlatformTeamPermissions,
+} from './types/pos';
 
 function sanitizeMpQueryParam(raw: string | null): string | undefined {
   const trimmed = (raw || '').trim();
@@ -119,7 +126,13 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
     apiFetch<
-      | { mode: 'master'; masterEmail: string }
+      | {
+          mode: 'master';
+          masterEmail: string;
+          isRootMaster?: boolean;
+          teamMember?: PlatformTeamMember | null;
+          masterPermissions?: PlatformTeamPermissions;
+        }
       | { mode: 'company'; impersonating?: boolean; user: CompanyUser; company: Company }
     >('/api/auth/me')
       .then((res) => {
@@ -129,6 +142,9 @@ export default function App() {
             mode: 'master',
             token: '',
             masterEmail: res.masterEmail,
+            isRootMaster: res.isRootMaster,
+            teamMember: res.teamMember ?? null,
+            masterPermissions: res.masterPermissions,
           });
         } else {
           setSession({
@@ -179,6 +195,9 @@ export default function App() {
       impersonating: true,
       masterTokenBackup: session.token,
       masterEmail: session.masterEmail,
+      isRootMaster: session.isRootMaster,
+      teamMember: session.teamMember,
+      masterPermissions: session.masterPermissions,
       user: payload.user,
       company: payload.company,
     });
@@ -201,6 +220,9 @@ export default function App() {
       mode: 'master',
       token: masterToken,
       masterEmail: session.masterEmail,
+      isRootMaster: session.isRootMaster,
+      teamMember: session.teamMember,
+      masterPermissions: session.masterPermissions,
     });
   }
 

@@ -9,15 +9,21 @@ import type {
   FeatureFlags,
   NicheSettings,
   Plan,
+  PlatformTeamMember,
+  PlatformTeamPermissions,
+  PlatformTeamRole,
   SidebarConfigItem,
   UserPermissions,
 } from '../src/types/pos.js';
-import { DEFAULT_SIDEBAR_ORDER } from '../src/types/pos.js';
+import {
+  DEFAULT_SIDEBAR_ORDER,
+  defaultPermissionsForTeamRole,
+} from '../src/types/pos.js';
 import { UNLIMITED_PLAN_LIMIT } from '../src/lib/planLimits.js';
 import { hashPassword, hasEnvSessionSecret, setPersistedSessionSecret } from './auth.js';
 import { safeLogInfo, safeLogWarn } from './utils/safeLog.js';
 
-const CURRENT_SCHEMA_VERSION = 5;
+const CURRENT_SCHEMA_VERSION = 6;
 let companyLogoColumnReady = false;
 
 export class DatabaseConfigError extends Error {
@@ -603,6 +609,20 @@ export async function ensureMasterConfigTables(): Promise<void> {
       details TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS platform_team_members (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      email TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      password_salt TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'suporte',
+      permissions_json TEXT NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1,
+      last_login_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
   `);
   await ensurePlatformColumns();
   await db.run(
@@ -917,6 +937,20 @@ export async function initSchema(): Promise<void> {
         FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE
       );
 
+      CREATE TABLE IF NOT EXISTS platform_team_members (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        email TEXT NOT NULL UNIQUE,
+        password_hash TEXT NOT NULL,
+        password_salt TEXT NOT NULL,
+        role TEXT NOT NULL DEFAULT 'suporte',
+        permissions_json TEXT NOT NULL,
+        active INTEGER NOT NULL DEFAULT 1,
+        last_login_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
       CREATE INDEX IF NOT EXISTS idx_users_company ON users(company_id);
       CREATE INDEX IF NOT EXISTS idx_categories_company ON categories(company_id);
       CREATE INDEX IF NOT EXISTS idx_products_company ON products(company_id);
@@ -929,6 +963,7 @@ export async function initSchema(): Promise<void> {
       CREATE INDEX IF NOT EXISTS idx_sale_items_sale ON sale_items(sale_id);
       CREATE INDEX IF NOT EXISTS idx_sub_invoices_company ON subscription_invoices(company_id);
       CREATE INDEX IF NOT EXISTS idx_sub_invoices_extref ON subscription_invoices(external_reference);
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_platform_team_email_lower ON platform_team_members(lower(email));
     `);
 
     await ensurePlatformColumns();
@@ -1678,6 +1713,51 @@ export function mapPlanRow(row: Record<string, unknown>): Plan {
     default_features: defaultFeatures,
     description: String(row.description || ''),
     company_count: row.company_count !== undefined ? Number(row.company_count) : undefined,
+  };
+}
+
+export function mapPlatformTeamMemberRow(row: Record<string, unknown>): PlatformTeamMember {
+  const rawRole = String(row.role || 'suporte');
+  const role: PlatformTeamRole =
+    rawRole === 'admin_equipe' || rawRole === 'operacao' || rawRole === 'suporte' ? rawRole : 'suporte';
+  const basePermissions = defaultPermissionsForTeamRole(role);
+  let permissions: PlatformTeamPermissions = { ...basePermissions };
+  try {
+    const parsed = JSON.parse(String(row.permissions_json || '{}')) as Partial<PlatformTeamPermissions>;
+    permissions = {
+      overview: typeof parsed.overview === 'boolean' ? parsed.overview : basePermissions.overview,
+      companies_read: typeof parsed.companies_read === 'boolean' ? parsed.companies_read : basePermissions.companies_read,
+      companies_write:
+        typeof parsed.companies_write === 'boolean' ? parsed.companies_write : basePermissions.companies_write,
+      companies_impersonate:
+        typeof parsed.companies_impersonate === 'boolean'
+          ? parsed.companies_impersonate
+          : basePermissions.companies_impersonate,
+      companies_delete:
+        typeof parsed.companies_delete === 'boolean' ? parsed.companies_delete : basePermissions.companies_delete,
+      users_read: typeof parsed.users_read === 'boolean' ? parsed.users_read : basePermissions.users_read,
+      users_write: typeof parsed.users_write === 'boolean' ? parsed.users_write : basePermissions.users_write,
+      plans_read: typeof parsed.plans_read === 'boolean' ? parsed.plans_read : basePermissions.plans_read,
+      plans_write: typeof parsed.plans_write === 'boolean' ? parsed.plans_write : basePermissions.plans_write,
+      billing_read: typeof parsed.billing_read === 'boolean' ? parsed.billing_read : basePermissions.billing_read,
+      billing_sync: typeof parsed.billing_sync === 'boolean' ? parsed.billing_sync : basePermissions.billing_sync,
+      audit_read: typeof parsed.audit_read === 'boolean' ? parsed.audit_read : basePermissions.audit_read,
+      team_manage: typeof parsed.team_manage === 'boolean' ? parsed.team_manage : basePermissions.team_manage,
+    };
+  } catch {
+    permissions = { ...basePermissions };
+  }
+
+  return {
+    id: String(row.id),
+    name: String(row.name),
+    email: String(row.email).toLowerCase(),
+    role,
+    permissions,
+    active: Boolean(row.active),
+    last_login_at: row.last_login_at ? String(row.last_login_at) : null,
+    created_at: String(row.created_at),
+    updated_at: String(row.updated_at || row.created_at),
   };
 }
 

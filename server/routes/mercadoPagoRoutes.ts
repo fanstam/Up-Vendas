@@ -1,6 +1,6 @@
 import { Router } from 'express';
-import { type AuthenticatedRequest, requireAuth, requireMaster } from '../auth.js';
-import { db, mapUserRow } from '../db.js';
+import { type AuthenticatedRequest, requireAuth, requireMaster, requireMasterPermission } from '../auth.js';
+import { db, mapPlatformTeamMemberRow, mapUserRow } from '../db.js';
 import { createRateLimiter } from '../middleware/security.js';
 import {
   type BillingType,
@@ -71,11 +71,26 @@ async function resolveAndVerifyCompanyAccess(
     if (!requestedCompanyId) {
       return { ok: false, status: 403, error: 'Informe uma empresa válida para esta operação.' };
     }
+    let canManage = true;
+    if (req.auth.role === 'team' && req.auth.teamMemberId) {
+      const memberRow = await db.get<Record<string, unknown>>(
+        'SELECT * FROM platform_team_members WHERE id = ?',
+        req.auth.teamMemberId
+      );
+      if (!memberRow || !memberRow.active) {
+        return { ok: false, status: 403, error: 'Acesso da equipe interna desativado ou removido.' };
+      }
+      const member = mapPlatformTeamMemberRow(memberRow);
+      if (!member.permissions.companies_read && !member.permissions.billing_read) {
+        return { ok: false, status: 403, error: 'Sem permissão para consultar esta empresa.' };
+      }
+      canManage = Boolean(member.permissions.companies_write || member.permissions.plans_write);
+    }
     const company = await subscriptionStore.getCompanyById(requestedCompanyId);
     if (!company) {
       return { ok: false, status: 404, error: 'Empresa não encontrada.' };
     }
-    return { ok: true, companyId: requestedCompanyId, canManage: true };
+    return { ok: true, companyId: requestedCompanyId, canManage };
   }
 
   if (req.auth.mode === 'company' && req.auth.companyId) {
@@ -612,6 +627,7 @@ mercadoPagoRouter.get(
   '/master/invoices',
   requireAuth,
   requireMaster,
+  requireMasterPermission('billing_read'),
   asyncHandler(async (req, res) => {
     const rawLimit = Number(req.query.limit || 200);
     const limit = Number.isFinite(rawLimit) ? Math.min(500, Math.max(1, Math.trunc(rawLimit))) : 200;
@@ -662,6 +678,7 @@ mercadoPagoRouter.get(
   '/master/sync-queue',
   requireAuth,
   requireMaster,
+  requireMasterPermission('billing_sync'),
   asyncHandler(async (_req, res) => {
     res.json(await subscriptionStore.getMasterSyncQueue());
   })
@@ -671,6 +688,7 @@ mercadoPagoRouter.post(
   '/master/mark-synced',
   requireAuth,
   requireMaster,
+  requireMasterPermission('billing_sync'),
   asyncHandler(async (req, res) => {
     const companyIds = Array.isArray(req.body?.companyIds)
       ? req.body.companyIds.filter((id: unknown): id is string => isValidEntityId(id))
