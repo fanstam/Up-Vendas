@@ -129,8 +129,8 @@ const FAQ_ITEMS = [
     a: 'Sim. Ao finalizar cada venda no PDV, o sistema gera o comprovante formatado para impressão direta em impressoras térmicas USB/Bluetooth ou folhas A4, além de aceitar qualquer leitor de código de barras USB ou Bluetooth.',
   },
   {
-    q: 'Como funciona o teste de 7 dias grátis, o cancelamento e o reembolso?',
-    a: 'Você pode testar por 7 dias sem multa ou fidelidade. O cancelamento pode ser feito a qualquer momento sem burocracia na aba Assinatura e Planos do painel ou via suporte. Na primeira contratação paga, vale o direito de arrependimento com reembolso integral em até 7 dias corridos.',
+    q: 'Como funciona a contratação, a renovação e a troca de plano?',
+    a: 'A contratação inicial é feita pelo nosso WhatsApp: você escolhe o plano desejado e recebe seu usuário e senha para acessar o sistema. Já dentro do Acesso Empresa (PDV), na aba Assinatura e Planos, você pode renovar o ciclo de 30 dias ou fazer upgrade/troca de plano pagando direto pelo Mercado Pago. Não há fidelidade, e na 1ª contratação paga vale o reembolso integral em até 7 dias corridos.',
   },
   {
     q: 'Consigo controlar vendas no crediário (fiado) e limites por funcionário?',
@@ -178,13 +178,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   });
 
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
-  const [trialPlanName, setTrialPlanName] = useState<string | null>(null);
-  const [trialStoreName, setTrialStoreName] = useState('');
-  const [trialOwnerName, setTrialOwnerName] = useState('');
-  const [trialPhone, setTrialPhone] = useState('');
-  const [trialSegment, setTrialSegment] = useState('Supermercado / Mercadinho');
-  const [trialSubmitted, setTrialSubmitted] = useState(false);
-  const [trialError, setTrialError] = useState('');
 
   function openLegalPolicy(policyId: LegalPolicyId) {
     setLegalInitialTab(policyId);
@@ -328,32 +321,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     }
   }
 
-  function openTrialModal(planName: string) {
-    setTrialPlanName(planName);
-    setTrialSubmitted(false);
-    setTrialError('');
-  }
-
-  function handleTrialSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setTrialError('');
-    if (!trialStoreName.trim() || !trialOwnerName.trim()) {
-      setTrialError('Informe o nome da loja e o seu nome.');
-      return;
-    }
-    const digits = trialPhone.replace(/\D/g, '');
-    if (digits.length < 10) {
-      setTrialError('Informe um WhatsApp válido com DDD (ex: 11 99999-9999).');
-      return;
-    }
-    setTrialSubmitted(true);
-  }
-
   const needsMasterClaim = masterStatus && !masterStatus.claimed && !masterStatus.envConfigured;
-
-  const trialWhatsAppUrl = buildWhatsAppHref(
-    `Olá! Quero testar o Up Vendas por 7 dias grátis no plano ${trialPlanName || 'Profissional'}. Loja: ${trialStoreName || '-'} | Responsável: ${trialOwnerName || '-'} | Segmento: ${trialSegment} | WhatsApp: ${trialPhone || '-'}`
-  );
 
   const floatingWhatsAppUrl = COMMERCIAL_WHATSAPP_SUPPORT_URL;
 
@@ -420,171 +388,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         initialTab={legalInitialTab}
         onClose={() => setLegalModalOpen(false)}
       />
-
-      {/* Trial Request Modal */}
-      {trialPlanName && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55">
-          <div className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <p className="text-xs font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
-                  Teste grátis de 7 dias
-                </p>
-                <h3 className="font-display text-xl font-bold text-[#0F172A] dark:text-white mt-1">
-                  Plano {trialPlanName}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setTrialPlanName(null)}
-                aria-label="Fechar"
-                className="p-1.5 rounded-lg text-[#334155] dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {trialSubmitted ? (
-              <div className="space-y-4">
-                <div className="p-4 rounded-lg border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/30 text-sm text-[#0F172A] dark:text-emerald-100 space-y-1">
-                  <p className="font-bold">Dados prontos para liberação da loja {trialStoreName}.</p>
-                  <p className="text-sm text-[#334155] dark:text-emerald-300">
-                    Envie sua solicitação no WhatsApp para ativarmos seu acesso de 7 dias grátis ou explore o PDV agora mesmo em demonstração.
-                  </p>
-                </div>
-
-                <div className="flex flex-col gap-2.5">
-                  <a
-                    href={trialWhatsAppUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold transition-colors"
-                  >
-                    <MessageCircle className="w-4 h-4" />
-                    <span>Ativar 7 dias grátis no WhatsApp</span>
-                  </a>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTrialPlanName(null);
-                      onOpenDemo();
-                    }}
-                    className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg border border-slate-300 dark:border-slate-700 text-sm font-semibold text-[#0F172A] dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-                  >
-                    <Play className="w-4 h-4" />
-                    <span>Abrir PDV em Modo Demonstração</span>
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <form onSubmit={handleTrialSubmit} className="space-y-3.5">
-                {trialError && (
-                  <div className="p-3 rounded-lg border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 text-sm font-medium text-red-700 dark:text-red-300">
-                    {trialError}
-                  </div>
-                )}
-
-                <div>
-                  <label className="block text-sm font-semibold text-[#0F172A] dark:text-slate-200 mb-1">
-                    Nome da Loja / Empresa
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={trialStoreName}
-                    onChange={(e) => setTrialStoreName(e.target.value)}
-                    placeholder="Ex: Mercado Bom Preço"
-                    className="w-full px-3 py-2.5 text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 text-[#0F172A] dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600"
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-sm font-semibold text-[#0F172A] dark:text-slate-200 mb-1">
-                      Seu Nome
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={trialOwnerName}
-                      onChange={(e) => setTrialOwnerName(e.target.value)}
-                      placeholder="Ex: João Silva"
-                      className="w-full px-3 py-2.5 text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 text-[#0F172A] dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-semibold text-[#0F172A] dark:text-slate-200 mb-1">
-                      WhatsApp com DDD
-                    </label>
-                    <input
-                      type="tel"
-                      required
-                      value={trialPhone}
-                      onChange={(e) => setTrialPhone(e.target.value)}
-                      placeholder="(11) 99999-9999"
-                      className="w-full px-3 py-2.5 text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 text-[#0F172A] dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-semibold text-[#0F172A] dark:text-slate-200 mb-1">
-                    Segmento do Comércio
-                  </label>
-                  <select
-                    value={trialSegment}
-                    onChange={(e) => setTrialSegment(e.target.value)}
-                    className="w-full px-3 py-2.5 text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 text-[#0F172A] dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600"
-                  >
-                    <option value="Supermercado / Mercadinho">Supermercado / Mercadinho</option>
-                    <option value="Loja de Variedades">Loja de Variedades</option>
-                    <option value="Açougue e Casa de Carnes">Açougue e Casa de Carnes</option>
-                    <option value="Farmácia e Drogaria">Farmácia e Drogaria</option>
-                    <option value="Roupas e Calçados">Roupas e Calçados</option>
-                    <option value="Restaurante e Lanchonete">Restaurante e Lanchonete</option>
-                    <option value="Eletrônicos e Assistência">Eletrônicos e Assistência</option>
-                    <option value="Prestação de Serviços">Prestação de Serviços</option>
-                  </select>
-                </div>
-
-                <button
-                  type="submit"
-                  className="w-full py-2.5 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold transition-colors cursor-pointer"
-                >
-                  Solicitar Teste de 7 Dias Grátis
-                </button>
-                <p className="text-xs text-[#334155] dark:text-slate-400 text-center leading-relaxed">
-                  Ao solicitar, você concorda com os{' '}
-                  <button
-                    type="button"
-                    onClick={() => openLegalPolicy('terms')}
-                    className="font-semibold underline hover:text-emerald-700 dark:hover:text-emerald-400 cursor-pointer"
-                  >
-                    Termos de Uso
-                  </button>
-                  ,{' '}
-                  <button
-                    type="button"
-                    onClick={() => openLegalPolicy('cancellation')}
-                    className="font-semibold underline hover:text-emerald-700 dark:hover:text-emerald-400 cursor-pointer"
-                  >
-                    Cancelamento
-                  </button>{' '}
-                  e{' '}
-                  <button
-                    type="button"
-                    onClick={() => openLegalPolicy('deletion')}
-                    className="font-semibold underline hover:text-emerald-700 dark:hover:text-emerald-400 cursor-pointer"
-                  >
-                    Exclusão de Dados
-                  </button>
-                  .
-                </p>
-              </form>
-            )}
-          </div>
-        </div>
-      )}
 
       <main id="topo" className="flex-1">
         {/* Hero + Login Split */}
@@ -786,13 +589,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
                   <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 text-sm text-[#334155] dark:text-slate-300">
                     <span>Ainda não tem acesso?</span>
-                    <button
-                      type="button"
-                      onClick={() => openTrialModal('Profissional')}
+                    <a
+                      href="#planos"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        document.getElementById('planos')?.scrollIntoView({ behavior: 'smooth' });
+                      }}
                       className="font-bold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
                     >
-                      Testar 7 dias grátis
-                    </button>
+                      Escolher plano
+                    </a>
                   </div>
                 </form>
               ) : masterStatusLoading && !masterStatus ? (
@@ -978,7 +784,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   Escolha o plano ideal para o momento da sua loja.
                 </h2>
                 <p className="mt-2 text-base text-[#334155] dark:text-slate-300">
-                  Todos os planos têm ciclo de 30 dias e contam com 7 dias grátis para teste, sem taxa de implantação ou fidelidade.
+                  Todos os planos têm ciclo de 30 dias, sem taxa de implantação ou fidelidade. Escolha o plano ideal e faça a ativação do seu acesso diretamente pelo WhatsApp.
                 </p>
               </div>
               <button
@@ -1059,17 +865,21 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   </div>
 
                   <div className="mt-7 pt-4">
-                    <button
-                      type="button"
-                      onClick={() => openTrialModal(plan.name)}
-                      className={`w-full py-3 px-4 rounded-lg text-sm font-bold transition-colors cursor-pointer ${
+                    <a
+                      href={buildWhatsAppHref(
+                        `Olá! Quero contratar o plano ${plan.name} (${plan.price}/30 dias) do Up Vendas para receber meu usuário e senha.`
+                      )}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={`w-full py-3 px-4 rounded-lg text-sm font-bold transition-colors inline-flex items-center justify-center gap-2 ${
                         plan.recommended
                           ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
                           : 'border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-[#0F172A] dark:text-slate-100'
                       }`}
                     >
-                      Testar 7 dias grátis
-                    </button>
+                      <MessageCircle className="w-4 h-4 shrink-0" />
+                      <span>Escolher plano</span>
+                    </a>
                   </div>
                 </div>
               ))}

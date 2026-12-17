@@ -145,6 +145,41 @@ const SUBSCRIPTION_META: Record<SubscriptionStatus, { label: string; cls: string
   cancelled: { label: 'Cancelada', cls: 'text-slate-500 dark:text-slate-400' },
 };
 
+interface MasterInvoiceRow extends SubscriptionInvoice {
+  company_name: string;
+}
+
+type InvoiceStatusFilter = 'all' | 'approved' | 'pending' | 'rejected_cancelled';
+
+const MASTER_INVOICE_STATUS_META: Record<SubscriptionInvoice['status'], { label: string; cls: string }> = {
+  approved: {
+    label: 'Pago',
+    cls: 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800',
+  },
+  pending: {
+    label: 'Pendente',
+    cls: 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800',
+  },
+  rejected: {
+    label: 'Recusado',
+    cls: 'bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 border-red-200 dark:border-red-800',
+  },
+  cancelled: {
+    label: 'Cancelado',
+    cls: 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700',
+  },
+  refunded: {
+    label: 'Reembolsado',
+    cls: 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700',
+  },
+};
+
+const MASTER_BILLING_LABELS: Record<SubscriptionInvoice['billing_type'], string> = {
+  pix: 'Pix Mensal',
+  recurring: 'Assinatura Recorrente',
+  checkout: 'Checkout MP',
+};
+
 export const MasterDashboard: React.FC<MasterDashboardProps> = ({
   session,
   darkMode,
@@ -180,10 +215,13 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
   const [plans, setPlans] = useState<Plan[]>([]);
   const [users, setUsers] = useState<CompanyUser[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+  const [masterInvoices, setMasterInvoices] = useState<MasterInvoiceRow[]>([]);
 
   const [searchCompany, setSearchCompany] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | CompanyStatus>('all');
   const [userCompanyFilter, setUserCompanyFilter] = useState('all');
+  const [invoiceStatusFilter, setInvoiceStatusFilter] = useState<InvoiceStatusFilter>('all');
+  const [invoiceSearch, setInvoiceSearch] = useState('');
 
   // Modals & Drawers
   const [companyModalOpen, setCompanyModalOpen] = useState(false);
@@ -249,7 +287,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
     setLoading(true);
     setError('');
     try {
-      const [ov, comps, pls, usrs, logs, syncQueue] = await Promise.all([
+      const [ov, comps, pls, usrs, logs, syncQueue, invoicesList] = await Promise.all([
         apiFetch<OverviewData>('/api/master/overview'),
         apiFetch<Company[]>('/api/master/companies'),
         apiFetch<Plan[]>('/api/master/plans'),
@@ -258,6 +296,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
         apiFetch<{ plans: Plan[]; companies: Company[]; invoices: SubscriptionInvoice[] }>(
           '/api/mercadopago/master/sync-queue'
         ).catch(() => null),
+        apiFetch<MasterInvoiceRow[]>('/api/mercadopago/master/invoices').catch(() => []),
       ]);
       if (!Array.isArray(comps) || !Array.isArray(pls) || !Array.isArray(usrs) || !Array.isArray(logs)) {
         throw new Error('Resposta inesperada ao carregar dados da plataforma.');
@@ -278,6 +317,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
       setUsers(usrs);
       setAuditLogs(logs);
       setPendingSyncInvoices(syncQueue?.invoices?.length || 0);
+      setMasterInvoices(Array.isArray(invoicesList) ? invoicesList : []);
     } catch (err) {
       setError(err instanceof ApiError || err instanceof Error ? err.message : 'Erro ao carregar dados da plataforma.');
     } finally {
@@ -732,6 +772,35 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
   const safePlans = Array.isArray(plans) ? plans : [];
   const safeUsers = Array.isArray(users) ? users : [];
   const safeAuditLogs = Array.isArray(auditLogs) ? auditLogs : [];
+  const safeMasterInvoices = Array.isArray(masterInvoices) ? masterInvoices : [];
+
+  const invoiceCounts = {
+    all: safeMasterInvoices.length,
+    approved: safeMasterInvoices.filter((inv) => inv.status === 'approved').length,
+    pending: safeMasterInvoices.filter((inv) => inv.status === 'pending').length,
+    rejected_cancelled: safeMasterInvoices.filter(
+      (inv) => inv.status === 'rejected' || inv.status === 'cancelled' || inv.status === 'refunded'
+    ).length,
+  };
+
+  const filteredInvoices = safeMasterInvoices.filter((inv) => {
+    const matchesStatus =
+      invoiceStatusFilter === 'all'
+        ? true
+        : invoiceStatusFilter === 'approved'
+          ? inv.status === 'approved'
+          : invoiceStatusFilter === 'pending'
+            ? inv.status === 'pending'
+            : inv.status === 'rejected' || inv.status === 'cancelled' || inv.status === 'refunded';
+    const q = invoiceSearch.trim().toLowerCase();
+    const matchesSearch =
+      !q ||
+      (inv.company_name || '').toLowerCase().includes(q) ||
+      (inv.plan_name || '').toLowerCase().includes(q) ||
+      (inv.id || '').toLowerCase().includes(q) ||
+      (inv.mp_payment_id || '').toLowerCase().includes(q);
+    return matchesStatus && matchesSearch;
+  });
 
   const filteredCompanies = safeCompanies.filter((c) => {
     const matchesStatus = statusFilter === 'all' || c.status === statusFilter;
@@ -1542,6 +1611,125 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                     </button>
                   </div>
                 ))}
+              </div>
+
+              {/* Subscription Invoices History */}
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
+                <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  <div>
+                    <h3 className="font-display text-base font-extrabold text-[#0F172A] dark:text-slate-100">
+                      Histórico de Faturas e Cobranças Mercado Pago
+                    </h3>
+                    <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400">
+                      Acompanhe pagamentos aprovados, pendentes e cancelados/recusados por empresa e vigência.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-[#334155] dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={invoiceSearch}
+                        onChange={(e) => setInvoiceSearch(e.target.value)}
+                        placeholder="Filtrar empresa, fatura ou MP..."
+                        className="pl-8 pr-3 py-1.5 text-xs font-medium text-[#0F172A] dark:text-slate-100 placeholder:text-slate-500 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-200/80 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 self-start">
+                      {(
+                        [
+                          { id: 'all', label: `Todas (${invoiceCounts.all})` },
+                          { id: 'approved', label: `Pagas (${invoiceCounts.approved})` },
+                          { id: 'pending', label: `Pendentes (${invoiceCounts.pending})` },
+                          { id: 'rejected_cancelled', label: `Recusadas / Canceladas (${invoiceCounts.rejected_cancelled})` },
+                        ] as const
+                      ).map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setInvoiceStatusFilter(tab.id)}
+                          className={`px-2.5 py-1.5 rounded-md text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                            invoiceStatusFilter === tab.id
+                              ? 'bg-white dark:bg-slate-900 text-[#0F172A] dark:text-slate-100 shadow-xs'
+                              : 'text-[#334155] dark:text-slate-400 hover:text-[#0F172A]'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60 text-xs font-bold uppercase tracking-wider text-[#334155] dark:text-slate-300">
+                        <th className="py-3 px-5">Criação / Pgto.</th>
+                        <th className="py-3 px-4">Empresa / Fatura</th>
+                        <th className="py-3 px-4">Plano / Método</th>
+                        <th className="py-3 px-4">Vigência</th>
+                        <th className="py-3 px-4 text-right">Valor</th>
+                        <th className="py-3 px-5">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-xs sm:text-sm">
+                      {filteredInvoices.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="py-10 text-center text-sm font-medium text-[#334155] dark:text-slate-400">
+                            Nenhuma fatura encontrada para o filtro selecionado.
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredInvoices.map((inv) => {
+                          const meta = MASTER_INVOICE_STATUS_META[inv.status] || MASTER_INVOICE_STATUS_META.pending;
+                          return (
+                            <tr key={inv.id} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40">
+                              <td className="py-3 px-5 font-mono text-xs font-medium text-[#334155] dark:text-slate-400 whitespace-nowrap">
+                                <div>{formatDateTime(inv.created_at)}</div>
+                                {inv.status === 'approved' && inv.updated_at && inv.updated_at !== inv.created_at && (
+                                  <div className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                                    Pago: {formatDateTime(inv.updated_at)}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="py-3 px-4">
+                                <div className="font-bold text-[#0F172A] dark:text-slate-100">{inv.company_name}</div>
+                                <div className="font-mono text-xs font-medium text-[#334155] dark:text-slate-400">
+                                  {inv.id}
+                                  {inv.mp_payment_id ? ` · MP #${inv.mp_payment_id}` : ''}
+                                </div>
+                              </td>
+                              <td className="py-3 px-4">
+                                <div className="font-bold text-[#0F172A] dark:text-slate-200">{inv.plan_name}</div>
+                                <div className="text-xs font-medium text-[#334155] dark:text-slate-400">
+                                  {MASTER_BILLING_LABELS[inv.billing_type] || inv.billing_type}
+                                </div>
+                              </td>
+                              <td className="py-3 px-4 font-mono text-xs font-medium text-[#334155] dark:text-slate-400 whitespace-nowrap">
+                                {inv.period_start && inv.period_end
+                                  ? `${formatShortDate(inv.period_start)} → ${formatShortDate(inv.period_end)}`
+                                  : '—'}
+                              </td>
+                              <td className="py-3 px-4 text-right font-mono font-bold text-[#0F172A] dark:text-slate-100 tabular-nums whitespace-nowrap">
+                                {formatBRL(inv.amount)}
+                              </td>
+                              <td className="py-3 px-5 whitespace-nowrap">
+                                <span className={`inline-flex px-2.5 py-0.5 rounded border text-xs font-bold ${meta.cls}`}>
+                                  {meta.label}
+                                </span>
+                                <div className="text-[11px] font-medium text-[#334155] dark:text-slate-400 mt-0.5">
+                                  {inv.firestore_synced ? 'Firestore OK' : 'Aguard. sync'}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </div>
           )}

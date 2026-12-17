@@ -6,16 +6,28 @@ import { MasterDashboard } from './components/master/MasterDashboard';
 import { apiFetch, setAuthToken } from './lib/api';
 import type { AuthSession, Company, CompanyUser, MpReturnContext } from './types/pos';
 
+function sanitizeMpQueryParam(raw: string | null): string | undefined {
+  const trimmed = (raw || '').trim();
+  if (!trimmed || trimmed.toLowerCase() === 'null' || trimmed.toLowerCase() === 'undefined') {
+    return undefined;
+  }
+  return trimmed;
+}
+
 function parseMpReturnFromUrl(): MpReturnContext | null {
   if (typeof window === 'undefined') return null;
   const params = new URLSearchParams(window.location.search);
-  const tab = params.get('tab') || undefined;
-  const rawReturn = params.get('mp_return') || params.get('collection_status') || params.get('status') || '';
-  const externalRef = params.get('external_reference') || '';
+  const tab = sanitizeMpQueryParam(params.get('tab'));
+  const rawReturn =
+    sanitizeMpQueryParam(params.get('mp_return')) ||
+    sanitizeMpQueryParam(params.get('collection_status')) ||
+    sanitizeMpQueryParam(params.get('status')) ||
+    '';
+  const externalRef = sanitizeMpQueryParam(params.get('external_reference')) || '';
   const refParts = externalRef.split('|');
-  const invoiceFromRef = refParts.length >= 3 ? refParts[2]?.trim() : undefined;
-  const invoiceId = params.get('invoice_id') || invoiceFromRef || undefined;
-  const paymentId = params.get('payment_id') || params.get('collection_id') || undefined;
+  const invoiceFromRef = refParts.length >= 3 ? sanitizeMpQueryParam(refParts[2]) : undefined;
+  const invoiceId = sanitizeMpQueryParam(params.get('invoice_id')) || invoiceFromRef;
+  const paymentId = sanitizeMpQueryParam(params.get('payment_id')) || sanitizeMpQueryParam(params.get('collection_id'));
 
   let statusHint: MpReturnContext['statusHint'];
   const normalized = rawReturn.toLowerCase();
@@ -72,8 +84,35 @@ export default function App() {
   }, [darkMode]);
 
   useEffect(() => {
-    if (mpReturn && typeof window !== 'undefined' && window.location.search) {
-      window.history.replaceState({}, '', window.location.pathname);
+    if (!mpReturn || typeof window === 'undefined' || !window.location.search) return;
+    const params = new URLSearchParams(window.location.search);
+    const mpQueryKeys = [
+      'payment_id',
+      'collection_id',
+      'status',
+      'collection_status',
+      'payment_type',
+      'merchant_order_id',
+      'preference_id',
+      'external_reference',
+      'site_id',
+      'processing_mode',
+      'merchant_account_id',
+      'mp_return',
+      'invoice_id',
+      'tab',
+    ];
+    let changed = false;
+    for (const key of mpQueryKeys) {
+      if (params.has(key)) {
+        params.delete(key);
+        changed = true;
+      }
+    }
+    if (changed) {
+      const remaining = params.toString();
+      const nextUrl = `${window.location.pathname}${remaining ? `?${remaining}` : ''}${window.location.hash || ''}`;
+      window.history.replaceState({}, '', nextUrl);
     }
   }, [mpReturn]);
 

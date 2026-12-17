@@ -16,7 +16,6 @@ import {
   UserPlus,
   Wallet,
   WifiOff,
-  X,
 } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useOfflineSalesSync } from '../../hooks/useOfflineSalesSync';
@@ -40,6 +39,7 @@ import type {
   Sale,
 } from '../../types/pos';
 import { CompanyReceiptLogo } from '../CompanyLogo';
+import { ModalDialog } from '../ui/ModalDialog';
 
 export interface PosDemoConfig {
   onExitDemo: () => void;
@@ -297,10 +297,13 @@ export const PosView: React.FC<PosViewProps> = ({
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [confirmSaleOpen, setConfirmSaleOpen] = useState(false);
+  const [confirmSaleError, setConfirmSaleError] = useState('');
   const [completedSale, setCompletedSale] = useState<Sale | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const discountInputRef = useRef<HTMLInputElement | null>(null);
+  const saleSubmitLockRef = useRef(false);
 
   const loadData = useCallback(async () => {
     if (demoConfig) {
@@ -497,6 +500,11 @@ export const PosView: React.FC<PosViewProps> = ({
       ? Number((receivedNum - total).toFixed(2))
       : 0;
 
+  const totalUnitsCount = useMemo(
+    () => Number(cart.reduce((sum, item) => sum + item.quantity, 0).toFixed(3)),
+    [cart]
+  );
+
   function resetAfterSale() {
     setCart([]);
     setDiscount(0);
@@ -511,22 +519,41 @@ export const PosView: React.FC<PosViewProps> = ({
     ]);
   }
 
-  async function handleFinalizeSale() {
-    if (cart.length === 0) return;
+  function validateSalePreconditions(): boolean {
+    if (cart.length === 0) return false;
     if (isMixedPayment && !mixedValid) {
       setError('Ajuste os valores do pagamento misto até completar o total da venda.');
-      return;
+      return false;
     }
     if (crediarioMissingCustomer) {
       setError('Selecione um cliente cadastrado para registrar vendas no Crediário / Fiado.');
-      return;
+      return false;
     }
     if (!demoConfig && isOnline && salesLimitStatus?.isReached && onOpenUpgrade) {
       onOpenUpgrade('monthly_sales', 'reached');
+      return false;
+    }
+    return true;
+  }
+
+  function requestFinalizeSaleConfirmation() {
+    if (submitting || saleSubmitLockRef.current) return;
+    if (!validateSalePreconditions()) return;
+    setError('');
+    setConfirmSaleError('');
+    setConfirmSaleOpen(true);
+  }
+
+  async function handleFinalizeSale() {
+    if (submitting || saleSubmitLockRef.current) return;
+    if (!validateSalePreconditions()) {
+      setConfirmSaleOpen(false);
       return;
     }
 
+    saleSubmitLockRef.current = true;
     setError('');
+    setConfirmSaleError('');
     setSubmitting(true);
 
     const paymentDetailsPayload: Sale['payment_details'] = {
@@ -588,8 +615,10 @@ export const PosView: React.FC<PosViewProps> = ({
         })
       );
       setDemoSaleCounter((n) => n + 1);
+      setConfirmSaleOpen(false);
       setCompletedSale(syntheticSale);
       resetAfterSale();
+      saleSubmitLockRef.current = false;
       setSubmitting(false);
       return;
     }
@@ -672,12 +701,14 @@ export const PosView: React.FC<PosViewProps> = ({
       );
 
       refreshQueue();
+      setConfirmSaleOpen(false);
       setCompletedSale(previewSale);
       resetAfterSale();
     };
 
     if (!isOnline) {
       queueLocally();
+      saleSubmitLockRef.current = false;
       setSubmitting(false);
       return;
     }
@@ -687,20 +718,25 @@ export const PosView: React.FC<PosViewProps> = ({
         method: 'POST',
         body: JSON.stringify(payload),
       });
+      setConfirmSaleOpen(false);
       setCompletedSale(sale);
       resetAfterSale();
       await loadData();
       onRefreshPlanUsage?.();
     } catch (err) {
       if (err instanceof ApiError && err.data?.code === 'PLAN_LIMIT_REACHED' && onOpenUpgrade) {
+        setConfirmSaleOpen(false);
         onRefreshPlanUsage?.();
         onOpenUpgrade('monthly_sales', 'reached');
       } else if (isLikelyNetworkFailure(err)) {
         queueLocally();
       } else {
-        setError(err instanceof ApiError ? err.message : 'Erro ao finalizar venda.');
+        const msg = err instanceof ApiError ? err.message : 'Erro ao finalizar venda.';
+        setConfirmSaleError(msg);
+        setError(msg);
       }
     } finally {
+      saleSubmitLockRef.current = false;
       setSubmitting(false);
     }
   }
@@ -733,11 +769,13 @@ export const PosView: React.FC<PosViewProps> = ({
     focusSearchInput,
     focusDiscountInput,
     cyclePaymentMethod,
-    finalizeSale: handleFinalizeSale,
+    requestFinalizeSale: requestFinalizeSaleConfirmation,
+    confirmFinalizeSale: handleFinalizeSale,
     closeReceipt: () => {
       setCompletedSale(null);
       requestAnimationFrame(() => searchInputRef.current?.focus());
     },
+    hasConfirmSale: false,
     hasCompletedSale: false,
     cartCount: 0,
     submitting: false,
@@ -747,11 +785,13 @@ export const PosView: React.FC<PosViewProps> = ({
     focusSearchInput,
     focusDiscountInput,
     cyclePaymentMethod,
-    finalizeSale: handleFinalizeSale,
+    requestFinalizeSale: requestFinalizeSaleConfirmation,
+    confirmFinalizeSale: handleFinalizeSale,
     closeReceipt: () => {
       setCompletedSale(null);
       requestAnimationFrame(() => searchInputRef.current?.focus());
     },
+    hasConfirmSale: confirmSaleOpen,
     hasCompletedSale: Boolean(completedSale),
     cartCount: cart.length,
     submitting,
@@ -768,6 +808,16 @@ export const PosView: React.FC<PosViewProps> = ({
       }
 
       if (actions.hasCompletedSale) return;
+
+      if (actions.hasConfirmSale) {
+        if (e.key === 'F8') {
+          e.preventDefault();
+          if (!actions.submitting) {
+            void actions.confirmFinalizeSale();
+          }
+        }
+        return;
+      }
 
       if (e.key === 'F2') {
         e.preventDefault();
@@ -786,7 +836,7 @@ export const PosView: React.FC<PosViewProps> = ({
           actions.focusSearchInput();
           return;
         }
-        void actions.finalizeSale();
+        actions.requestFinalizeSale();
       }
     }
 
@@ -982,7 +1032,7 @@ export const PosView: React.FC<PosViewProps> = ({
             <button
               type="button"
               disabled={cart.length === 0 || submitting || !mixedValid || crediarioMissingCustomer}
-              onClick={() => void handleFinalizeSale()}
+              onClick={requestFinalizeSaleConfirmation}
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-xs font-bold text-emerald-800 dark:text-emerald-300 cursor-pointer disabled:opacity-50 transition-colors"
             >
               <kbd className="px-1.5 py-0.5 rounded bg-emerald-600 text-white font-mono text-[11px] font-bold">
@@ -1481,7 +1531,7 @@ export const PosView: React.FC<PosViewProps> = ({
               <button
                 type="button"
                 disabled={cart.length === 0 || submitting || !mixedValid || crediarioMissingCustomer}
-                onClick={handleFinalizeSale}
+                onClick={requestFinalizeSaleConfirmation}
                 style={{ backgroundColor: company.theme_color }}
                 className="w-full py-3.5 px-4 rounded-xl text-white text-sm sm:text-base font-bold disabled:opacity-50 hover:opacity-90 transition-opacity cursor-pointer shadow-xs inline-flex items-center justify-center gap-2"
               >
@@ -1501,31 +1551,213 @@ export const PosView: React.FC<PosViewProps> = ({
         </div>
       </div>
 
-      {/* Receipt Modal (58mm/80mm Thermal & WhatsApp) */}
-      {completedSale && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 print:static print:inset-auto print:block print:p-0 print:bg-transparent">
-          <div className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 print:max-w-none print:max-h-none print:overflow-visible print:border-none print:rounded-none print:p-0 print:bg-white print:text-black">
-            <div className="flex items-center justify-between no-print">
-              <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400 font-extrabold text-base">
-                <CheckCircle2 className="w-5 h-5" />
-                <span>
-                  {completedSale.offline_pending
-                    ? 'Venda Salva Offline (Fila de Envio)'
-                    : `Venda #${completedSale.sale_number} Concluída`}
-                </span>
+      {/* Sale Confirmation Modal */}
+      <ModalDialog
+        open={confirmSaleOpen}
+        onClose={() => {
+          if (!submitting) {
+            setConfirmSaleOpen(false);
+            setConfirmSaleError('');
+          }
+        }}
+        disableClose={submitting}
+        size="lg"
+        icon={<ShoppingCart className="w-5 h-5" style={{ color: company.theme_color }} />}
+        title="Confirmar finalização da venda"
+        subtitle={
+          selectedCustomer
+            ? `Cliente: ${selectedCustomer.name}${tableReference ? ` · ${tableReference}` : ''}`
+            : tableReference
+              ? `Consumidor Final · ${tableReference}`
+              : 'Consumidor Final · Confira os dados antes de registrar'
+        }
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => {
+                setConfirmSaleOpen(false);
+                setConfirmSaleError('');
+              }}
+              className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-semibold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50"
+            >
+              Voltar
+            </button>
+            <button
+              type="button"
+              disabled={submitting || cart.length === 0}
+              onClick={() => void handleFinalizeSale()}
+              style={{ backgroundColor: company.theme_color }}
+              className="inline-flex items-center gap-2 px-5 py-2 rounded-lg text-white text-xs sm:text-sm font-bold cursor-pointer hover:opacity-90 transition-opacity disabled:opacity-60"
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              <span>{submitting ? 'Registrando venda...' : 'Confirmar venda'}</span>
+              {!submitting && (
+                <kbd className="px-1.5 py-0.5 rounded bg-black/20 font-mono text-[11px] font-bold">F8</kbd>
+              )}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          {confirmSaleError && (
+            <div className="p-3 rounded-lg border border-red-300 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 text-xs sm:text-sm font-semibold text-red-800 dark:text-red-300">
+              {confirmSaleError}
+            </div>
+          )}
+
+          {!isOnline && !demoConfig && (
+            <div className="p-3 rounded-lg border border-amber-300 dark:border-amber-900/50 bg-amber-50 dark:bg-amber-950/30 text-xs font-medium text-amber-950 dark:text-amber-200 flex items-start gap-2">
+              <WifiOff className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>
+                Modo offline ativo: a venda será salva localmente e sincronizada automaticamente quando a conexão retornar.
+              </span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/70">
+              <div className="text-xs font-semibold text-[#334155] dark:text-slate-400">Quantidade de itens</div>
+              <div className="mt-1 font-display font-extrabold text-base text-[#0F172A] dark:text-slate-100 tabular-nums">
+                {cart.length} {cart.length === 1 ? 'item' : 'itens'}
               </div>
+              <div className="text-xs font-mono font-medium text-[#334155] dark:text-slate-400 tabular-nums">
+                {totalUnitsCount} unidade(s)
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/70">
+              <div className="text-xs font-semibold text-[#334155] dark:text-slate-400">Forma de pagamento</div>
+              <div className="mt-1 font-display font-extrabold text-base text-[#0F172A] dark:text-slate-100 truncate">
+                {paymentMethod}
+              </div>
+              {changeAmount > 0 ? (
+                <div className="text-xs font-mono font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                  Troco: {formatBRL(changeAmount)}
+                </div>
+              ) : isMixedPayment ? (
+                <div className="text-xs font-medium text-[#334155] dark:text-slate-400">
+                  {parsedMixedPayments.length} formas combinadas
+                </div>
+              ) : null}
+            </div>
+
+            <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/70">
+              <div className="text-xs font-semibold text-[#334155] dark:text-slate-400">Valor total</div>
+              <div
+                className="mt-1 font-mono font-extrabold text-xl tabular-nums"
+                style={{ color: company.theme_color }}
+              >
+                {formatBRL(total)}
+              </div>
+              {finalDiscount > 0 && (
+                <div className="text-xs font-mono font-semibold text-amber-700 dark:text-amber-400 tabular-nums">
+                  Desconto: -{formatBRL(finalDiscount)}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {isMixedPayment && parsedMixedPayments.length > 0 && (
+            <div className="rounded-lg border border-slate-200 dark:border-slate-800 px-3.5 py-2.5 text-xs space-y-1">
+              <div className="font-bold text-[#0F172A] dark:text-slate-200">Detalhamento do Valor Misto</div>
+              {parsedMixedPayments.map((mp, idx) => (
+                <div key={idx} className="flex justify-between font-medium text-[#334155] dark:text-slate-300">
+                  <span>{mp.method}</span>
+                  <span className="font-mono font-bold tabular-nums">{formatBRL(mp.amount)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="rounded-lg border border-slate-200 dark:border-slate-800 overflow-hidden">
+            <div className="px-3.5 py-2 bg-[#F8FAFC] dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-xs font-bold text-[#334155] dark:text-slate-300">
+              Itens do Cupom
+            </div>
+            <div className="max-h-44 overflow-y-auto divide-y divide-slate-200 dark:divide-slate-800 text-xs sm:text-sm">
+              {cart.map((item) => (
+                <div key={item.product.id} className="px-3.5 py-2 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="font-bold text-[#0F172A] dark:text-slate-100 truncate">{item.product.name}</div>
+                    <div className="text-xs font-mono text-[#334155] dark:text-slate-400 tabular-nums">
+                      {item.quantity} {item.product.unit} × {formatBRL(item.unit_price)}
+                    </div>
+                  </div>
+                  <div className="font-mono font-bold text-[#0F172A] dark:text-slate-100 tabular-nums shrink-0">
+                    {formatBRL(item.quantity * item.unit_price)}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </ModalDialog>
+
+      {/* Receipt & Success Modal (58mm/80mm Thermal & WhatsApp) */}
+      <ModalDialog
+        open={Boolean(completedSale)}
+        onClose={() => setCompletedSale(null)}
+        size="md"
+        printFullscreen
+        icon={<CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />}
+        title={
+          completedSale?.offline_pending
+            ? 'Venda salva offline com sucesso'
+            : completedSale
+              ? `Venda #${completedSale.sale_number} concluída com sucesso`
+              : 'Venda concluída'
+        }
+        subtitle={
+          completedSale
+            ? `${formatBRL(completedSale.total)} · ${completedSale.payment_method}`
+            : undefined
+        }
+        footer={
+          completedSale ? (
+            <>
+              <a
+                href={completedSaleWhatsAppUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold whitespace-nowrap"
+              >
+                <MessageCircle className="w-4 h-4" />
+                <span>Enviar no WhatsApp</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap"
+              >
+                <Printer className="w-4 h-4" />
+                <span>Imprimir ({thermalWidth}mm)</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setCompletedSale(null)}
-                className="p-1 text-[#0F172A] dark:text-slate-200 cursor-pointer"
+                style={{ backgroundColor: company.theme_color }}
+                className="px-4 py-2 rounded-lg text-white text-xs sm:text-sm font-bold cursor-pointer whitespace-nowrap"
               >
-                <X className="w-5 h-5" />
+                Nova Venda
               </button>
-            </div>
-
-            {completedSale.offline_pending && (
-              <div className="p-3 rounded-lg border border-amber-300 dark:border-amber-900/50 bg-amber-50 dark:bg-amber-950/30 text-xs font-medium text-amber-950 dark:text-amber-200 no-print">
-                Esta venda ficou guardada no navegador e será sincronizada com o banco e estoque automaticamente assim que a internet voltar.
+            </>
+          ) : undefined
+        }
+      >
+        {completedSale && (
+          <div className="space-y-4">
+            {!completedSale.offline_pending ? (
+              <div className="p-3 rounded-lg border border-emerald-300 dark:border-emerald-900/50 bg-emerald-50 dark:bg-emerald-950/30 text-xs font-semibold text-emerald-900 dark:text-emerald-200 flex items-center gap-2 no-print">
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <span>Venda registrada com sucesso no sistema e estoque atualizado.</span>
+              </div>
+            ) : (
+              <div className="p-3 rounded-lg border border-amber-300 dark:border-amber-900/50 bg-amber-50 dark:bg-amber-950/30 text-xs font-medium text-amber-950 dark:text-amber-200 flex items-start gap-2 no-print">
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-amber-700 dark:text-amber-400" />
+                <span>
+                  Venda registrada localmente com sucesso! Ela ficará guardada no navegador e será sincronizada com o banco e estoque automaticamente assim que a internet voltar.
+                </span>
               </div>
             )}
 
@@ -1637,41 +1869,14 @@ export const PosView: React.FC<PosViewProps> = ({
                   }}
                   className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  Criar Conta Grátis
+                  Escolher Plano
                 </button>
               </div>
             )}
 
-            <div className="flex flex-wrap items-center justify-end gap-2 no-print">
-              <a
-                href={completedSaleWhatsAppUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold whitespace-nowrap"
-              >
-                <MessageCircle className="w-4 h-4" />
-                <span>Enviar no WhatsApp</span>
-              </a>
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap"
-              >
-                <Printer className="w-4 h-4" />
-                <span>Imprimir ({thermalWidth}mm)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCompletedSale(null)}
-                style={{ backgroundColor: company.theme_color }}
-                className="px-4 py-2.5 rounded-lg text-white text-xs sm:text-sm font-bold cursor-pointer whitespace-nowrap"
-              >
-                Nova Venda
-              </button>
-            </div>
           </div>
-        </div>
-      )}
+        )}
+      </ModalDialog>
     </>
   );
 };

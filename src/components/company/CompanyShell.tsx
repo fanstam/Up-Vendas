@@ -103,6 +103,15 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
     runSync,
   } = useOfflineSalesSync(company.id);
 
+  const canManageSubscription = useMemo(() => {
+    return (
+      Boolean(session.impersonating) ||
+      user.role === 'owner' ||
+      user.role === 'manager' ||
+      Boolean(user.permissions.settings)
+    );
+  }, [session.impersonating, user.role, user.permissions.settings]);
+
   const visibleMenu = useMemo(() => {
     const features = company.features;
     const perms = user.permissions;
@@ -130,19 +139,15 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
       if (item.id === 'reports') return features.reports && (isAdminOrImpersonating || perms.reports);
       if (item.id === 'employees') return features.employees && (isAdminOrImpersonating || perms.employees);
       if (item.id === 'subscription') {
-        return isAdminOrImpersonating || user.role === 'manager' || perms.settings;
+        return canManageSubscription;
       }
       if (item.id === 'settings') return features.custom_branding && (isAdminOrImpersonating || perms.settings);
       return true;
     });
-  }, [company, user, session.impersonating]);
+  }, [company, user, session.impersonating, canManageSubscription]);
 
   const [activeTab, setActiveTab] = useState<string>(initialTab || 'dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-
-  const canManageSubscription = useMemo(() => {
-    return Boolean(session.impersonating) || user.role === 'owner' || user.role === 'manager' || user.permissions.settings;
-  }, [session.impersonating, user.role, user.permissions.settings]);
 
   const [planUsage, setPlanUsage] = useState<PlanUsageSummary | null>(null);
   const [availablePlans, setAvailablePlans] = useState<Plan[]>([]);
@@ -172,7 +177,7 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
 
   useEffect(() => {
     void refreshPlanUsage();
-  }, [company.id, company.plan_id, company.max_users, company.max_products, refreshPlanUsage]);
+  }, [company.id, company.plan_id, company.max_users, company.max_products, company.max_monthly_sales, refreshPlanUsage]);
 
   useEffect(() => {
     if (initialTab) {
@@ -619,7 +624,7 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
                 onOpenUpgrade={openUpgradeModal}
               />
             )}
-            {effectiveTab === 'subscription' && (
+            {effectiveTab === 'subscription' && canManageSubscription && (
               <SubscriptionView
                 company={company}
                 onCompanyUpdated={(updated) => {

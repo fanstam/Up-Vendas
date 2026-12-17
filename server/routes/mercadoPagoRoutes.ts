@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { type AuthenticatedRequest, requireAuth, requireMaster } from '../auth.js';
-import { db } from '../db.js';
+import { db, mapUserRow } from '../db.js';
 import { createRateLimiter } from '../middleware/security.js';
 import {
   type BillingType,
@@ -8,6 +8,7 @@ import {
   MercadoPagoError,
   checkMercadoPagoCredentialStatus,
   createMercadoPagoCharge,
+  parseExternalReference,
   processMercadoPagoResource,
   verifyInvoiceByExternalReference,
   verifyMercadoPagoWebhookSignature,
@@ -102,8 +103,8 @@ async function resolveAndVerifyCompanyAccess(
       return { ok: false, status: 403, error: 'Empresa suspensa ou bloqueada.' };
     }
 
-    const userRow = await db.get<{ id: string; role: string; active: number }>(
-      'SELECT id, role, active FROM users WHERE id = ? AND company_id = ?',
+    const userRow = await db.get<Record<string, unknown>>(
+      'SELECT * FROM users WHERE id = ? AND company_id = ?',
       req.auth.userId,
       company.id
     );
@@ -112,7 +113,11 @@ async function resolveAndVerifyCompanyAccess(
       return { ok: false, status: 403, error: 'Usuário desativado ou sem vínculo ativo com a empresa.' };
     }
 
-    const canManage = userRow.role === 'owner' || userRow.role === 'manager';
+    const mappedUser = mapUserRow(userRow);
+    const canManage =
+      mappedUser.role === 'owner' ||
+      mappedUser.role === 'manager' ||
+      Boolean(mappedUser.permissions.settings);
     return { ok: true, companyId: company.id, canManage };
   }
 
@@ -168,6 +173,11 @@ mercadoPagoRouter.get(
     const currentPlan = plans.find((p) => p.id === company.plan_id) || null;
     const invoices = await subscriptionStore.listInvoicesByCompany(company.id, 30);
 
+    const resolvedFeatures = company.features || currentPlan?.default_features;
+    const resolvedMaxMonthlySales = Number(
+      currentPlan?.max_monthly_sales ?? company.max_monthly_sales ?? 2500
+    );
+
     res.json({
       company: {
         id: company.id,
@@ -178,6 +188,8 @@ mercadoPagoRouter.get(
         subscription_expires_at: company.subscription_expires_at || null,
         max_users: company.max_users,
         max_products: company.max_products,
+        max_monthly_sales: resolvedMaxMonthlySales,
+        features: resolvedFeatures,
         subscription_synced_at: company.subscription_synced_at || null,
       },
       plans,
@@ -254,6 +266,7 @@ mercadoPagoRouter.post(
         rawOperation === 'renewal' || rawOperation === 'upgrade' ? rawOperation : 'subscription';
 
       const invoice = await createMercadoPagoCharge({ company, plan, billingType, operationType, req });
+      await subscriptionStore.cancelPendingInvoicesForCompany(company.id, invoice.id);
       res.status(201).json({
         checkoutUrl: invoice.checkout_url || null,
         init_point: invoice.checkout_url || null,
@@ -283,6 +296,16 @@ mercadoPagoRouter.post(
   })
 );
 
+function getServerMpAccessToken(): string {
+  return (process.env.MP_ACCESS_TOKEN || process.env.MERCADOPAGO_ACCESS_TOKEN || '')
+    .trim()
+    .replace(/^(?:MP_ACCESS_TOKEN|MERCADOPAGO_ACCESS_TOKEN)\s*=\s*/i, '')
+    .replace(/^["']|["']$/g, '')
+    .replace(/^bearer\s+/i, '')
+    .replace(/[\r\n\s]+/g, '')
+    .trim();
+}
+
 mercadoPagoRouter.post(
   '/verify-invoice/:invoiceId',
   requireAuth,
@@ -290,18 +313,40 @@ mercadoPagoRouter.post(
   asyncHandler(async (req: AuthenticatedRequest, res) => {
     try {
       const invoiceId = String(req.params.invoiceId || '').trim();
-      if (!isValidEntityId(invoiceId)) {
+      const rawPaymentId =
+        (typeof req.query.paymentId === 'string' && req.query.paymentId) ||
+        (typeof req.query.payment_id === 'string' && req.query.payment_id) ||
+        (req.body?.paymentId !== undefined && String(req.body.paymentId)) ||
+        (req.body?.payment_id !== undefined && String(req.body.payment_id)) ||
+        '';
+      const paymentId = rawPaymentId.trim();
+
+      if (paymentId && !isValidMpResourceId(paymentId)) {
+        res.status(400).json({ error: 'Identificador de pagamento inválido.' });
+        return;
+      }
+
+      const isByPaymentLookup = invoiceId === 'by-payment' && Boolean(paymentId);
+      if (!isByPaymentLookup && !isValidEntityId(invoiceId)) {
         res.status(400).json({ error: 'Identificador de fatura inválido.' });
         return;
       }
 
-      const invoice = await subscriptionStore.getInvoiceById(invoiceId);
-      if (!invoice) {
+      const invoice = isByPaymentLookup ? null : await subscriptionStore.getInvoiceById(invoiceId);
+      if (!isByPaymentLookup && !invoice) {
         res.status(404).json({ error: 'Fatura não encontrada.' });
         return;
       }
 
-      const access = await resolveAndVerifyCompanyAccess(req, invoice.company_id);
+      const requestedCompanyId = invoice
+        ? invoice.company_id
+        : typeof req.body?.companyId === 'string' && req.body.companyId.trim()
+          ? req.body.companyId.trim()
+          : typeof req.query.companyId === 'string' && req.query.companyId.trim()
+            ? req.query.companyId.trim()
+            : undefined;
+
+      const access = await resolveAndVerifyCompanyAccess(req, requestedCompanyId);
       if (access.ok === false) {
         res.status(access.status).json({ error: access.error });
         return;
@@ -312,7 +357,73 @@ mercadoPagoRouter.post(
         return;
       }
 
-      if (invoice.mp_payment_id) {
+      if (paymentId) {
+        const token = getServerMpAccessToken();
+        if (token) {
+          try {
+            const mpRes = await fetch(`https://api.mercadopago.com/v1/payments/${encodeURIComponent(paymentId)}`, {
+              signal: AbortSignal.timeout(10_000),
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${token}`,
+              },
+            });
+
+            if (mpRes.ok) {
+              const paymentPayload = (await mpRes.json().catch(() => ({}))) as {
+                id?: string | number;
+                external_reference?: string;
+                metadata?: { empresa_id?: string; plan_id?: string; invoice_id?: string };
+              };
+              const parsedRef =
+                parseExternalReference(paymentPayload.external_reference) ||
+                (paymentPayload.metadata?.empresa_id && paymentPayload.metadata?.plan_id
+                  ? {
+                      companyId: String(paymentPayload.metadata.empresa_id),
+                      planId: String(paymentPayload.metadata.plan_id),
+                      invoiceId: paymentPayload.metadata.invoice_id
+                        ? String(paymentPayload.metadata.invoice_id)
+                        : undefined,
+                    }
+                  : null);
+
+              if (parsedRef && parsedRef.companyId !== access.companyId) {
+                res.status(403).json({ error: 'Este pagamento não pertence à empresa autenticada.' });
+                return;
+              }
+
+              if (parsedRef?.companyId === access.companyId) {
+                const outcome = await processMercadoPagoResource({
+                  topic: 'payment',
+                  resourceId: paymentId,
+                  action: 'manual_verify_payment_id',
+                });
+                const resolvedInvoiceId =
+                  (outcome && 'invoiceId' in outcome && outcome.invoiceId) ||
+                  invoice?.id ||
+                  parsedRef.invoiceId ||
+                  '';
+                const updatedInvoice = resolvedInvoiceId
+                  ? await subscriptionStore.getInvoiceById(resolvedInvoiceId)
+                  : null;
+                res.json({
+                  verified: true,
+                  outcome,
+                  invoice: updatedInvoice,
+                });
+                return;
+              }
+            }
+          } catch (err) {
+            safeLogWarn('MP_DIRECT_PAYMENT_VERIFY_FALLBACK', 'Falha ao consultar payment_id diretamente; usando fallback.', {
+              paymentId,
+              detail: err instanceof Error ? err.message : String(err),
+            });
+          }
+        }
+      }
+
+      if (invoice?.mp_payment_id) {
         const outcome = await processMercadoPagoResource({
           topic: 'payment',
           resourceId: invoice.mp_payment_id,
@@ -326,7 +437,7 @@ mercadoPagoRouter.post(
         return;
       }
 
-      if (invoice.mp_preapproval_id) {
+      if (invoice?.mp_preapproval_id) {
         const outcome = await processMercadoPagoResource({
           topic: 'subscription_preapproval',
           resourceId: invoice.mp_preapproval_id,
@@ -340,7 +451,7 @@ mercadoPagoRouter.post(
         return;
       }
 
-      if (invoice.external_reference) {
+      if (invoice?.external_reference) {
         const lookup = await verifyInvoiceByExternalReference(invoice.external_reference);
         if (lookup.found) {
           res.json({
@@ -388,8 +499,10 @@ mercadoPagoRouter.post(
       (typeof req.body?.topic === 'string' && req.body.topic) ||
       '';
 
+    const nestedQueryData = req.query?.data as Record<string, unknown> | undefined;
     const rawResourceId =
       (typeof req.query['data.id'] === 'string' && req.query['data.id']) ||
+      (nestedQueryData && typeof nestedQueryData.id === 'string' && nestedQueryData.id) ||
       (typeof req.query.id === 'string' && req.query.id) ||
       (req.body?.data?.id !== undefined && String(req.body.data.id)) ||
       (req.body?.id !== undefined && String(req.body.id)) ||
@@ -406,7 +519,11 @@ mercadoPagoRouter.post(
 
     try {
       const result = await processMercadoPagoResource({ topic, resourceId, action });
-      safeLogInfo('MP_WEBHOOK_ACK', 'Webhook Mercado Pago processado.', { topic, resourceId });
+      safeLogInfo('MP_WEBHOOK_ACK', 'Webhook Mercado Pago processado.', {
+        topic,
+        resourceId,
+        verificationMode: sigCheck.verificationMode || 'hmac',
+      });
       res.status(200).json({ ok: true, result });
     } catch (err) {
       if (err instanceof MercadoPagoError) {
@@ -481,11 +598,63 @@ mercadoPagoRouter.post(
         subscription_expires_at: updated.subscription_expires_at || null,
         max_users: updated.max_users,
         max_products: updated.max_products,
+        max_monthly_sales: updated.max_monthly_sales,
+        features: updated.features,
         subscription_synced_at: updated.subscription_synced_at || null,
       },
       message:
         'Assinatura cancelada. Novas cobranças foram interrompidas e faturas pendentes encerradas sem multa.',
     });
+  })
+);
+
+mercadoPagoRouter.get(
+  '/master/invoices',
+  requireAuth,
+  requireMaster,
+  asyncHandler(async (req, res) => {
+    const rawLimit = Number(req.query.limit || 200);
+    const limit = Number.isFinite(rawLimit) ? Math.min(500, Math.max(1, Math.trunc(rawLimit))) : 200;
+    const rawStatus = typeof req.query.status === 'string' ? req.query.status.trim() : '';
+
+    const allowedStatuses = new Set(['approved', 'pending', 'rejected', 'cancelled', 'refunded']);
+    const whereClause = allowedStatuses.has(rawStatus) ? 'WHERE i.status = ?' : '';
+
+    const sql = `SELECT i.*, COALESCE(NULLIF(c.trade_name, ''), c.name, i.company_id) as company_name
+       FROM subscription_invoices i
+       LEFT JOIN companies c ON i.company_id = c.id
+       ${whereClause}
+       ORDER BY i.created_at DESC, i.rowid DESC
+       LIMIT ?`;
+
+    const rows = whereClause
+      ? await db.all<Record<string, unknown>>(sql, rawStatus, limit)
+      : await db.all<Record<string, unknown>>(sql, limit);
+
+    res.json(
+      rows.map((row) => ({
+        id: String(row.id),
+        company_id: String(row.company_id),
+        company_name: String(row.company_name || row.company_id),
+        plan_id: String(row.plan_id),
+        plan_name: String(row.plan_name),
+        amount: Number(row.amount || 0),
+        billing_type: String(row.billing_type || 'checkout'),
+        status: String(row.status || 'pending'),
+        mp_payment_id: String(row.mp_payment_id || ''),
+        mp_preference_id: String(row.mp_preference_id || ''),
+        mp_preapproval_id: String(row.mp_preapproval_id || ''),
+        external_reference: String(row.external_reference || ''),
+        checkout_url: String(row.checkout_url || ''),
+        pix_qr_code: String(row.pix_qr_code || ''),
+        pix_expiration: row.pix_expiration ? String(row.pix_expiration) : null,
+        period_start: row.period_start ? String(row.period_start) : null,
+        period_end: row.period_end ? String(row.period_end) : null,
+        firestore_synced: Boolean(row.firestore_synced),
+        created_at: String(row.created_at),
+        updated_at: String(row.updated_at),
+      }))
+    );
   })
 );
 

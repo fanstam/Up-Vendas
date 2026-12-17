@@ -94,14 +94,14 @@ export const LEGAL_POLICIES: LegalPolicyDocument[] = [
     shortLabel: 'Cancelamento e Reembolso',
     title: 'Política de Cancelamento e Reembolso',
     summary:
-      'Regras claras de teste grátis sem fidelidade, cancelamento imediato sem multa e direito de arrependimento.',
+      'Regras claras de contratação sem fidelidade, cancelamento imediato sem multa e direito de arrependimento.',
     updatedAt: '07/12/2026',
     sections: [
       {
-        heading: '1. Teste Grátis e Ausência de Fidelidade',
+        heading: '1. Contratação sem Fidelidade',
         items: [
-          'Novas lojas contam com período de teste grátis de 7 dias, sem multa rescisória ou fidelidade mínima.',
-          'Caso opte por não continuar, basta não efetuar o pagamento de contratação ou cancelar diretamente no painel.',
+          'A ativação inicial do acesso é realizada via WhatsApp para o plano escolhido, em ciclos de 30 dias e sem multa rescisória ou fidelidade mínima.',
+          'Dentro do Acesso Empresa (PDV), na aba Assinatura e Planos, você pode renovar ou alterar seu plano pelo Mercado Pago quando desejar.',
         ],
       },
       {

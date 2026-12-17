@@ -26,7 +26,7 @@ import {
 } from '../../lib/planLimits';
 import { listFaturasFirestore } from '../../services/firebase';
 import type { FaturaEmpresaDoc } from '../../services/firebase/types';
-import type { Company, MpReturnContext, Plan, SubscriptionInvoice, SubscriptionStatus } from '../../types/pos';
+import type { Company, FeatureFlags, MpReturnContext, Plan, SubscriptionInvoice, SubscriptionStatus } from '../../types/pos';
 import { LegalPoliciesModal } from '../LegalPoliciesModal';
 
 interface SubscriptionViewProps {
@@ -46,6 +46,8 @@ interface SubscriptionPayload {
     subscription_expires_at: string | null;
     max_users: number;
     max_products: number;
+    max_monthly_sales?: number;
+    features?: FeatureFlags;
     subscription_synced_at: string | null;
   };
   plans: Plan[];
@@ -164,32 +166,49 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
       setError('');
     }
     try {
-      const current = companyRef.current;
       const data = await apiFetch<SubscriptionPayload>(
-        `/api/mercadopago/subscription?companyId=${encodeURIComponent(current.id)}`
+        `/api/mercadopago/subscription?companyId=${encodeURIComponent(companyRef.current.id)}`
       );
       setSubData(data);
 
-      // Keep shell company summary aligned with latest subscription info without re-triggering loadSubscription
-      if (
-        data.company &&
-        (data.company.plan_id !== current.plan_id ||
-          data.company.subscription_status !== current.subscription_status ||
-          data.company.subscription_expires_at !== current.subscription_expires_at ||
-          data.company.subscription_synced_at !== current.subscription_synced_at ||
-          data.company.max_users !== current.max_users ||
-          data.company.max_products !== current.max_products)
-      ) {
-        onCompanyUpdatedRef.current({
-          ...current,
-          plan_id: data.company.plan_id,
-          plan_name: data.company.plan_name,
-          subscription_status: data.company.subscription_status,
-          subscription_expires_at: data.company.subscription_expires_at,
-          max_users: data.company.max_users,
-          max_products: data.company.max_products,
-          subscription_synced_at: data.company.subscription_synced_at,
-        });
+      // Keep shell company summary and unlocked plan features aligned immediately without logout/login
+      const latestCompany = companyRef.current;
+      if (data.company) {
+        const matchedPlan = data.plans?.find((p) => p.id === data.company.plan_id) || null;
+        const nextFeatures = data.company.features || matchedPlan?.default_features || latestCompany.features;
+        const nextMaxMonthlySales =
+          data.company.max_monthly_sales ?? matchedPlan?.max_monthly_sales ?? latestCompany.max_monthly_sales;
+        const featuresChanged = Boolean(
+          nextFeatures &&
+            (Object.keys(nextFeatures) as Array<keyof FeatureFlags>).some(
+              (key) => Boolean(nextFeatures[key]) !== Boolean(latestCompany.features?.[key])
+            )
+        );
+
+        if (
+          data.company.plan_id !== latestCompany.plan_id ||
+          data.company.plan_name !== latestCompany.plan_name ||
+          data.company.subscription_status !== latestCompany.subscription_status ||
+          data.company.subscription_expires_at !== latestCompany.subscription_expires_at ||
+          data.company.subscription_synced_at !== latestCompany.subscription_synced_at ||
+          data.company.max_users !== latestCompany.max_users ||
+          data.company.max_products !== latestCompany.max_products ||
+          nextMaxMonthlySales !== latestCompany.max_monthly_sales ||
+          featuresChanged
+        ) {
+          onCompanyUpdatedRef.current({
+            ...latestCompany,
+            plan_id: data.company.plan_id,
+            plan_name: data.company.plan_name,
+            subscription_status: data.company.subscription_status,
+            subscription_expires_at: data.company.subscription_expires_at,
+            max_users: data.company.max_users,
+            max_products: data.company.max_products,
+            max_monthly_sales: nextMaxMonthlySales,
+            features: nextFeatures,
+            subscription_synced_at: data.company.subscription_synced_at,
+          });
+        }
       }
 
       const firstPending = data.invoices.find((inv) => inv.status === 'pending');
@@ -266,7 +285,8 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
 
   async function handleGenerateCheckout(plan: Plan) {
     if (creatingPlanId) return;
-    const isCurrentPlan = plan.id === (currentCompany?.plan_id || company.plan_id);
+    const currentPlanId = (currentCompany?.plan_id || company.plan_id || '').trim();
+    const operationType: 'renewal' | 'upgrade' = plan.id === currentPlanId ? 'renewal' : 'upgrade';
     setCreatingPlanId(plan.id);
     setError('');
     setNotice('');
@@ -281,7 +301,7 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
           companyId: company.id,
           planId: plan.id,
           billingType: 'checkout',
-          operationType: isCurrentPlan ? 'renewal' : 'subscription',
+          operationType,
         }),
       });
 
@@ -299,11 +319,13 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
   }
 
   const handleVerifyInvoice = useCallback(
-    async (invoiceId: string, returnHint?: MpReturnContext['statusHint']) => {
+    async (invoiceId: string, returnHint?: MpReturnContext['statusHint'], paymentId?: string) => {
       setVerifyingId(invoiceId);
       setError('');
       setNotice('');
       try {
+        const cleanPaymentId = (paymentId || '').trim();
+        const verifyQuery = cleanPaymentId ? `?paymentId=${encodeURIComponent(cleanPaymentId)}` : '';
         const res = await apiFetch<{
           verified: boolean;
           message?: string;
@@ -316,8 +338,12 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
             ignored?: boolean;
             reason?: string;
           };
-        }>(`/api/mercadopago/verify-invoice/${encodeURIComponent(invoiceId)}`, {
+        }>(`/api/mercadopago/verify-invoice/${encodeURIComponent(invoiceId)}${verifyQuery}`, {
           method: 'POST',
+          body: JSON.stringify({
+            companyId: companyRef.current.id,
+            ...(cleanPaymentId ? { paymentId: cleanPaymentId } : {}),
+          }),
         });
 
         if (res.invoice) {
@@ -381,8 +407,9 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
     if (handledReturnKeyRef.current === key) return;
     handledReturnKeyRef.current = key;
 
-    if (mpReturn.invoiceId) {
-      void handleVerifyInvoice(mpReturn.invoiceId, mpReturn.statusHint).finally(() => {
+    if (mpReturn.invoiceId || mpReturn.paymentId) {
+      const targetInvoiceId = mpReturn.invoiceId || 'by-payment';
+      void handleVerifyInvoice(targetInvoiceId, mpReturn.statusHint, mpReturn.paymentId).finally(() => {
         onClearMpReturn?.();
         setTimeout(() => scrollToElement(feedbackRef.current), 80);
       });
@@ -486,8 +513,14 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
       if (res.company) {
         onCompanyUpdated({
           ...company,
+          plan_id: res.company.plan_id || company.plan_id,
+          plan_name: res.company.plan_name || company.plan_name,
           subscription_status: res.company.subscription_status,
           subscription_expires_at: res.company.subscription_expires_at,
+          max_users: res.company.max_users ?? company.max_users,
+          max_products: res.company.max_products ?? company.max_products,
+          max_monthly_sales: res.company.max_monthly_sales ?? company.max_monthly_sales,
+          features: res.company.features ?? company.features,
           subscription_synced_at: res.company.subscription_synced_at,
         });
       }

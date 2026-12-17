@@ -41,7 +41,7 @@ const DEMO_COMPANY: Company = {
   theme_color: '#059669',
   logo_initials: 'UP',
   payment_methods: ['Dinheiro', 'PIX', 'Cartão de Crédito', 'Cartão de Débito'],
-  receipt_footer: 'Obrigado pela preferência! Teste grátis por 7 dias no Up Vendas.',
+  receipt_footer: 'Obrigado pela preferência! Up Vendas — Sistema PDV e Gestão.',
   sidebar_order: DEFAULT_SIDEBAR_ORDER,
   niche_settings: {
     allow_decimal_qty: true,
@@ -104,7 +104,7 @@ export const DemoPosScreen: React.FC<DemoPosScreenProps> = ({
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap cursor-pointer"
             >
               <Sparkles className="w-4 h-4" />
-              <span>Criar Conta Grátis (7 dias)</span>
+              <span>Escolher Plano</span>
             </button>
           </div>
         </div>

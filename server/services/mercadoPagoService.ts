@@ -26,47 +26,93 @@ export class MercadoPagoError extends Error {
 function normalizeAccessToken(raw: string | undefined): string {
   return (raw || '')
     .trim()
-    .replace(/^MP_ACCESS_TOKEN\s*=\s*/i, '')
+    .replace(/^(?:MP_ACCESS_TOKEN|MERCADOPAGO_ACCESS_TOKEN)\s*=\s*/i, '')
     .replace(/^["']|["']$/g, '')
     .replace(/^bearer\s+/i, '')
     .replace(/[\r\n\s]+/g, '')
     .trim();
 }
 
+function getRawAccessToken(): string {
+  return normalizeAccessToken(process.env.MP_ACCESS_TOKEN || process.env.MERCADOPAGO_ACCESS_TOKEN);
+}
+
 function getAccessToken(): string {
-  const token = normalizeAccessToken(process.env.MP_ACCESS_TOKEN);
+  const token = getRawAccessToken();
   if (!token) {
     throw new MercadoPagoError(
-      'MP_ACCESS_TOKEN não configurado nas variáveis de ambiente do servidor.',
+      'MP_ACCESS_TOKEN (ou MERCADOPAGO_ACCESS_TOKEN) não configurado nas variáveis de ambiente do servidor.',
       503
     );
   }
   return token;
 }
 
+function getRequestOrigin(req?: Request): string {
+  if (!req) return '';
+  const forwardedHost = (req.headers['x-forwarded-host'] as string) || '';
+  const host = (forwardedHost || req.get('host') || '').split(',')[0].trim();
+  if (!host) return '';
+  const protoHeader = (req.headers['x-forwarded-proto'] as string) || req.protocol || 'https';
+  const proto = protoHeader.split(',')[0].trim().toLowerCase() === 'http' ? 'http' : 'https';
+  return `${proto}://${host}`;
+}
+
+function isLocalOrigin(rawUrl: string): boolean {
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase();
+    return host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0';
+  } catch {
+    return true;
+  }
+}
+
 function getAppUrl(req?: Request): string {
+  const requestOrigin = getRequestOrigin(req);
+  const isProdOrVercel =
+    process.env.VERCEL === '1' ||
+    process.env.VERCEL_ENV === 'production' ||
+    process.env.NODE_ENV === 'production';
+
+  if (isProdOrVercel && requestOrigin && !isLocalOrigin(requestOrigin)) {
+    return requestOrigin.replace(/\/+$/, '');
+  }
+
   const publicUrl = (process.env.PUBLIC_APP_URL || '').trim().replace(/^["']|["']$/g, '').replace(/\/+$/, '');
   if (publicUrl && !/^MY_/i.test(publicUrl) && /^https?:\/\//i.test(publicUrl)) {
     return publicUrl;
   }
+
   const envUrl = (process.env.APP_URL || '').trim().replace(/^["']|["']$/g, '').replace(/\/+$/, '');
   if (envUrl && !/^MY_/i.test(envUrl) && /^https?:\/\//i.test(envUrl)) {
     return envUrl;
   }
-  if (req) {
-    const proto = (req.headers['x-forwarded-proto'] as string) || req.protocol || 'https';
-    const host = (req.headers['x-forwarded-host'] as string) || req.get('host') || 'localhost:3000';
-    return `${proto.split(',')[0].trim()}://${host.split(',')[0].trim()}`;
+
+  if (requestOrigin) {
+    return requestOrigin.replace(/\/+$/, '');
   }
+
   return 'http://localhost:3000';
+}
+
+function appendSourceNewsWebhooks(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    if (!parsed.searchParams.has('source_news')) {
+      parsed.searchParams.set('source_news', 'webhooks');
+    }
+    return parsed.toString();
+  } catch {
+    return rawUrl;
+  }
 }
 
 function getNotificationUrl(req?: Request): string {
   const explicitWebhookUrl = (process.env.MP_WEBHOOK_URL || '').trim().replace(/^["']|["']$/g, '');
   if (explicitWebhookUrl && /^https?:\/\//i.test(explicitWebhookUrl)) {
-    return explicitWebhookUrl;
+    return appendSourceNewsWebhooks(explicitWebhookUrl);
   }
-  return `${getAppUrl(req)}/api/mercadopago/webhook`;
+  return appendSourceNewsWebhooks(`${getAppUrl(req)}/api/mercadopago/webhook`);
 }
 
 function isPublicHttpsUrl(raw: string): boolean {
@@ -172,21 +218,35 @@ export function verifyMercadoPagoWebhookSignature(req: Request): {
   valid: boolean;
   reason?: string;
   statusCode?: number;
+  verificationMode?: 'hmac' | 'api_lookup';
 } {
   const secret = (process.env.MP_WEBHOOK_SECRET || '').trim();
-  if (!secret) {
-    return {
-      valid: false,
-      statusCode: 503,
-      reason: 'MP_WEBHOOK_SECRET não configurado no servidor.',
-    };
+  const xSignature = (req.header('x-signature') || '').trim();
+  const xRequestId = (req.header('x-request-id') || '').trim();
+
+  // Classic IPN notifications (?topic=payment&id=...) do not send x-signature / x-request-id.
+  // Allow processing so processMercadoPagoResource verifies the real status via GET /v1/payments/{id}.
+  if (!xSignature && !xRequestId) {
+    safeLogWarn(
+      'MP_WEBHOOK_IPN_WITHOUT_SIGNATURE',
+      'Notificação recebida sem cabeçalhos x-signature/x-request-id (IPN clássico); validação será feita diretamente na API do Mercado Pago.'
+    );
+    return { valid: true, verificationMode: 'api_lookup' };
   }
 
-  const xSignature = req.header('x-signature') || '';
-  const xRequestId = req.header('x-request-id') || '';
+  if (!secret) {
+    console.warn(
+      '[MP_WEBHOOK_SECRET_MISSING] MP_WEBHOOK_SECRET não definido no servidor; validando notificação diretamente na API GET /v1/payments/{id}.'
+    );
+    safeLogWarn(
+      'MP_WEBHOOK_SECRET_MISSING',
+      'MP_WEBHOOK_SECRET ausente; prosseguindo com confirmação direta via API do Mercado Pago.'
+    );
+    return { valid: true, verificationMode: 'api_lookup' };
+  }
 
   if (!xSignature || !xRequestId) {
-    return { valid: false, statusCode: 401, reason: 'Cabeçalhos x-signature / x-request-id ausentes.' };
+    return { valid: false, statusCode: 401, reason: 'Cabeçalhos x-signature / x-request-id incompletos.' };
   }
 
   let ts = '';
@@ -212,8 +272,10 @@ export function verifyMercadoPagoWebhookSignature(req: Request): {
     };
   }
 
+  const nestedQueryData = req.query?.data as Record<string, unknown> | undefined;
   const queryDataId =
     (typeof req.query['data.id'] === 'string' && req.query['data.id'].trim()) ||
+    (nestedQueryData && typeof nestedQueryData.id === 'string' && nestedQueryData.id.trim()) ||
     (typeof req.query.id === 'string' && req.query.id.trim()) ||
     '';
   const bodyDataId =
@@ -250,7 +312,7 @@ export function verifyMercadoPagoWebhookSignature(req: Request): {
     return { valid: false, statusCode: 401, reason: 'Assinatura HMAC do webhook não confere.' };
   }
 
-  return { valid: true };
+  return { valid: true, verificationMode: 'hmac' };
 }
 
 async function mpRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -323,7 +385,7 @@ export interface MercadoPagoCredentialStatus {
 }
 
 export async function checkMercadoPagoCredentialStatus(): Promise<MercadoPagoCredentialStatus> {
-  const rawToken = normalizeAccessToken(process.env.MP_ACCESS_TOKEN);
+  const rawToken = getRawAccessToken();
   const webhookSecretConfigured = Boolean((process.env.MP_WEBHOOK_SECRET || '').trim());
 
   if (!rawToken) {
@@ -333,7 +395,7 @@ export async function checkMercadoPagoCredentialStatus(): Promise<MercadoPagoCre
       pixMethodActive: false,
       webhookSecretConfigured,
       environment: 'unconfigured',
-      message: 'MP_ACCESS_TOKEN não configurado nas variáveis de ambiente do servidor.',
+      message: 'MP_ACCESS_TOKEN (ou MERCADOPAGO_ACCESS_TOKEN) não configurado nas variáveis de ambiente do servidor.',
     };
   }
 
