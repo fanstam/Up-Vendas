@@ -173,12 +173,31 @@ export default function App() {
 
   function handleAuthenticated(nextSession: AuthSession) {
     if (!nextSession || !nextSession.token) return;
+    if (nextSession.mode === 'company' && nextSession.company?.id && nextSession.user?.id && typeof window !== 'undefined') {
+      try {
+        window.sessionStorage.setItem(
+          `upvendas_company_entry:${nextSession.company.id}:${nextSession.user.id}`,
+          'welcome'
+        );
+      } catch {
+        // Ignore storage errors
+      }
+    }
     setAuthToken(nextSession.token);
     setDemoOpen(false);
     setSession(nextSession);
   }
 
   function handleLogout() {
+    if (session?.mode === 'company' && session.company?.id && session.user?.id && typeof window !== 'undefined') {
+      try {
+        window.sessionStorage.removeItem(
+          `upvendas_company_entry:${session.company.id}:${session.user.id}`
+        );
+      } catch {
+        // Ignore storage errors
+      }
+    }
     setAuthToken(null);
     setSession(null);
     void apiFetch('/api/auth/logout', { method: 'POST', tokenOverride: null }).catch(() => {

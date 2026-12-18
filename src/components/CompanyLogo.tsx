@@ -7,7 +7,7 @@ interface CompanyLogoProps {
   logoInitials?: string | null;
   tradeName?: string | null;
   themeColor?: string | null;
-  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl' | '2xl';
   className?: string;
 }
 
@@ -17,6 +17,7 @@ const SIZE_CLASSES: Record<NonNullable<CompanyLogoProps['size']>, string> = {
   md: 'w-9 h-9 text-xs rounded-lg',
   lg: 'w-11 h-11 text-sm rounded-xl',
   xl: 'w-14 h-14 text-base rounded-xl',
+  '2xl': 'w-20 h-20 text-2xl rounded-2xl',
 };
 
 export const CompanyLogo: React.FC<CompanyLogoProps> = ({
@@ -60,7 +61,7 @@ export const CompanyLogo: React.FC<CompanyLogoProps> = ({
       style={{ backgroundColor: themeColor || '#0f766e' }}
       className={`${sizeClass} text-white flex items-center justify-center font-display font-extrabold shrink-0 shadow-xs ${className}`}
     >
-      {initials || <Store className="w-4 h-4" />}
+      {initials || <Store className={size === '2xl' ? 'w-8 h-8' : 'w-4 h-4'} />}
     </div>
   );
 };

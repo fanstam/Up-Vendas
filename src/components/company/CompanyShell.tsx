@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowRight,
   BarChart3,
   Boxes,
   CalendarClock,
@@ -30,6 +31,7 @@ import { ApiError, apiFetch, formatDate } from '../../lib/api';
 import { getSubscriptionDaysRemaining } from '../../lib/planLimits';
 import {
   type AuthSession,
+  type CashRegister,
   type Company,
   type MpReturnContext,
   type Plan,
@@ -45,6 +47,7 @@ import { CashRegisterView } from './CashRegisterView';
 import { CustomersSuppliersView } from './CustomersSuppliersView';
 import { EmployeesView } from './EmployeesView';
 import { InventoryView } from './InventoryView';
+import { OpenCashRegisterModal } from './OpenCashRegisterModal';
 import { OverviewView } from './OverviewView';
 import { PlanUpgradeModal } from './PlanUpgradeModal';
 import { PosView } from './PosView';
@@ -146,6 +149,19 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
     });
   }, [company, user, session.impersonating, canManageSubscription]);
 
+  const entryStorageKey = `upvendas_company_entry:${company.id}:${user.id}`;
+  const [welcomeVisible, setWelcomeVisible] = useState<boolean>(() => {
+    if (session.impersonating || mpReturn || typeof window === 'undefined') return false;
+    try {
+      return window.sessionStorage.getItem(entryStorageKey) === 'welcome';
+    } catch {
+      return false;
+    }
+  });
+  const [enteringWorkspace, setEnteringWorkspace] = useState(false);
+  const [autoOpenCashModal, setAutoOpenCashModal] = useState(false);
+  const [cashRegisterVersion, setCashRegisterVersion] = useState(0);
+
   const [activeTab, setActiveTab] = useState<string>(initialTab || 'dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -164,6 +180,54 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
     reason: 'products',
     mode: 'reached',
   });
+
+  const canPromptOpenCashRegister = useMemo(() => {
+    if (session.impersonating || mpReturn) return false;
+    if (company.status !== 'active') return false;
+    if (company.subscription_status === 'past_due' || company.subscription_status === 'cancelled') return false;
+    return Boolean(company.features.cash_register && (user.role === 'owner' || user.permissions.cash_register));
+  }, [session.impersonating, mpReturn, company, user]);
+
+  useEffect(() => {
+    if (session.impersonating || mpReturn) {
+      setWelcomeVisible(false);
+      return;
+    }
+    try {
+      setWelcomeVisible(window.sessionStorage.getItem(entryStorageKey) === 'welcome');
+    } catch {
+      setWelcomeVisible(false);
+    }
+  }, [entryStorageKey, session.impersonating, mpReturn]);
+
+  async function handleEnterWorkspace() {
+    if (enteringWorkspace) return;
+    setEnteringWorkspace(true);
+    let shouldOpenModal = false;
+
+    if (canPromptOpenCashRegister) {
+      try {
+        const res = await apiFetch<{ register: CashRegister | null }>('/api/company/cash-register/current');
+        if (!res.register) {
+          shouldOpenModal = true;
+        }
+      } catch {
+        // Fail open: enter dashboard if register check cannot be completed
+      }
+    }
+
+    try {
+      window.sessionStorage.setItem(entryStorageKey, 'entered');
+    } catch {
+      // Ignore storage errors
+    }
+
+    setWelcomeVisible(false);
+    setEnteringWorkspace(false);
+    if (shouldOpenModal) {
+      setAutoOpenCashModal(true);
+    }
+  }
 
   const refreshPlanUsage = useCallback(async () => {
     try {
@@ -258,6 +322,103 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
     : visibleMenu[0]?.id || 'dashboard';
 
   const currentTabLabel = visibleMenu.find((m) => m.id === effectiveTab)?.label || 'Visão Geral';
+
+  if (welcomeVisible) {
+    return (
+      <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-slate-950 text-[#0F172A] dark:text-slate-100">
+        <header className="h-16 px-4 sm:px-8 flex items-center justify-between border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img
+              src="/logo.jpg"
+              alt="Up Vendas"
+              className="w-7 h-7 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+            />
+            <span className="font-display font-extrabold text-sm text-[#0F172A] dark:text-slate-100 truncate">
+              Up Vendas
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+              <span className="hidden sm:inline">{darkMode ? 'Claro' : 'Escuro'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onLogout}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Sair</span>
+            </button>
+          </div>
+        </header>
+
+        <main className="flex-1 flex items-center justify-center p-4 sm:p-8">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 shadow-sm text-center space-y-6">
+            <div className="flex justify-center">
+              <CompanyLogo
+                logoUrl={company.logo_url}
+                logoInitials={company.logo_initials}
+                tradeName={company.trade_name}
+                themeColor={company.theme_color}
+                size="2xl"
+                className="mx-auto"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400">
+                {SEGMENT_LABELS[company.segment]} · Olá, {user.name}
+              </p>
+              <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#0F172A] dark:text-slate-100 text-balance">
+                {company.trade_name}
+              </h1>
+              <p className="text-sm text-[#334155] dark:text-slate-300">
+                {canPromptOpenCashRegister
+                  ? 'Pronto para iniciar o expediente. Ao entrar, verificaremos o status do seu caixa.'
+                  : 'Tudo pronto. Clique abaixo para acessar o painel da empresa.'}
+              </p>
+            </div>
+
+            <div className="space-y-3 pt-1">
+              <button
+                type="button"
+                disabled={enteringWorkspace}
+                onClick={() => void handleEnterWorkspace()}
+                style={{ backgroundColor: company.theme_color }}
+                className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-white text-sm sm:text-base font-bold hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-70 shadow-xs"
+              >
+                {enteringWorkspace ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Entrando...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Entrar</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                disabled={enteringWorkspace}
+                onClick={onLogout}
+                className="text-xs font-semibold text-[#334155] dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-slate-200 hover:underline cursor-pointer disabled:opacity-50"
+              >
+                Entrar com outra conta
+              </button>
+            </div>
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen lg:h-screen lg:overflow-hidden print:h-auto print:overflow-visible flex flex-col bg-[#F8FAFC] dark:bg-slate-950 text-[#0F172A] dark:text-slate-100">
@@ -587,6 +748,7 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
 
             {effectiveTab === 'dashboard' && (
               <OverviewView
+                key={`${company.id}-${cashRegisterVersion}`}
                 company={company}
                 onNavigate={setActiveTab}
                 planUsage={planUsage}
@@ -595,6 +757,7 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
             )}
             {effectiveTab === 'pos' && (
               <PosView
+                key={`${company.id}-${cashRegisterVersion}`}
                 company={company}
                 onNavigate={setActiveTab}
                 planUsage={planUsage}
@@ -611,7 +774,13 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
               />
             )}
             {effectiveTab === 'inventory' && <InventoryView company={company} />}
-            {effectiveTab === 'cash_register' && <CashRegisterView company={company} currentUser={user} />}
+            {effectiveTab === 'cash_register' && (
+              <CashRegisterView
+                key={`${company.id}-${cashRegisterVersion}`}
+                company={company}
+                currentUser={user}
+              />
+            )}
             {effectiveTab === 'customers' && <CustomersSuppliersView company={company} mode="customers" />}
             {effectiveTab === 'suppliers' && <CustomersSuppliersView company={company} mode="suppliers" />}
             {effectiveTab === 'reports' && <ReportsSalesView company={company} />}
@@ -647,6 +816,18 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
           </main>
         </div>
       </div>
+
+      <OpenCashRegisterModal
+        open={autoOpenCashModal}
+        company={company}
+        dismissLabel="Agora não / Ir para o painel"
+        successActionLabel="Ir para o painel"
+        subtitle="Nenhum caixa aberto no turno atual. Informe o valor inicial em dinheiro ou acesse o painel."
+        onClose={() => setAutoOpenCashModal(false)}
+        onOpened={() => {
+          setCashRegisterVersion((v) => v + 1);
+        }}
+      />
 
       <PlanUpgradeModal
         open={upgradeModal.open}
