@@ -237,6 +237,69 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         </div>
       )}
 
+      {/* Recent Sales */}
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
+        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+          <h2 className="font-display text-base sm:text-lg font-extrabold text-[#0F172A] dark:text-slate-100">
+            Últimas Vendas
+          </h2>
+          <button
+            type="button"
+            onClick={() => onNavigate('reports')}
+            className="text-xs sm:text-sm font-bold hover:underline cursor-pointer"
+            style={{ color: company.theme_color }}
+          >
+            Ver histórico completo
+          </button>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60 text-xs font-bold uppercase tracking-wider text-[#334155] dark:text-slate-300">
+                <th className="py-3 px-6">Pedido</th>
+                <th className="py-3 px-4">Data</th>
+                <th className="py-3 px-4">Cliente</th>
+                <th className="py-3 px-4">Operador</th>
+                <th className="py-3 px-4">Pagamento</th>
+                <th className="py-3 px-6 text-right">Total</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-sm">
+              {data.recentSales.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-8 text-center text-sm font-medium text-[#334155] dark:text-slate-400">
+                    Nenhuma venda registrada ainda.
+                  </td>
+                </tr>
+              ) : (
+                data.recentSales.map((s) => (
+                  <tr key={s.id} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40">
+                    <td className="py-3 px-6 font-mono text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-100">
+                      #{s.sale_number}
+                    </td>
+                    <td className="py-3 px-4 text-xs sm:text-sm font-mono font-medium text-[#334155] dark:text-slate-300">
+                      {formatDateTime(s.created_at)}
+                    </td>
+                    <td className="py-3 px-4 text-xs sm:text-sm font-semibold text-[#0F172A] dark:text-slate-100">
+                      {s.customer_name || 'Consumidor Final'}
+                    </td>
+                    <td className="py-3 px-4 text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-300">
+                      {s.user_name}
+                    </td>
+                    <td className="py-3 px-4 text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-300">
+                      {s.payment_method}
+                    </td>
+                    <td className="py-3 px-6 text-right font-mono tabular-nums font-extrabold text-[#0F172A] dark:text-slate-100">
+                      {formatBRL(s.total)}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
       {/* KPI Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
@@ -511,69 +574,6 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               </div>
             )}
           </div>
-        </div>
-      </div>
-
-      {/* Recent Sales */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
-        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-          <h2 className="font-display text-base sm:text-lg font-extrabold text-[#0F172A] dark:text-slate-100">
-            Últimas Vendas
-          </h2>
-          <button
-            type="button"
-            onClick={() => onNavigate('reports')}
-            className="text-xs sm:text-sm font-bold hover:underline cursor-pointer"
-            style={{ color: company.theme_color }}
-          >
-            Ver histórico completo
-          </button>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60 text-xs font-bold uppercase tracking-wider text-[#334155] dark:text-slate-300">
-                <th className="py-3 px-6">Pedido</th>
-                <th className="py-3 px-4">Data</th>
-                <th className="py-3 px-4">Cliente</th>
-                <th className="py-3 px-4">Operador</th>
-                <th className="py-3 px-4">Pagamento</th>
-                <th className="py-3 px-6 text-right">Total</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-sm">
-              {data.recentSales.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="py-8 text-center text-sm font-medium text-[#334155] dark:text-slate-400">
-                    Nenhuma venda registrada ainda.
-                  </td>
-                </tr>
-              ) : (
-                data.recentSales.map((s) => (
-                  <tr key={s.id} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40">
-                    <td className="py-3 px-6 font-mono text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-100">
-                      #{s.sale_number}
-                    </td>
-                    <td className="py-3 px-4 text-xs sm:text-sm font-mono font-medium text-[#334155] dark:text-slate-300">
-                      {formatDateTime(s.created_at)}
-                    </td>
-                    <td className="py-3 px-4 text-xs sm:text-sm font-semibold text-[#0F172A] dark:text-slate-100">
-                      {s.customer_name || 'Consumidor Final'}
-                    </td>
-                    <td className="py-3 px-4 text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-300">
-                      {s.user_name}
-                    </td>
-                    <td className="py-3 px-4 text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-300">
-                      {s.payment_method}
-                    </td>
-                    <td className="py-3 px-6 text-right font-mono tabular-nums font-extrabold text-[#0F172A] dark:text-slate-100">
-                      {formatBRL(s.total)}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
         </div>
       </div>
     </div>

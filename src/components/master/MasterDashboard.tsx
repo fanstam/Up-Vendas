@@ -1113,10 +1113,8 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
     }
   }, [activeTab, navItems]);
 
-  const dailySales = Array.isArray(overview?.dailySales) ? overview.dailySales : [];
-  const bySegment = Array.isArray(overview?.bySegment) ? overview.bySegment : [];
   const topCompanies = Array.isArray(overview?.topCompanies) ? overview.topCompanies : [];
-  const maxDailyRevenue = Math.max(1, ...(dailySales.length > 0 ? dailySales.map((d) => d.revenue) : [1]));
+  const recentLogs = Array.isArray(overview?.recentLogs) ? overview.recentLogs : [];
 
   return (
     <div className="min-h-screen lg:h-screen lg:overflow-hidden flex bg-[#F8FAFC] dark:bg-slate-950 text-[#0F172A] dark:text-slate-100">
@@ -1314,186 +1312,230 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
           )}
 
           {/* OVERVIEW TAB */}
-          {activeTab === 'overview' && overview && (
+          {activeTab === 'overview' && loading && !overview && (
             <div className="space-y-6">
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-                <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
-                  <div className="text-xs font-bold text-[#334155] dark:text-slate-400">Empresas Cadastradas</div>
+                {[1, 2, 3, 4].map((item) => (
+                  <div
+                    key={item}
+                    className="h-28 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 animate-pulse"
+                  />
+                ))}
+              </div>
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <div className="lg:col-span-7 h-72 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 animate-pulse" />
+                <div className="lg:col-span-5 h-72 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 animate-pulse" />
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'overview' && overview && (
+            <div className="space-y-6">
+              {/* 4 KPIs Essenciais */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                  <div className="text-xs font-bold text-[#334155] dark:text-slate-400">Empresas</div>
                   <div className="mt-2 font-display text-2xl font-extrabold text-[#0F172A] dark:text-slate-100 tabular-nums">
                     {overview.metrics.totalCompanies}
                   </div>
-                  <div className="mt-2 text-xs font-medium text-[#334155] dark:text-slate-400 tabular-nums">
-                    {overview.metrics.activeCompanies} ativas · {overview.metrics.suspendedCompanies} suspensas ·{' '}
-                    {overview.metrics.blockedCompanies} bloqueadas
+                  <div className="mt-1.5 text-xs font-medium text-[#334155] dark:text-slate-400 tabular-nums">
+                    {overview.metrics.activeCompanies} ativas ·{' '}
+                    {overview.metrics.suspendedCompanies + overview.metrics.blockedCompanies} inativas
                   </div>
                 </div>
 
-                <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
-                  <div className="text-xs font-bold text-[#334155] dark:text-slate-400">Receita Recorrente (MRR)</div>
+                <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                  <div className="text-xs font-bold text-[#334155] dark:text-slate-400">Receita Mensal (MRR)</div>
                   <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-emerald-700 dark:text-emerald-400">
                     {formatBRL(overview.metrics.mrr)}
                   </div>
-                  <div className="mt-2 text-xs font-medium text-[#334155] dark:text-slate-400">
-                    Base mensal das assinaturas ativas
+                  <div className="mt-1.5 text-xs font-medium text-[#334155] dark:text-slate-400">
+                    Assinaturas ativas
                   </div>
                 </div>
 
-                <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
-                  <div className="text-xs font-bold text-[#334155] dark:text-slate-400">
-                    Volume Transacionado (GMV)
-                  </div>
+                <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                  <div className="text-xs font-bold text-[#334155] dark:text-slate-400">Vendas na Plataforma</div>
                   <div className="mt-2 font-display text-2xl font-extrabold text-[#0F172A] dark:text-slate-100 tabular-nums">
                     {formatBRL(overview.metrics.totalGmv)}
                   </div>
-                  <div className="mt-2 text-xs font-medium text-[#334155] dark:text-slate-400 tabular-nums">
-                    {overview.metrics.totalSales} vendas concluídas na plataforma
+                  <div className="mt-1.5 text-xs font-medium text-[#334155] dark:text-slate-400 tabular-nums">
+                    {overview.metrics.totalSales} vendas concluídas
                   </div>
                 </div>
 
-                <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
-                  <div className="text-xs font-bold text-[#334155] dark:text-slate-400">Usuários na Plataforma</div>
+                <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                  <div className="text-xs font-bold text-[#334155] dark:text-slate-400">Usuários Ativos</div>
                   <div className="mt-2 font-display text-2xl font-extrabold text-[#0F172A] dark:text-slate-100 tabular-nums">
-                    {overview.metrics.totalUsers}
+                    {overview.metrics.activeUsers}
                   </div>
-                  <div className="mt-2 text-xs font-medium text-[#334155] dark:text-slate-400 tabular-nums">
-                    {overview.metrics.activeUsers} operadores e gestores ativos
+                  <div className="mt-1.5 text-xs font-medium text-[#334155] dark:text-slate-400 tabular-nums">
+                    de {overview.metrics.totalUsers} cadastrados
                   </div>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-                {/* Daily GMV Chart */}
-                <div className="lg:col-span-7 p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
-                  <div className="flex items-center justify-between mb-6">
-                    <div>
-                      <h2 className="font-display text-base font-extrabold text-[#0F172A] dark:text-slate-100">
-                        Movimentação Diária (Últimos Dias)
-                      </h2>
-                      <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400">
-                        Soma das vendas concluídas em todas as empresas
-                      </p>
-                    </div>
+              {/* Resumo Operacional Compacto */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                {/* Principais Empresas */}
+                <div className="lg:col-span-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+                  <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
+                    <h2 className="font-display text-base font-extrabold text-[#0F172A] dark:text-slate-100">
+                      Principais Empresas
+                    </h2>
+                    {(isRootMaster || masterPermissions.companies_read) && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('companies')}
+                        className="text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer whitespace-nowrap"
+                      >
+                        Ver todas
+                      </button>
+                    )}
                   </div>
-                  {dailySales.length === 0 ? (
-                    <div className="h-48 flex items-center justify-center text-xs font-medium text-[#334155] dark:text-slate-400">
-                      Nenhuma venda registrada ainda.
+                  {topCompanies.length === 0 ? (
+                    <div className="px-6 py-10 text-center space-y-3">
+                      <p className="text-sm font-medium text-[#334155] dark:text-slate-400">
+                        Nenhuma empresa cadastrada ainda.
+                      </p>
+                      {(isRootMaster || masterPermissions.companies_write) && (
+                        <button
+                          type="button"
+                          onClick={openNewCompanyModal}
+                          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                        >
+                          <Plus className="w-4 h-4" />
+                          <span>Cadastrar Primeira Empresa</span>
+                        </button>
+                      )}
                     </div>
                   ) : (
-                    <div className="h-52 flex items-end gap-2 pt-4">
-                      {dailySales.map((d) => {
-                        const pct = Math.max(8, Math.round((d.revenue / maxDailyRevenue) * 100));
-                        return (
-                          <div key={d.date} className="flex-1 flex flex-col items-center gap-2 min-w-0 group">
-                            <div className="text-xs font-mono font-semibold tabular-nums text-[#334155] dark:text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity truncate">
-                              {formatBRL(d.revenue)}
-                            </div>
-                            <div className="w-full flex items-end justify-center h-36">
-                              <div
-                                style={{ height: `${pct}%` }}
-                                className="w-full max-w-[32px] rounded-t-md bg-emerald-600 dark:bg-emerald-500 transition-all"
-                                title={`${formatShortDate(d.date)}: ${formatBRL(d.revenue)} (${d.count} vendas)`}
-                              />
-                            </div>
-                            <div className="text-xs font-mono font-medium text-[#334155] dark:text-slate-400">
-                              {formatShortDate(d.date)}
-                            </div>
-                          </div>
-                        );
-                      })}
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="border-b border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60 text-xs font-bold text-[#334155] dark:text-slate-300">
+                            <th className="py-3 px-6">Empresa</th>
+                            <th className="py-3 px-4">Plano</th>
+                            <th className="py-3 px-4">Status</th>
+                            <th className="py-3 px-6 text-right">Faturamento</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-sm">
+                          {topCompanies.slice(0, 6).map((c) => (
+                            <tr key={c.id} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40">
+                              <td className="py-3 px-6 font-bold text-[#0F172A] dark:text-slate-100">
+                                {c.trade_name}
+                              </td>
+                              <td className="py-3 px-4 text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-300">
+                                {c.plan_name}
+                              </td>
+                              <td className={`py-3 px-4 text-xs font-bold ${STATUS_META[c.status].cls}`}>
+                                {STATUS_META[c.status].label}
+                              </td>
+                              <td className="py-3 px-6 text-right font-mono tabular-nums font-bold text-[#0F172A] dark:text-slate-100">
+                                {formatBRL(c.revenue)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
                     </div>
                   )}
                 </div>
 
-                {/* Segment Breakdown */}
-                <div className="lg:col-span-5 p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
-                  <h2 className="font-display text-base font-extrabold text-[#0F172A] dark:text-slate-100 mb-1">
-                    Desempenho por Segmento
-                  </h2>
-                  <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400 mb-5">
-                    Distribuição de empresas e faturamento por nicho
-                  </p>
-                  <div className="space-y-4">
-                    {bySegment.map((seg) => {
-                      const pct =
-                        overview.metrics.totalGmv > 0
-                          ? Math.round((seg.revenue / overview.metrics.totalGmv) * 100)
-                          : 0;
-                      return (
-                        <div key={seg.segment} className="space-y-1.5">
-                          <div className="flex items-center justify-between text-xs sm:text-sm">
-                            <span className="font-bold text-[#0F172A] dark:text-slate-200">
-                              {seg.label} ({seg.companies_count})
-                            </span>
-                            <span className="font-mono font-semibold tabular-nums text-[#334155] dark:text-slate-300">
-                              {formatBRL(seg.revenue)}
-                            </span>
-                          </div>
-                          <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                            <div
-                              style={{ width: `${Math.max(4, pct)}%` }}
-                              className="h-full bg-emerald-600 dark:bg-emerald-500 rounded-full"
-                            />
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
+                {/* Acesso Rápido + Atividades Recentes */}
+                <div className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
+                  {(isRootMaster ||
+                    masterPermissions.companies_read ||
+                    masterPermissions.plans_read ||
+                    masterPermissions.billing_read ||
+                    masterPermissions.team_manage ||
+                    masterPermissions.audit_read) && (
+                    <div className="pb-4 border-b border-slate-200 dark:border-slate-800">
+                      <h2 className="font-display text-base font-extrabold text-[#0F172A] dark:text-slate-100 mb-3">
+                        Acesso Rápido
+                      </h2>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        {(isRootMaster || masterPermissions.companies_read) && (
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('companies')}
+                            className="flex items-center gap-2 px-3 py-2.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
+                          >
+                            <Building2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                            <span className="truncate">Empresas</span>
+                          </button>
+                        )}
+                        {(isRootMaster || masterPermissions.plans_read || masterPermissions.billing_read) && (
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('plans')}
+                            className="flex items-center gap-2 px-3 py-2.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
+                          >
+                            <CreditCard className="w-4 h-4 text-emerald-600 shrink-0" />
+                            <span className="truncate">Planos e Faturas</span>
+                          </button>
+                        )}
+                        {(isRootMaster || masterPermissions.team_manage) && (
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('team')}
+                            className="flex items-center gap-2 px-3 py-2.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
+                          >
+                            <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                            <span className="truncate">Equipe</span>
+                          </button>
+                        )}
+                        {(isRootMaster || masterPermissions.audit_read) && (
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('audit')}
+                            className="flex items-center gap-2 px-3 py-2.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
+                          >
+                            <Activity className="w-4 h-4 text-emerald-600 shrink-0" />
+                            <span className="truncate">Logs</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
 
-              {/* Top Companies Table */}
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
-                <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-                  <h2 className="font-display text-base font-extrabold text-[#0F172A] dark:text-slate-100">
-                    Ranking de Empresas e Último Acesso
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('companies')}
-                    className="text-xs sm:text-sm font-bold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
-                  >
-                    Ver todas as empresas
-                  </button>
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="border-b border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60 text-xs font-bold uppercase tracking-wider text-[#334155] dark:text-slate-300">
-                        <th className="py-3 px-6">Empresa</th>
-                        <th className="py-3 px-4">Segmento</th>
-                        <th className="py-3 px-4">Plano</th>
-                        <th className="py-3 px-4">Status</th>
-                        <th className="py-3 px-4">Último Acesso</th>
-                        <th className="py-3 px-4 text-right">Vendas</th>
-                        <th className="py-3 px-6 text-right">Faturamento</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-sm">
-                      {topCompanies.map((c) => (
-                        <tr key={c.id} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40">
-                          <td className="py-3 px-6 font-bold text-[#0F172A] dark:text-slate-100">{c.trade_name}</td>
-                          <td className="py-3 px-4 text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400">
-                            {SEGMENT_LABELS[c.segment] || c.segment}
-                          </td>
-                          <td className="py-3 px-4 text-xs sm:text-sm font-medium text-[#0F172A] dark:text-slate-200">
-                            {c.plan_name}
-                          </td>
-                          <td className={`py-3 px-4 text-xs font-bold ${STATUS_META[c.status].cls}`}>
-                            {STATUS_META[c.status].label}
-                          </td>
-                          <td className="py-3 px-4 text-xs font-mono font-medium text-[#334155] dark:text-slate-400">
-                            {formatDateTime(c.last_access_at)}
-                          </td>
-                          <td className="py-3 px-4 text-right font-mono font-semibold text-[#0F172A] dark:text-slate-200 tabular-nums">
-                            {c.sales_count}
-                          </td>
-                          <td className="py-3 px-6 text-right font-mono tabular-nums font-bold text-[#0F172A] dark:text-slate-100">
-                            {formatBRL(c.revenue)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                  <div>
+                    <div className="flex items-center justify-between gap-4 mb-3">
+                      <h3 className="font-display text-sm font-extrabold text-[#0F172A] dark:text-slate-100">
+                        Atividade Recente
+                      </h3>
+                      {(isRootMaster || masterPermissions.audit_read) && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('audit')}
+                          className="text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer whitespace-nowrap"
+                        >
+                          Ver logs
+                        </button>
+                      )}
+                    </div>
+
+                    {recentLogs.length === 0 ? (
+                      <p className="text-xs font-medium text-[#334155] dark:text-slate-400 py-2">
+                        Nenhuma atividade registrada recentemente.
+                      </p>
+                    ) : (
+                      <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+                        {recentLogs.slice(0, 5).map((log) => (
+                          <li key={log.id} className="py-2.5 first:pt-0 last:pb-0">
+                            <div className="text-xs font-bold text-[#0F172A] dark:text-slate-100 truncate">
+                              {log.action}
+                            </div>
+                            <div className="mt-0.5 text-xs font-medium text-[#334155] dark:text-slate-400 truncate tabular-nums">
+                              {log.actor_name}
+                              {log.company_name ? ` · ${log.company_name}` : ''} · {formatDateTime(log.created_at)}
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
