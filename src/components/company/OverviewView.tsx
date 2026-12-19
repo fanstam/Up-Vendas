@@ -4,6 +4,7 @@ import { ApiError, apiFetch, formatBRL, formatDateTime } from '../../lib/api';
 import { formatCompactLimit, getLimitStatus, UNLIMITED_PLAN_LIMIT } from '../../lib/planLimits';
 import type { Company, PlanLimitResource, PlanUsageSummary } from '../../types/pos';
 import { CompanyLogo } from '../CompanyLogo';
+import { SupermarketOverviewView } from './SupermarketOverviewView';
 
 interface OverviewViewProps {
   company: Company;
@@ -12,7 +13,7 @@ interface OverviewViewProps {
   onOpenUpgrade?: (reason: PlanLimitResource, mode: 'near' | 'reached') => void;
 }
 
-interface CompanyDashboardData {
+export interface CompanyDashboardData {
   kpis: {
     todayRevenue: number;
     todaySalesCount: number;
@@ -88,6 +89,18 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       <div className="p-4 rounded-xl border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 text-sm text-red-700 dark:text-red-300">
         {error || 'Sem dados disponíveis.'}
       </div>
+    );
+  }
+
+  if (company.segment === 'supermercado') {
+    return (
+      <SupermarketOverviewView
+        company={company}
+        data={data}
+        onNavigate={onNavigate}
+        planUsage={planUsage}
+        onOpenUpgrade={onOpenUpgrade}
+      />
     );
   }
 

@@ -153,6 +153,32 @@ const SUBSCRIPTION_META: Record<SubscriptionStatus, { label: string; cls: string
   cancelled: { label: 'Cancelada', cls: 'text-slate-500 dark:text-slate-400' },
 };
 
+const INITIAL_SUB_STATUS_OPTIONS: Array<{ value: 'active' | 'trial' | 'pending'; label: string }> = [
+  { value: 'active', label: 'Ativa' },
+  { value: 'trial', label: 'Em teste / Cortesia' },
+  { value: 'pending', label: 'Pendente' },
+];
+
+function defaultExpiryDateInput(daysAhead = 30): string {
+  const d = new Date();
+  d.setDate(d.getDate() + daysAhead);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function generateClientPassword(length = 12): string {
+  const charset = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789@#';
+  const bytes = new Uint8Array(length);
+  crypto.getRandomValues(bytes);
+  let out = '';
+  for (let i = 0; i < length; i += 1) {
+    out += charset[bytes[i] % charset.length];
+  }
+  return out;
+}
+
 interface MasterInvoiceRow extends SubscriptionInvoice {
   company_name: string;
 }
@@ -298,6 +324,10 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
     password: string;
     title?: string;
     accountLabel?: string;
+    planName?: string;
+    subscriptionStatus?: SubscriptionStatus;
+    expiresAt?: string | null;
+    hasInternalNotes?: boolean;
   } | null>(null);
   const [copiedCred, setCopiedCred] = useState(false);
 
@@ -317,6 +347,9 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
   const [cPhone, setCPhone] = useState('');
   const [cAddress, setCAddress] = useState('');
   const [cPlanId, setCPlanId] = useState('plan_profissional');
+  const [cSubStatus, setCSubStatus] = useState<'active' | 'trial' | 'pending'>('active');
+  const [cExpiresAt, setCExpiresAt] = useState<string>(() => defaultExpiryDateInput(30));
+  const [cInternalNotes, setCInternalNotes] = useState('');
   const [cMaxUsers, setCMaxUsers] = useState(3);
   const [cMaxProducts, setCMaxProducts] = useState(1000);
   const [cThemeColor, setCThemeColor] = useState('#0f766e');
@@ -324,6 +357,8 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
   const [cOwnerName, setCOwnerName] = useState('');
   const [cUsername, setCUsername] = useState('');
   const [cPassword, setCPassword] = useState('');
+  const [copiedFormPwd, setCopiedFormPwd] = useState(false);
+  const [companyFormError, setCompanyFormError] = useState('');
   const [cFeatures, setCFeatures] = useState<FeatureFlags>({
     pos: true,
     products: true,
@@ -369,7 +404,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
     try {
       const canOverview = isRootMaster || masterPermissions.overview;
       const canCompanies = isRootMaster || masterPermissions.companies_read;
-      const canPlans = isRootMaster || masterPermissions.plans_read;
+      const canPlans = isRootMaster || masterPermissions.plans_read || masterPermissions.companies_write;
       const canUsers = isRootMaster || masterPermissions.users_read;
       const canAudit = isRootMaster || masterPermissions.audit_read;
       const canTeam = isRootMaster || masterPermissions.team_manage;
@@ -576,6 +611,9 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
     setCAddress('');
     const defaultPlan = safePlans.find((p) => p.slug === 'profissional') || safePlans[0];
     setCPlanId(defaultPlan?.id || 'plan_profissional');
+    setCSubStatus('active');
+    setCExpiresAt(defaultExpiryDateInput(30));
+    setCInternalNotes('');
     setCMaxUsers(defaultPlan?.max_users || 3);
     setCMaxProducts(defaultPlan?.max_products || 1000);
     setCThemeColor('#0f766e');
@@ -583,6 +621,8 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
     setCOwnerName('');
     setCUsername('');
     setCPassword('');
+    setCopiedFormPwd(false);
+    setCompanyFormError('');
     setCFeatures(
       defaultPlan?.default_features || {
         pos: true,
@@ -610,10 +650,16 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
     setCPhone(comp.phone);
     setCAddress(comp.address);
     setCPlanId(comp.plan_id);
+    const currentSub = comp.subscription_status;
+    setCSubStatus(currentSub === 'trial' || currentSub === 'pending' ? currentSub : 'active');
+    setCExpiresAt(comp.subscription_expires_at ? comp.subscription_expires_at.slice(0, 10) : defaultExpiryDateInput(30));
+    setCInternalNotes(comp.internal_notes || '');
     setCMaxUsers(comp.max_users);
     setCMaxProducts(comp.max_products);
     setCThemeColor(comp.theme_color);
     setCLogoUrl(comp.logo_url || '');
+    setCompanyFormError('');
+    setCopiedFormPwd(false);
     setCFeatures({ ...comp.features });
     setCompanyModalOpen(true);
   }
@@ -630,8 +676,13 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
 
   async function handleSaveCompany(e: React.FormEvent) {
     e.preventDefault();
-    setSaving(true);
+    setCompanyFormError('');
     setError('');
+    if (!editingCompany && cPassword.trim() && cPassword.trim().length < 6) {
+      setCompanyFormError('A senha inicial deve possuir ao menos 6 caracteres.');
+      return;
+    }
+    setSaving(true);
     try {
       if (editingCompany) {
         await apiFetch(`/api/master/companies/${editingCompany.id}`, {
@@ -645,6 +696,9 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
             phone: cPhone,
             address: cAddress,
             plan_id: cPlanId,
+            subscription_status: cSubStatus,
+            subscription_expires_at: cExpiresAt || undefined,
+            internal_notes: cInternalNotes,
             max_users: Number(cMaxUsers),
             max_products: Number(cMaxProducts),
             theme_color: cThemeColor,
@@ -668,6 +722,9 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
             phone: cPhone,
             address: cAddress,
             plan_id: cPlanId,
+            subscription_status: cSubStatus,
+            subscription_expires_at: cExpiresAt || undefined,
+            internal_notes: cInternalNotes,
             max_users: Number(cMaxUsers),
             max_products: Number(cMaxProducts),
             theme_color: cThemeColor,
@@ -675,19 +732,26 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
             features: cFeatures,
             owner_name: cOwnerName || 'Administrador',
             username: cUsername || undefined,
-            password: cPassword || undefined,
+            password: cPassword.trim() || undefined,
           }),
         });
         setCompanyModalOpen(false);
         setCreatedCredentials({
+          title: 'Empresa Cadastrada com Sucesso',
           companyName: res.company.trade_name,
           username: res.credentials.username,
           password: res.credentials.password,
+          planName: res.company.plan_name || safePlans.find((p) => p.id === res.company.plan_id)?.name,
+          subscriptionStatus: res.company.subscription_status || cSubStatus,
+          expiresAt: res.company.subscription_expires_at || null,
+          hasInternalNotes: Boolean(res.company.internal_notes?.trim()),
         });
       }
       await loadAll();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Erro ao salvar empresa.');
+      const msg = err instanceof ApiError ? err.message : 'Erro ao salvar empresa.';
+      setCompanyFormError(msg);
+      setError(msg);
     } finally {
       setSaving(false);
     }
@@ -1544,7 +1608,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
           {/* COMPANIES TAB */}
           {activeTab === 'companies' && (
             <div className="space-y-4">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div className="relative flex-1 max-w-md">
                   <Search className="w-4 h-4 text-[#334155] dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
@@ -1555,21 +1619,33 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                     className="w-full pl-9 pr-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 placeholder:text-slate-500 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
-                <div className="flex items-center gap-1 p-1 bg-slate-200/80 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 self-start">
-                  {(['all', 'active', 'suspended', 'blocked'] as const).map((st) => (
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="flex items-center gap-1 p-1 bg-slate-200/80 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 self-start">
+                    {(['all', 'active', 'suspended', 'blocked'] as const).map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => setStatusFilter(st)}
+                        className={`px-3 py-1.5 rounded-md text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                          statusFilter === st
+                            ? 'bg-white dark:bg-slate-900 text-[#0F172A] dark:text-slate-100 shadow-xs'
+                            : 'text-[#334155] dark:text-slate-400 hover:text-[#0F172A]'
+                        }`}
+                      >
+                        {st === 'all' ? 'Todas' : STATUS_META[st].label}
+                      </button>
+                    ))}
+                  </div>
+                  {(isRootMaster || masterPermissions.companies_write) && (
                     <button
-                      key={st}
                       type="button"
-                      onClick={() => setStatusFilter(st)}
-                      className={`px-3 py-1.5 rounded-md text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
-                        statusFilter === st
-                          ? 'bg-white dark:bg-slate-900 text-[#0F172A] dark:text-slate-100 shadow-xs'
-                          : 'text-[#334155] dark:text-slate-400 hover:text-[#0F172A]'
-                      }`}
+                      onClick={openNewCompanyModal}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-xs transition-colors whitespace-nowrap cursor-pointer"
                     >
-                      {st === 'all' ? 'Todas' : STATUS_META[st].label}
+                      <Plus className="w-4 h-4" />
+                      <span>Cadastrar Empresa</span>
                     </button>
-                  ))}
+                  )}
                 </div>
               </div>
 
@@ -2464,6 +2540,12 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
             </div>
 
             <form onSubmit={handleSaveCompany} className="mt-5 space-y-5">
+              {companyFormError && (
+                <div className="p-3 rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 text-xs sm:text-sm font-semibold text-red-700 dark:text-red-300">
+                  {companyFormError}
+                </div>
+              )}
+
               <CompanyLogoField
                 logoUrl={cLogoUrl}
                 logoInitials={
@@ -2543,72 +2625,145 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 pt-2 border-t border-slate-200 dark:border-slate-800">
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Plano de Assinatura</label>
-                  <select
-                    value={cPlanId}
-                    onChange={(e) => handlePlanSelectionInCompanyForm(e.target.value)}
-                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                  >
-                    {safePlans.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} ({formatBRL(p.price_monthly)} / 30 dias)
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-bold text-[#0F172A] dark:text-slate-200">Limite Usuários</label>
-                    <label className="inline-flex items-center gap-1 text-xs font-semibold text-[#334155] dark:text-slate-400 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={isUnlimitedLimit(cMaxUsers)}
-                        onChange={(e) => setCMaxUsers(e.target.checked ? UNLIMITED_PLAN_LIMIT : 3)}
-                        className="accent-emerald-600"
-                      />
-                      <span>Ilimitado</span>
+              <div className="space-y-4 pt-3 border-t border-slate-200 dark:border-slate-800">
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
+                      Plano de Assinatura *
                     </label>
+                    <select
+                      value={cPlanId}
+                      onChange={(e) => handlePlanSelectionInCompanyForm(e.target.value)}
+                      className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    >
+                      {safePlans.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} · {formatBRL(p.price_monthly)}/mês · {formatPlanUsersLimit(p.max_users)} · {formatPlanProductsLimit(p.max_products)}
+                        </option>
+                      ))}
+                    </select>
+                    {(() => {
+                      const selectedPlan = safePlans.find((p) => p.id === cPlanId);
+                      if (!selectedPlan) return null;
+                      return (
+                        <div className="mt-1.5 text-xs font-medium text-[#334155] dark:text-slate-400">
+                          Limites do plano: {formatPlanUsersLimit(selectedPlan.max_users)} ·{' '}
+                          {formatPlanProductsLimit(selectedPlan.max_products)} ·{' '}
+                          {formatPlanSalesLimit(selectedPlan.max_monthly_sales)}
+                        </div>
+                      );
+                    })()}
                   </div>
-                  <input
-                    type="number"
-                    min={1}
-                    disabled={isUnlimitedLimit(cMaxUsers)}
-                    value={cMaxUsers}
-                    onChange={(e) => setCMaxUsers(Number(e.target.value))}
-                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 font-mono disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                  />
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-xs font-bold text-[#0F172A] dark:text-slate-200">Limite Usuários</label>
+                      <label className="inline-flex items-center gap-1 text-xs font-semibold text-[#334155] dark:text-slate-400 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={isUnlimitedLimit(cMaxUsers)}
+                          onChange={(e) => setCMaxUsers(e.target.checked ? UNLIMITED_PLAN_LIMIT : 3)}
+                          className="accent-emerald-600"
+                        />
+                        <span>Ilimitado</span>
+                      </label>
+                    </div>
+                    <input
+                      type="number"
+                      min={1}
+                      disabled={isUnlimitedLimit(cMaxUsers)}
+                      value={cMaxUsers}
+                      onChange={(e) => setCMaxUsers(Number(e.target.value))}
+                      className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 font-mono disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-xs font-bold text-[#0F172A] dark:text-slate-200">Limite Produtos</label>
+                      <label className="inline-flex items-center gap-1 text-xs font-semibold text-[#334155] dark:text-slate-400 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={isUnlimitedLimit(cMaxProducts)}
+                          onChange={(e) => setCMaxProducts(e.target.checked ? UNLIMITED_PLAN_LIMIT : 1000)}
+                          className="accent-emerald-600"
+                        />
+                        <span>Ilimitado</span>
+                      </label>
+                    </div>
+                    <input
+                      type="number"
+                      min={10}
+                      disabled={isUnlimitedLimit(cMaxProducts)}
+                      value={cMaxProducts}
+                      onChange={(e) => setCMaxProducts(Number(e.target.value))}
+                      className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 font-mono disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    />
+                  </div>
                 </div>
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-bold text-[#0F172A] dark:text-slate-200">Limite Produtos</label>
-                    <label className="inline-flex items-center gap-1 text-xs font-semibold text-[#334155] dark:text-slate-400 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={isUnlimitedLimit(cMaxProducts)}
-                        onChange={(e) => setCMaxProducts(e.target.checked ? UNLIMITED_PLAN_LIMIT : 1000)}
-                        className="accent-emerald-600"
-                      />
-                      <span>Ilimitado</span>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
+                      {editingCompany ? 'Status da Assinatura' : 'Status Inicial'}
                     </label>
+                    <select
+                      value={cSubStatus}
+                      onChange={(e) => setCSubStatus(e.target.value as 'active' | 'trial' | 'pending')}
+                      className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    >
+                      {INITIAL_SUB_STATUS_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
                   </div>
-                  <input
-                    type="number"
-                    min={10}
-                    disabled={isUnlimitedLimit(cMaxProducts)}
-                    value={cMaxProducts}
-                    onChange={(e) => setCMaxProducts(Number(e.target.value))}
-                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 font-mono disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                  />
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-xs font-bold text-[#0F172A] dark:text-slate-200">
+                        Data de Vencimento *
+                      </label>
+                      <div className="flex items-center gap-1.5">
+                        {[7, 30, 90].map((days) => (
+                          <button
+                            key={days}
+                            type="button"
+                            onClick={() => setCExpiresAt(defaultExpiryDateInput(days))}
+                            className="px-1.5 py-0.5 rounded text-[11px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 cursor-pointer"
+                          >
+                            +{days}d
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <input
+                      type="date"
+                      required
+                      value={cExpiresAt}
+                      onChange={(e) => setCExpiresAt(e.target.value)}
+                      className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    />
+                  </div>
                 </div>
               </div>
 
               {!editingCompany && (
                 <div className="p-4 rounded-lg bg-[#F8FAFC] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3">
-                  <div className="flex items-center gap-2 text-xs font-bold text-[#0F172A] dark:text-slate-100">
-                    <Shield className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
-                    <span>Credenciais Iniciais de Acesso do Cliente</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-bold text-[#0F172A] dark:text-slate-100">
+                      <Shield className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                      <span>Credenciais Iniciais de Acesso do Cliente</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCPassword(generateClientPassword(12));
+                        setCopiedFormPwd(false);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      <span>Gerar senha</span>
+                    </button>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
@@ -2630,17 +2785,56 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Senha (auto se vazia)</label>
-                      <input
-                        value={cPassword}
-                        onChange={(e) => setCPassword(e.target.value)}
-                        placeholder="Gerada automaticamente"
-                        className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                      />
+                      <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Senha inicial (mín. 6)</label>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          value={cPassword}
+                          onChange={(e) => {
+                            setCPassword(e.target.value);
+                            setCopiedFormPwd(false);
+                          }}
+                          placeholder="Auto se vazia"
+                          autoComplete="new-password"
+                          className="w-full min-w-0 px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                        />
+                        {cPassword && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard.writeText(cPassword);
+                              setCopiedFormPwd(true);
+                              setTimeout(() => setCopiedFormPwd(false), 1800);
+                            }}
+                            title="Copiar senha"
+                            className="p-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 cursor-pointer"
+                          >
+                            {copiedFormPwd ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>
               )}
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs font-bold text-[#0F172A] dark:text-slate-200">
+                    Observação Interna (apenas equipe Master)
+                  </label>
+                  <span className="text-[11px] font-medium text-[#334155] dark:text-slate-400 tabular-nums">
+                    {cInternalNotes.length}/1000
+                  </span>
+                </div>
+                <textarea
+                  value={cInternalNotes}
+                  onChange={(e) => setCInternalNotes(e.target.value)}
+                  maxLength={1000}
+                  rows={2}
+                  placeholder="Ex.: Cliente veio por indicação, cortesia combinada de 30 dias..."
+                  className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 placeholder:text-slate-400 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600 resize-none"
+                />
+              </div>
 
               <div>
                 <div className="text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-2">Módulos Habilitados para esta Empresa</div>
@@ -2711,6 +2905,35 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                 <strong>{createdCredentials.password}</strong>
               </div>
             </div>
+            {(createdCredentials.planName || createdCredentials.subscriptionStatus || createdCredentials.expiresAt) && (
+              <div className="p-3.5 rounded-lg border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 space-y-1.5 text-xs text-[#0F172A] dark:text-slate-200">
+                {createdCredentials.planName && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[#334155] dark:text-slate-400 font-medium">Plano</span>
+                    <strong className="font-bold">{createdCredentials.planName}</strong>
+                  </div>
+                )}
+                {createdCredentials.subscriptionStatus && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[#334155] dark:text-slate-400 font-medium">Status inicial</span>
+                    <strong className="font-bold">
+                      {SUBSCRIPTION_META[createdCredentials.subscriptionStatus]?.label || createdCredentials.subscriptionStatus}
+                    </strong>
+                  </div>
+                )}
+                {createdCredentials.expiresAt && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[#334155] dark:text-slate-400 font-medium">Vencimento</span>
+                    <strong className="font-bold font-mono">{formatShortDate(createdCredentials.expiresAt)}</strong>
+                  </div>
+                )}
+                {createdCredentials.hasInternalNotes && (
+                  <div className="pt-1 border-t border-emerald-200/70 dark:border-emerald-900/60 text-[11px] font-medium text-[#334155] dark:text-slate-400">
+                    Observação interna salva com segurança nos detalhes da empresa (não registrada nos logs).
+                  </div>
+                )}
+              </div>
+            )}
             <div className="flex items-center justify-end gap-3">
               <button
                 type="button"
@@ -2718,8 +2941,14 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                   const accountText = createdCredentials.accountLabel
                     ? `${createdCredentials.accountLabel} ${createdCredentials.username}`
                     : `Usuário: ${createdCredentials.username}`;
+                  const extraLines: string[] = [];
+                  if (createdCredentials.planName) extraLines.push(`Plano: ${createdCredentials.planName}`);
+                  if (createdCredentials.expiresAt) {
+                    extraLines.push(`Vencimento: ${formatShortDate(createdCredentials.expiresAt)}`);
+                  }
+                  const suffix = extraLines.length > 0 ? `\n${extraLines.join('\n')}` : '';
                   navigator.clipboard.writeText(
-                    `Conta: ${createdCredentials.companyName}\n${accountText}\nSenha: ${createdCredentials.password}`
+                    `Conta: ${createdCredentials.companyName}\n${accountText}\nSenha: ${createdCredentials.password}${suffix}`
                   );
                   setCopiedCred(true);
                   setTimeout(() => setCopiedCred(false), 2000);
@@ -2788,6 +3017,17 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                 <div className="mt-1 font-mono font-extrabold text-[#0F172A] dark:text-slate-100 tabular-nums">{detailsDrawer.users.length}</div>
               </div>
             </div>
+
+            {detailsDrawer.company.internal_notes && (
+              <div className="p-3.5 rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/30">
+                <div className="text-xs font-bold text-amber-900 dark:text-amber-300 mb-1">
+                  Observação Interna (Master)
+                </div>
+                <p className="text-xs font-medium text-amber-950 dark:text-amber-100 whitespace-pre-wrap break-words">
+                  {detailsDrawer.company.internal_notes}
+                </p>
+              </div>
+            )}
 
             <div>
               <h4 className="font-display text-sm font-extrabold text-[#0F172A] dark:text-slate-100 mb-2">Usuários da Empresa</h4>

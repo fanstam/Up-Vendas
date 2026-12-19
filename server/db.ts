@@ -23,8 +23,9 @@ import { UNLIMITED_PLAN_LIMIT } from '../src/lib/planLimits.js';
 import { hashPassword, hasEnvSessionSecret, setPersistedSessionSecret } from './auth.js';
 import { safeLogInfo, safeLogWarn } from './utils/safeLog.js';
 
-const CURRENT_SCHEMA_VERSION = 6;
+const CURRENT_SCHEMA_VERSION = 7;
 let companyLogoColumnReady = false;
+let companyInternalNotesColumnReady = false;
 
 export class DatabaseConfigError extends Error {
   status: number;
@@ -716,6 +717,7 @@ export async function initSchema(): Promise<void> {
         receipt_footer TEXT NOT NULL DEFAULT 'Obrigado pela preferência!',
         sidebar_order_json TEXT NOT NULL,
         niche_settings_json TEXT NOT NULL,
+        internal_notes TEXT NOT NULL DEFAULT '',
         last_access_at TEXT,
         created_at TEXT NOT NULL,
         FOREIGN KEY (plan_id) REFERENCES plans(id)
@@ -1053,6 +1055,7 @@ async function ensureSubscriptionColumns(): Promise<void> {
     await db.exec('ALTER TABLE companies ADD COLUMN subscription_synced_at TEXT');
   }
   await ensureCompanyLogoColumn();
+  await ensureCompanyInternalNotesColumn();
 
   await db.run(
     `UPDATE companies
@@ -1090,6 +1093,34 @@ export async function ensureCompanyLogoColumn(): Promise<void> {
       const alterMsg = alterErr instanceof Error ? alterErr.message : String(alterErr);
       if (/duplicate column|already exists/i.test(alterMsg)) {
         companyLogoColumnReady = true;
+        return;
+      }
+      throw alterErr;
+    }
+  }
+}
+
+export async function ensureCompanyInternalNotesColumn(): Promise<void> {
+  if (companyInternalNotesColumnReady) return;
+  try {
+    const cols = await db.all<{ name: string }>("PRAGMA table_info('companies')");
+    if (!cols.some((c) => c.name === 'internal_notes')) {
+      await db.exec("ALTER TABLE companies ADD COLUMN internal_notes TEXT NOT NULL DEFAULT ''");
+    }
+    companyInternalNotesColumnReady = true;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/duplicate column|already exists/i.test(msg)) {
+      companyInternalNotesColumnReady = true;
+      return;
+    }
+    try {
+      await db.exec("ALTER TABLE companies ADD COLUMN internal_notes TEXT NOT NULL DEFAULT ''");
+      companyInternalNotesColumnReady = true;
+    } catch (alterErr) {
+      const alterMsg = alterErr instanceof Error ? alterErr.message : String(alterErr);
+      if (/duplicate column|already exists/i.test(alterMsg)) {
+        companyInternalNotesColumnReady = true;
         return;
       }
       throw alterErr;
@@ -1667,6 +1698,7 @@ export function mapCompanyRow(row: Record<string, unknown>): Company {
     receipt_footer: String(row.receipt_footer || ''),
     sidebar_order: sidebarOrder,
     niche_settings: nicheSettings,
+    internal_notes: typeof row.internal_notes === 'string' ? row.internal_notes : '',
     last_access_at: row.last_access_at ? String(row.last_access_at) : null,
     created_at: String(row.created_at),
     users_count: row.users_count !== undefined ? Number(row.users_count) : undefined,

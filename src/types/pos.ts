@@ -119,6 +119,7 @@ export interface Company {
   receipt_footer: string;
   sidebar_order: SidebarConfigItem[];
   niche_settings: NicheSettings;
+  internal_notes?: string;
   last_access_at: string | null;
   created_at: string;
   // Computed stats in Master view

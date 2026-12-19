@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   CloudUpload,
   CreditCard,
+  Layers,
   LayoutDashboard,
   Loader2,
   LogOut,
@@ -16,6 +17,7 @@ import {
   Package,
   RefreshCw,
   Settings,
+  ShieldCheck,
   ShoppingCart,
   Sun,
   Truck,
@@ -24,6 +26,7 @@ import {
   Wallet,
   WifiOff,
   X,
+  Zap,
 } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useOfflineSalesSync } from '../../hooks/useOfflineSalesSync';
@@ -55,6 +58,7 @@ import { ProductsView } from './ProductsView';
 import { ReportsSalesView } from './ReportsSalesView';
 import { SettingsView } from './SettingsView';
 import { SubscriptionView } from './SubscriptionView';
+import { SupermarketPosView } from './SupermarketPosView';
 
 interface CompanyShellProps {
   session: AuthSession;
@@ -159,6 +163,8 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
     }
   });
   const [enteringWorkspace, setEnteringWorkspace] = useState(false);
+  const [enteringTarget, setEnteringTarget] = useState<string | null>(null);
+  const [pendingEntryTab, setPendingEntryTab] = useState<string | null>(null);
   const [autoOpenCashModal, setAutoOpenCashModal] = useState(false);
   const [cashRegisterVersion, setCashRegisterVersion] = useState(0);
 
@@ -200,9 +206,58 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
     }
   }, [entryStorageKey, session.impersonating, mpReturn]);
 
-  async function handleEnterWorkspace() {
+  const welcomeModuleCards = useMemo(() => {
+    const cards: Array<{
+      id: 'pos' | 'reports' | 'inventory' | 'customers';
+      label: string;
+      description: string;
+      icon: React.ReactNode;
+      iconBoxCls: string;
+    }> = [
+      {
+        id: 'pos',
+        label: 'PDV',
+        description: 'Vendas rápidas e intuitivas',
+        icon: <ShoppingCart className="w-5 h-5" />,
+        iconBoxCls: 'bg-emerald-50 text-emerald-700',
+      },
+      {
+        id: 'reports',
+        label: 'Relatórios',
+        description: 'Métricas em tempo real',
+        icon: <BarChart3 className="w-5 h-5" />,
+        iconBoxCls: 'bg-cyan-50 text-cyan-700',
+      },
+      {
+        id: 'inventory',
+        label: 'Estoque',
+        description: 'Controle total e preciso',
+        icon: <Boxes className="w-5 h-5" />,
+        iconBoxCls: 'bg-amber-50 text-amber-700',
+      },
+      {
+        id: 'customers',
+        label: 'Clientes',
+        description: 'Gestão completa e cadastro',
+        icon: <Users className="w-5 h-5" />,
+        iconBoxCls: 'bg-teal-50 text-teal-700',
+      },
+    ];
+
+    return cards.map((card) => ({
+      ...card,
+      enabled: visibleMenu.some((item) => item.id === card.id),
+    }));
+  }, [visibleMenu]);
+
+  async function handleEnterWorkspace(targetTab?: string) {
     if (enteringWorkspace) return;
+    const requestedTab =
+      targetTab && visibleMenu.some((item) => item.id === targetTab) ? targetTab : null;
+    if (targetTab && !requestedTab) return;
+
     setEnteringWorkspace(true);
+    setEnteringTarget(requestedTab || 'default');
     let shouldOpenModal = false;
 
     if (canPromptOpenCashRegister) {
@@ -222,10 +277,17 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
       // Ignore storage errors
     }
 
+    const destinationTab = requestedTab || visibleMenu[0]?.id || 'dashboard';
+    setActiveTab(destinationTab);
     setWelcomeVisible(false);
     setEnteringWorkspace(false);
+    setEnteringTarget(null);
+
     if (shouldOpenModal) {
+      setPendingEntryTab(requestedTab);
       setAutoOpenCashModal(true);
+    } else {
+      setPendingEntryTab(null);
     }
   }
 
@@ -325,82 +387,161 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
 
   if (welcomeVisible) {
     return (
-      <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-slate-950 text-[#0F172A] dark:text-slate-100">
-        <header className="h-16 px-4 sm:px-8 flex items-center justify-between border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+      <div className="relative min-h-screen flex flex-col overflow-hidden bg-gradient-to-br from-[#071525] via-[#0B2233] to-[#063B32] text-white">
+        {/* Brilho ambiente sutil alinhado à paleta do logo */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-28 -left-24 w-96 h-96 rounded-full bg-cyan-500/10 blur-3xl"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-32 -right-24 w-[28rem] h-[28rem] rounded-full bg-emerald-500/12 blur-3xl"
+        />
+
+        {/* Topo discreto com controles de tema e saída */}
+        <header className="relative z-10 px-4 sm:px-8 pt-4 pb-2 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5 min-w-0">
             <img
               src="/logo.jpg"
               alt="Up Vendas"
-              className="w-7 h-7 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+              className="w-7 h-7 rounded-lg object-cover border border-cyan-300/30 shadow-xs shrink-0"
             />
-            <span className="font-display font-extrabold text-sm text-[#0F172A] dark:text-slate-100 truncate">
+            <span className="font-display font-bold text-sm text-white whitespace-nowrap truncate">
               Up Vendas
             </span>
           </div>
+
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={onToggleTheme}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
+              aria-label={darkMode ? 'Mudar para tema claro' : 'Mudar para tema escuro'}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-cyan-200/15 bg-slate-900/45 hover:bg-slate-800/70 text-xs font-semibold text-slate-100 transition-colors cursor-pointer whitespace-nowrap"
             >
-              {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+              {darkMode ? <Sun className="w-3.5 h-3.5 text-cyan-300" /> : <Moon className="w-3.5 h-3.5 text-cyan-300" />}
               <span className="hidden sm:inline">{darkMode ? 'Claro' : 'Escuro'}</span>
             </button>
             <button
               type="button"
               onClick={onLogout}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-cyan-200/15 bg-slate-900/45 hover:bg-slate-800/70 text-xs font-semibold text-slate-100 transition-colors cursor-pointer whitespace-nowrap"
             >
-              <LogOut className="w-3.5 h-3.5" />
+              <LogOut className="w-3.5 h-3.5 text-emerald-300" />
               <span>Sair</span>
             </button>
           </div>
         </header>
 
-        <main className="flex-1 flex items-center justify-center p-4 sm:p-8">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 shadow-sm text-center space-y-6">
-            <div className="flex justify-center">
-              <CompanyLogo
-                logoUrl={company.logo_url}
-                logoInitials={company.logo_initials}
-                tradeName={company.trade_name}
-                themeColor={company.theme_color}
-                size="2xl"
-                className="mx-auto"
-              />
+        {/* Conteúdo central */}
+        <main className="relative z-10 flex-1 flex items-center justify-center px-4 py-8 sm:px-8 sm:py-12">
+          <div className="w-full max-w-4xl flex flex-col items-center text-center gap-8">
+            {/* Identidade centralizada */}
+            <div className="flex flex-col items-center gap-4">
+              <div className="rounded-3xl p-1.5 bg-slate-900/75 border border-cyan-400/25 ring-1 ring-white/5 shadow-[0_0_40px_-8px_rgba(16,185,129,0.32),0_20px_40px_-15px_rgba(0,0,0,0.6)] inline-flex items-center justify-center">
+                <CompanyLogo
+                  logoUrl={company.logo_url}
+                  logoInitials={company.logo_initials}
+                  tradeName={company.trade_name}
+                  themeColor={company.theme_color}
+                  size="2xl"
+                  className="shadow-none border-0 ring-1 ring-white/10"
+                />
+              </div>
+
+              <div className="space-y-2 max-w-2xl">
+                <h1 className="font-display text-3xl sm:text-4xl lg:text-5xl font-extrabold text-white tracking-tight text-balance">
+                  {company.trade_name}
+                </h1>
+                <p className="text-sm sm:text-base font-medium text-cyan-100/80">
+                  Sistema de Gestão Completa
+                </p>
+              </div>
+
+              {/* Selos rápidos limpos e sem caixas */}
+              <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-xs sm:text-sm font-semibold text-slate-200">
+                <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                  <ShieldCheck className="w-4 h-4 text-cyan-300" />
+                  <span>Seguro</span>
+                </span>
+                <span aria-hidden="true" className="text-cyan-300/45">
+                  ·
+                </span>
+                <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                  <Zap className="w-4 h-4 text-emerald-300" />
+                  <span>Rápido</span>
+                </span>
+                <span aria-hidden="true" className="text-cyan-300/45">
+                  ·
+                </span>
+                <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                  <Layers className="w-4 h-4 text-teal-300" />
+                  <span>Completo</span>
+                </span>
+              </div>
             </div>
 
-            <div className="space-y-2">
-              <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400">
-                {SEGMENT_LABELS[company.segment]} · Olá, {user.name}
-              </p>
-              <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#0F172A] dark:text-slate-100 text-balance">
-                {company.trade_name}
-              </h1>
-              <p className="text-sm text-[#334155] dark:text-slate-300">
-                {canPromptOpenCashRegister
-                  ? 'Pronto para iniciar o expediente. Ao entrar, verificaremos o status do seu caixa.'
-                  : 'Tudo pronto. Clique abaixo para acessar o painel da empresa.'}
-              </p>
+            {/* 4 Cards brancos de módulos (4 em linha no desktop, 2x2 no mobile) */}
+            <div className="w-full grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+              {welcomeModuleCards.map((card) => {
+                const isLoadingThisCard = enteringWorkspace && enteringTarget === card.id;
+                return (
+                  <button
+                    key={card.id}
+                    type="button"
+                    disabled={!card.enabled || enteringWorkspace}
+                    onClick={() => void handleEnterWorkspace(card.id)}
+                    aria-label={card.enabled ? `Acessar ${card.label}` : `${card.label} indisponível para o seu perfil`}
+                    className={`group text-left rounded-2xl bg-white p-4 sm:p-5 border transition-all duration-150 flex flex-col gap-3 min-w-0 ${
+                      card.enabled
+                        ? 'border-slate-100 shadow-lg shadow-slate-950/35 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-cyan-950/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer disabled:opacity-75 disabled:hover:translate-y-0'
+                        : 'border-white/15 bg-white/75 opacity-60 cursor-not-allowed shadow-none'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`w-10 h-10 rounded-xl inline-flex items-center justify-center shrink-0 ${
+                          card.enabled ? card.iconBoxCls : 'bg-slate-200 text-slate-500'
+                        }`}
+                      >
+                        {isLoadingThisCard ? <Loader2 className="w-5 h-5 animate-spin" /> : card.icon}
+                      </span>
+                      {!card.enabled && (
+                        <span className="text-[11px] font-semibold text-slate-500 whitespace-nowrap">
+                          Sem acesso
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="font-display text-sm sm:text-base font-extrabold text-[#0F172A] truncate">
+                        {card.label}
+                      </div>
+                      <p className="text-xs font-medium text-[#334155] leading-snug">
+                        {card.description}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
 
-            <div className="space-y-3 pt-1">
+            {/* Botão principal */}
+            <div className="flex flex-col items-center gap-3 w-full sm:w-auto">
               <button
                 type="button"
                 disabled={enteringWorkspace}
                 onClick={() => void handleEnterWorkspace()}
-                style={{ backgroundColor: company.theme_color }}
-                className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-white text-sm sm:text-base font-bold hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-70 shadow-xs"
+                className="w-full sm:w-auto min-w-[260px] inline-flex items-center justify-center gap-2.5 px-8 py-3.5 rounded-xl bg-gradient-to-r from-emerald-400 to-cyan-400 hover:from-emerald-300 hover:to-cyan-300 text-[#062028] text-sm sm:text-base font-extrabold shadow-[0_10px_30px_-8px_rgba(34,211,238,0.4)] transition-all duration-150 cursor-pointer disabled:opacity-75 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#071525]"
               >
-                {enteringWorkspace ? (
+                {enteringWorkspace && enteringTarget === 'default' ? (
                   <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <Loader2 className="w-4 h-4 animate-spin text-[#062028]" />
                     <span>Entrando...</span>
                   </>
                 ) : (
                   <>
-                    <span>Entrar</span>
-                    <ArrowRight className="w-4 h-4" />
+                    <span>Entrar no Sistema</span>
+                    <ArrowRight className="w-4 h-4 text-[#062028]" />
                   </>
                 )}
               </button>
@@ -409,13 +550,88 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
                 type="button"
                 disabled={enteringWorkspace}
                 onClick={onLogout}
-                className="text-xs font-semibold text-[#334155] dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-slate-200 hover:underline cursor-pointer disabled:opacity-50"
+                className="text-xs font-medium text-slate-300/85 hover:text-cyan-200 hover:underline cursor-pointer disabled:opacity-50"
               >
-                Entrar com outra conta
+                Olá, {user.name} · Entrar com outra conta
               </button>
             </div>
           </div>
         </main>
+
+        {/* Rodapé discreto */}
+        <footer className="relative z-10 px-4 py-4 text-center text-xs font-medium text-slate-300/65">
+          © 2026 Up Vendas — Todos os direitos reservados
+        </footer>
+      </div>
+    );
+  }
+
+  const isSupermarketPos = effectiveTab === 'pos' && company.segment === 'supermercado';
+
+  if (isSupermarketPos) {
+    return (
+      <div className="min-h-screen lg:h-screen lg:overflow-hidden print:h-auto print:overflow-visible flex flex-col bg-[#E6ECF2] dark:bg-slate-950 text-[#0F172A] dark:text-slate-100">
+        {session.impersonating && onReturnToMaster && (
+          <div className="px-4 lg:px-6 py-2 bg-slate-900 text-white text-xs sm:text-sm font-medium flex items-center justify-between gap-4 no-print shrink-0">
+            <span className="truncate">
+              Modo Suporte Master · Visualizando <strong>{company.trade_name}</strong>
+            </span>
+            <button
+              type="button"
+              onClick={onReturnToMaster}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-white text-[#0F172A] font-bold hover:bg-slate-100 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Voltar ao Painel Master</span>
+            </button>
+          </div>
+        )}
+
+        <SupermarketPosView
+          key={`${company.id}-${cashRegisterVersion}`}
+          company={company}
+          user={user}
+          visibleMenu={visibleMenu}
+          darkMode={darkMode}
+          onToggleTheme={onToggleTheme}
+          onNavigate={setActiveTab}
+          planUsage={planUsage}
+          onRefreshPlanUsage={refreshPlanUsage}
+          onOpenUpgrade={openUpgradeModal}
+        />
+
+        <OpenCashRegisterModal
+          open={autoOpenCashModal}
+          company={company}
+          dismissLabel="Agora não / Ir para o painel"
+          successActionLabel={pendingEntryTab ? 'Continuar' : 'Ir para o painel'}
+          subtitle="Nenhum caixa aberto no turno atual. Informe o valor inicial em dinheiro ou acesse o painel."
+          onClose={() => {
+            setAutoOpenCashModal(false);
+            if (pendingEntryTab) {
+              setActiveTab(pendingEntryTab);
+              setPendingEntryTab(null);
+            }
+          }}
+          onOpened={() => {
+            setCashRegisterVersion((v) => v + 1);
+            if (pendingEntryTab) {
+              setActiveTab(pendingEntryTab);
+            }
+          }}
+        />
+
+        <PlanUpgradeModal
+          open={upgradeModal.open}
+          reason={upgradeModal.reason}
+          mode={upgradeModal.mode}
+          company={company}
+          usage={planUsage}
+          plans={availablePlans}
+          canManageSubscription={canManageSubscription}
+          onClose={() => setUpgradeModal((prev) => ({ ...prev, open: false }))}
+          onGoToSubscription={() => setActiveTab('subscription')}
+        />
       </div>
     );
   }
@@ -821,11 +1037,20 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
         open={autoOpenCashModal}
         company={company}
         dismissLabel="Agora não / Ir para o painel"
-        successActionLabel="Ir para o painel"
+        successActionLabel={pendingEntryTab ? 'Continuar' : 'Ir para o painel'}
         subtitle="Nenhum caixa aberto no turno atual. Informe o valor inicial em dinheiro ou acesse o painel."
-        onClose={() => setAutoOpenCashModal(false)}
+        onClose={() => {
+          setAutoOpenCashModal(false);
+          if (pendingEntryTab) {
+            setActiveTab(pendingEntryTab);
+            setPendingEntryTab(null);
+          }
+        }}
         onOpened={() => {
           setCashRegisterVersion((v) => v + 1);
+          if (pendingEntryTab) {
+            setActiveTab(pendingEntryTab);
+          }
         }}
       />
 

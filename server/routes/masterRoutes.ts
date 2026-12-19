@@ -28,6 +28,7 @@ import {
   FULL_PERMISSIONS,
   db,
   defaultNicheForSegment,
+  ensureCompanyInternalNotesColumn,
   ensureCompanyLogoColumn,
   logAudit,
   mapCompanyRow,
@@ -47,6 +48,84 @@ function getActorMeta(req: AuthenticatedRequest): { name: string; role: string }
     name: req.masterContext?.actorName || req.auth?.email || 'Master',
     role: req.masterContext?.actorRole || 'master',
   };
+}
+
+const VALID_SEGMENTS = new Set<BusinessSegment>(Object.keys(SEGMENT_LABELS) as BusinessSegment[]);
+const INITIAL_SUBSCRIPTION_STATUSES = new Set(['active', 'trial', 'pending']);
+const ALL_SUBSCRIPTION_STATUSES = new Set(['active', 'trial', 'pending', 'past_due', 'cancelled']);
+const SUBSCRIPTION_STATUS_AUDIT_LABELS: Record<string, string> = {
+  active: 'Ativa',
+  trial: 'Em teste/cortesia',
+  pending: 'Pendente',
+  past_due: 'Inadimplente',
+  cancelled: 'Cancelada',
+};
+
+function normalizeDocumentDigits(raw: string): string {
+  return raw.replace(/\D/g, '');
+}
+
+function normalizeEmailValue(raw: string): string {
+  return raw.trim().toLowerCase();
+}
+
+function sanitizeInternalNotes(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw.trim().slice(0, 1000);
+}
+
+function defaultExpirationIso(daysAhead = 30): { iso: string; dateKey: string } {
+  const target = new Date(Date.now() + daysAhead * 86400_000);
+  const year = target.getUTCFullYear();
+  const month = String(target.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(target.getUTCDate()).padStart(2, '0');
+  const dateKey = `${year}-${month}-${day}`;
+  return { iso: `${dateKey}T23:59:59.000Z`, dateKey };
+}
+
+function parseExpirationDateToIso(
+  raw: unknown
+): { ok: true; iso: string; dateKey: string } | { ok: false; error: string } {
+  if (raw === undefined || raw === null || (typeof raw === 'string' && !raw.trim())) {
+    return { ok: true, ...defaultExpirationIso(30) };
+  }
+  if (typeof raw !== 'string') {
+    return { ok: false, error: 'Data de vencimento inválida.' };
+  }
+  const value = raw.trim();
+  const dateOnlyMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (dateOnlyMatch) {
+    const year = Number(dateOnlyMatch[1]);
+    const month = Number(dateOnlyMatch[2]);
+    const day = Number(dateOnlyMatch[3]);
+    if (year < 2000 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) {
+      return { ok: false, error: 'Data de vencimento inválida.' };
+    }
+    const utcCheck = new Date(Date.UTC(year, month - 1, day));
+    if (
+      utcCheck.getUTCFullYear() !== year ||
+      utcCheck.getUTCMonth() !== month - 1 ||
+      utcCheck.getUTCDate() !== day
+    ) {
+      return { ok: false, error: 'Data de vencimento inválida no calendário.' };
+    }
+    // Store end-of-day UTC on the exact selected YYYY-MM-DD so both ISO date prefix
+    // (formatShortDate) and pt-BR local time (UTC-3) display the identical chosen day.
+    return { ok: true, iso: `${value}T23:59:59.000Z`, dateKey: value };
+  }
+
+  const parsedMs = Date.parse(value);
+  if (Number.isNaN(parsedMs)) {
+    return { ok: false, error: 'Formato de data de vencimento inválido. Use AAAA-MM-DD.' };
+  }
+  const iso = new Date(parsedMs).toISOString();
+  return { ok: true, iso, dateKey: iso.slice(0, 10) };
+}
+
+function formatDateKeyBr(dateKey: string): string {
+  const parts = dateKey.split('-');
+  if (parts.length !== 3) return dateKey;
+  return `${parts[2]}/${parts[1]}/${parts[0]}`;
 }
 
 function normalizeTeamRole(raw: unknown, fallback: PlatformTeamRole = 'suporte'): PlatformTeamRole {
@@ -231,8 +310,13 @@ masterRouter.get(
 
 masterRouter.get(
   '/plans',
-  requireMasterPermission('plans_read'),
-  asyncHandler(async (_req, res) => {
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const ctx = req.masterContext;
+    if (!ctx || (!ctx.isRootMaster && !ctx.permissions.plans_read && !ctx.permissions.companies_write)) {
+      res.status(403).json({ error: 'Sem permissão para listar planos.' });
+      return;
+    }
+
     const rows = await db.all<Record<string, unknown>>(
       `SELECT p.*, COUNT(c.id) as company_count
        FROM plans p
@@ -364,13 +448,28 @@ masterRouter.post(
   asyncHandler(async (req: AuthenticatedRequest, res) => {
     const trade_name = typeof req.body?.trade_name === 'string' ? req.body.trade_name.trim() : '';
     const name = typeof req.body?.name === 'string' && req.body.name.trim() ? req.body.name.trim() : trade_name;
-    const segment = (req.body?.segment as BusinessSegment) || 'variedades';
-    const plan_id = typeof req.body?.plan_id === 'string' ? req.body.plan_id : 'plan_profissional';
-    const document = typeof req.body?.document === 'string' ? req.body.document.trim() : '';
-    const email = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
-    const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
-    const address = typeof req.body?.address === 'string' ? req.body.address.trim() : '';
-    const theme_color = typeof req.body?.theme_color === 'string' ? req.body.theme_color.trim() : '#0f766e';
+    const rawSegment = typeof req.body?.segment === 'string' ? req.body.segment.trim() : 'variedades';
+    if (!VALID_SEGMENTS.has(rawSegment as BusinessSegment)) {
+      res.status(400).json({ error: 'Segmento informado é inválido.' });
+      return;
+    }
+    const segment = rawSegment as BusinessSegment;
+
+    const plan_id = typeof req.body?.plan_id === 'string' ? req.body.plan_id.trim() : 'plan_profissional';
+    const rawDocument = typeof req.body?.document === 'string' ? req.body.document.trim() : '';
+    const documentDigits = normalizeDocumentDigits(rawDocument);
+    const document = rawDocument;
+
+    const rawEmail = typeof req.body?.email === 'string' ? req.body.email : '';
+    const email = normalizeEmailValue(rawEmail);
+    const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim().slice(0, 40) : '';
+    const address = typeof req.body?.address === 'string' ? req.body.address.trim().slice(0, 240) : '';
+    const theme_color =
+      typeof req.body?.theme_color === 'string' && /^#[0-9a-fA-F]{6}$/.test(req.body.theme_color.trim())
+        ? req.body.theme_color.trim()
+        : '#0f766e';
+    const internal_notes = sanitizeInternalNotes(req.body?.internal_notes);
+
     const logoCheck = sanitizeCompanyLogoInput(req.body?.logo_url);
     if (logoCheck.ok === false) {
       res.status(400).json({ error: logoCheck.error });
@@ -378,26 +477,55 @@ masterRouter.post(
     }
     const logo_url = logoCheck.value || '';
 
-    const owner_name = typeof req.body?.owner_name === 'string' && req.body.owner_name.trim() ? req.body.owner_name.trim() : 'Administrador';
+    const rawSubStatus =
+      typeof req.body?.subscription_status === 'string' && req.body.subscription_status.trim()
+        ? req.body.subscription_status.trim()
+        : 'active';
+    if (!INITIAL_SUBSCRIPTION_STATUSES.has(rawSubStatus)) {
+      res.status(400).json({ error: 'Status inicial da assinatura inválido. Escolha ativa, em teste ou pendente.' });
+      return;
+    }
+    const subscription_status = rawSubStatus as 'active' | 'trial' | 'pending';
+
+    const expCheck = parseExpirationDateToIso(req.body?.subscription_expires_at);
+    if (expCheck.ok === false) {
+      res.status(400).json({ error: expCheck.error });
+      return;
+    }
+    const initialExpiresAt = expCheck.iso;
+    const initialExpiresDateKey = expCheck.dateKey;
+
+    const owner_name =
+      typeof req.body?.owner_name === 'string' && req.body.owner_name.trim()
+        ? req.body.owner_name.trim().slice(0, 120)
+        : 'Administrador';
     const rawUsername = typeof req.body?.username === 'string' ? req.body.username.trim().toLowerCase() : '';
-    const username =
-      rawUsername ||
-      `${trade_name
+    const slugBase =
+      trade_name
         .toLowerCase()
         .normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '')
         .replace(/[^a-z0-9]/g, '')
-        .slice(0, 12)}.admin`;
+        .slice(0, 12) || 'empresa';
+    const username = rawUsername || `${slugBase}.admin`;
 
     const requestedPassword = typeof req.body?.password === 'string' ? req.body.password.trim() : '';
-    const generatedPassword = requestedPassword || generateReadablePassword(10);
+    const generatedPassword = requestedPassword || generateReadablePassword(12);
 
     if (!trade_name) {
       res.status(400).json({ error: 'Informe o nome fantasia da empresa.' });
       return;
     }
-    if (generatedPassword.length < 4) {
-      res.status(400).json({ error: 'A senha deve possuir ao menos 4 caracteres.' });
+    if (email && !isValidEmail(email)) {
+      res.status(400).json({ error: 'O e-mail informado não é válido.' });
+      return;
+    }
+    if (documentDigits && documentDigits.length !== 11 && documentDigits.length !== 14) {
+      res.status(400).json({ error: 'Informe um CPF (11 dígitos) ou CNPJ (14 dígitos) válido.' });
+      return;
+    }
+    if (generatedPassword.length < 6) {
+      res.status(400).json({ error: 'A senha inicial deve possuir ao menos 6 caracteres.' });
       return;
     }
 
@@ -405,6 +533,30 @@ masterRouter.post(
     if (existingUser) {
       res.status(409).json({ error: `O usuário "${username}" já está em uso. Escolha outro login.` });
       return;
+    }
+
+    if (email) {
+      const existingEmail = await db.get<{ id: string }>(
+        "SELECT id FROM companies WHERE TRIM(email) <> '' AND lower(trim(email)) = ?",
+        email
+      );
+      if (existingEmail) {
+        res.status(409).json({ error: 'Já existe uma empresa cadastrada com este e-mail.' });
+        return;
+      }
+    }
+
+    if (documentDigits) {
+      const existingDoc = await db.get<{ id: string }>(
+        `SELECT id FROM companies
+         WHERE TRIM(document) <> ''
+           AND REPLACE(REPLACE(REPLACE(REPLACE(TRIM(document), '.', ''), '-', ''), '/', ''), ' ', '') = ?`,
+        documentDigits
+      );
+      if (existingDoc) {
+        res.status(409).json({ error: 'Já existe uma empresa cadastrada com este CPF/CNPJ.' });
+        return;
+      }
     }
 
     const planRow = await db.get<Record<string, unknown>>('SELECT * FROM plans WHERE id = ?', plan_id);
@@ -417,24 +569,30 @@ masterRouter.post(
     const features: FeatureFlags = req.body?.features
       ? { ...plan.default_features, ...req.body.features }
       : { ...plan.default_features };
-    const max_users = req.body?.max_users !== undefined ? Math.max(1, Number(req.body.max_users)) : plan.max_users;
+    const max_users =
+      req.body?.max_users !== undefined && Number.isFinite(Number(req.body.max_users))
+        ? Math.max(1, Math.floor(Number(req.body.max_users)))
+        : plan.max_users;
     const max_products =
-      req.body?.max_products !== undefined ? Math.max(10, Number(req.body.max_products)) : plan.max_products;
+      req.body?.max_products !== undefined && Number.isFinite(Number(req.body.max_products))
+        ? Math.max(10, Math.floor(Number(req.body.max_products)))
+        : plan.max_products;
 
-    const initials = trade_name
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((w: string) => w[0]?.toUpperCase() || '')
-      .join('') || 'PD';
+    const initials =
+      trade_name
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((w: string) => w[0]?.toUpperCase() || '')
+        .join('') || 'PD';
 
     const companyId = `comp_${crypto.randomUUID().slice(0, 10)}`;
     const userId = `usr_${crypto.randomUUID().slice(0, 10)}`;
     const now = new Date().toISOString();
-    const initialExpiresAt = new Date(Date.now() + 30 * 86400_000).toISOString();
     const { hash, salt } = hashPassword(generatedPassword);
 
     await ensureCompanyLogoColumn();
+    await ensureCompanyInternalNotesColumn();
 
     await db.transaction(async (tx) => {
       await tx.run(
@@ -442,8 +600,8 @@ masterRouter.post(
           id, name, trade_name, document, segment, email, phone, address, status, plan_id,
           subscription_status, subscription_expires_at,
           max_users, max_products, features_json, theme_color, logo_initials, logo_url,
-          payment_methods_json, receipt_footer, sidebar_order_json, niche_settings_json, last_access_at, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
+          payment_methods_json, receipt_footer, sidebar_order_json, niche_settings_json, internal_notes, last_access_at, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
         companyId,
         name,
         trade_name,
@@ -453,6 +611,7 @@ masterRouter.post(
         phone,
         address,
         plan.id,
+        subscription_status,
         initialExpiresAt,
         max_users,
         max_products,
@@ -464,6 +623,7 @@ masterRouter.post(
         `${trade_name} · Obrigado pela preferência!`,
         JSON.stringify(DEFAULT_SIDEBAR_ORDER),
         JSON.stringify(defaultNicheForSegment(segment)),
+        internal_notes,
         now
       );
 
@@ -494,12 +654,15 @@ masterRouter.post(
     });
 
     const actor = getActorMeta(req);
+    const statusLabel = SUBSCRIPTION_STATUS_AUDIT_LABELS[subscription_status] || subscription_status;
     await logAudit(
       companyId,
       actor.name,
       actor.role,
       'Empresa Criada',
-      `Empresa "${trade_name}" criada no plano ${plan.name} com usuário @${username}.`
+      `Empresa "${trade_name}" criada no plano ${plan.name} (status: ${statusLabel}, vencimento: ${formatDateKeyBr(
+        initialExpiresDateKey
+      )}) com usuário @${username}.`
     );
 
     const createdRow = await db.get<Record<string, unknown>>(
@@ -537,15 +700,69 @@ masterRouter.patch(
         ? req.body.trade_name.trim()
         : current.trade_name;
     const document = typeof req.body?.document === 'string' ? req.body.document.trim() : current.document;
-    const segment = (req.body?.segment as BusinessSegment) || current.segment;
-    const email = typeof req.body?.email === 'string' ? req.body.email.trim() : current.email;
-    const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : current.phone;
-    const address = typeof req.body?.address === 'string' ? req.body.address.trim() : current.address;
+    const documentDigits = normalizeDocumentDigits(document);
+    if (req.body?.document !== undefined && documentDigits && documentDigits.length !== 11 && documentDigits.length !== 14) {
+      res.status(400).json({ error: 'Informe um CPF (11 dígitos) ou CNPJ (14 dígitos) válido.' });
+      return;
+    }
+
+    const segment = typeof req.body?.segment === 'string' ? req.body.segment.trim() : current.segment;
+    if (!VALID_SEGMENTS.has(segment as BusinessSegment)) {
+      res.status(400).json({ error: 'Segmento informado é inválido.' });
+      return;
+    }
+
+    const email = typeof req.body?.email === 'string' ? normalizeEmailValue(req.body.email) : normalizeEmailValue(current.email);
+    if (req.body?.email !== undefined && email && !isValidEmail(email)) {
+      res.status(400).json({ error: 'O e-mail informado não é válido.' });
+      return;
+    }
+
+    if (req.body?.email !== undefined && email && email !== normalizeEmailValue(current.email)) {
+      const existingEmail = await db.get<{ id: string }>(
+        "SELECT id FROM companies WHERE id <> ? AND TRIM(email) <> '' AND lower(trim(email)) = ?",
+        id,
+        email
+      );
+      if (existingEmail) {
+        res.status(409).json({ error: 'Já existe outra empresa cadastrada com este e-mail.' });
+        return;
+      }
+    }
+
+    if (
+      req.body?.document !== undefined &&
+      documentDigits &&
+      documentDigits !== normalizeDocumentDigits(current.document)
+    ) {
+      const existingDoc = await db.get<{ id: string }>(
+        `SELECT id FROM companies
+         WHERE id <> ?
+           AND TRIM(document) <> ''
+           AND REPLACE(REPLACE(REPLACE(REPLACE(TRIM(document), '.', ''), '-', ''), '/', ''), ' ', '') = ?`,
+        id,
+        documentDigits
+      );
+      if (existingDoc) {
+        res.status(409).json({ error: 'Já existe outra empresa cadastrada com este CPF/CNPJ.' });
+        return;
+      }
+    }
+
+    const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim().slice(0, 40) : current.phone;
+    const address = typeof req.body?.address === 'string' ? req.body.address.trim().slice(0, 240) : current.address;
+    const internal_notes =
+      req.body?.internal_notes !== undefined ? sanitizeInternalNotes(req.body.internal_notes) : current.internal_notes || '';
     const status = req.body?.status || current.status;
     const plan_id = typeof req.body?.plan_id === 'string' ? req.body.plan_id : current.plan_id;
-    const max_users = req.body?.max_users !== undefined ? Math.max(1, Number(req.body.max_users)) : current.max_users;
+    const max_users =
+      req.body?.max_users !== undefined && Number.isFinite(Number(req.body.max_users))
+        ? Math.max(1, Math.floor(Number(req.body.max_users)))
+        : current.max_users;
     const max_products =
-      req.body?.max_products !== undefined ? Math.max(10, Number(req.body.max_products)) : current.max_products;
+      req.body?.max_products !== undefined && Number.isFinite(Number(req.body.max_products))
+        ? Math.max(10, Math.floor(Number(req.body.max_products)))
+        : current.max_products;
     const features = req.body?.features ? { ...current.features, ...req.body.features } : current.features;
     const theme_color = typeof req.body?.theme_color === 'string' ? req.body.theme_color : current.theme_color;
     let logo_url = current.logo_url || '';
@@ -559,10 +776,10 @@ masterRouter.patch(
     }
 
     await ensureCompanyLogoColumn();
+    await ensureCompanyInternalNotesColumn();
 
-    const allowedSubStatuses = new Set(['active', 'trial', 'pending', 'past_due', 'cancelled']);
     const requestedSubStatus =
-      typeof req.body?.subscription_status === 'string' && allowedSubStatuses.has(req.body.subscription_status)
+      typeof req.body?.subscription_status === 'string' && ALL_SUBSCRIPTION_STATUSES.has(req.body.subscription_status)
         ? req.body.subscription_status
         : undefined;
 
@@ -573,17 +790,19 @@ masterRouter.patch(
 
     let subscription_expires_at = current.subscription_expires_at || null;
     if (typeof req.body?.subscription_expires_at === 'string' && req.body.subscription_expires_at.trim()) {
-      const parsedExplicit = Date.parse(req.body.subscription_expires_at.trim());
-      if (!Number.isNaN(parsedExplicit)) {
-        subscription_expires_at = new Date(parsedExplicit).toISOString();
+      const expCheck = parseExpirationDateToIso(req.body.subscription_expires_at);
+      if (expCheck.ok === false) {
+        res.status(400).json({ error: expCheck.error });
+        return;
       }
+      subscription_expires_at = expCheck.iso;
     } else if (subscription_status === 'active' || subscription_status === 'trial') {
       const currentExpMs = subscription_expires_at ? Date.parse(subscription_expires_at) : NaN;
       const activatingManually =
         (requestedSubStatus === 'active' && current.subscription_status !== 'active') ||
         (status === 'active' && current.status !== 'active');
       if (Number.isNaN(currentExpMs) || (activatingManually && currentExpMs <= Date.now())) {
-        subscription_expires_at = new Date(Date.now() + 30 * 86400_000).toISOString();
+        subscription_expires_at = defaultExpirationIso(30).iso;
       }
     }
 
@@ -600,7 +819,8 @@ masterRouter.patch(
        SET name = ?, trade_name = ?, document = ?, segment = ?, email = ?, phone = ?, address = ?,
            status = ?, plan_id = ?, subscription_status = ?, subscription_expires_at = ?,
            subscription_synced_at = CASE WHEN ? = 1 THEN NULL ELSE subscription_synced_at END,
-           max_users = ?, max_products = ?, features_json = ?, theme_color = ?, logo_url = ?
+           max_users = ?, max_products = ?, features_json = ?, theme_color = ?, logo_url = ?,
+           internal_notes = ?
        WHERE id = ?`,
       name,
       trade_name,
@@ -619,6 +839,7 @@ masterRouter.patch(
       JSON.stringify(features),
       theme_color,
       logo_url,
+      internal_notes,
       id
     );
 
