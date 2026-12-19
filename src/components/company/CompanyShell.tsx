@@ -41,6 +41,7 @@ import {
   type PlanLimitResource,
   type PlanUsageSummary,
   type SubscriptionInvoice,
+  CLASSIC_POS_SEGMENTS,
   SEGMENT_LABELS,
 } from '../../types/pos';
 import { CompanyLogo } from '../CompanyLogo';
@@ -566,9 +567,9 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
     );
   }
 
-  const isSupermarketPos = effectiveTab === 'pos' && company.segment === 'supermercado';
+  const isClassicPos = effectiveTab === 'pos' && CLASSIC_POS_SEGMENTS.includes(company.segment);
 
-  if (isSupermarketPos) {
+  if (isClassicPos) {
     return (
       <div className="min-h-screen lg:h-screen lg:overflow-hidden print:h-auto print:overflow-visible flex flex-col bg-[#E6ECF2] dark:bg-slate-950 text-[#0F172A] dark:text-slate-100">
         {session.impersonating && onReturnToMaster && (

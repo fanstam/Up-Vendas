@@ -54,6 +54,7 @@ import type {
   Sale,
   SidebarConfigItem,
 } from '../../types/pos';
+import { DEFAULT_CATEGORIES_BY_SEGMENT, SEGMENT_LABELS } from '../../types/pos';
 import { CompanyLogo, CompanyReceiptLogo } from '../CompanyLogo';
 import { FullscreenButton } from '../FullscreenButton';
 import { ModalDialog } from '../ui/ModalDialog';
@@ -117,6 +118,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
   const [usingOfflineCache, setUsingOfflineCache] = useState(false);
 
   const [nowTick, setNowTick] = useState<Date>(() => new Date());
+  const segmentLabel = SEGMENT_LABELS[company.segment] || 'Frente de Caixa';
   const safeCompanyLogoSrc = useMemo(() => getSafeCompanyLogoSrc(company.logo_url), [company.logo_url]);
   const [companyLogoError, setCompanyLogoError] = useState(false);
 
@@ -144,6 +146,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [cart, setCart] = useState<CartItem[]>([]);
+  const [qtyDrafts, setQtyDrafts] = useState<Record<string, string>>({});
   const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
   const [lastAddedProductId, setLastAddedProductId] = useState<string | null>(null);
 
@@ -271,12 +274,24 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
   const categoryButtons = useMemo(() => {
     const names = new Map<string, { key: string; label: string; color?: string; count: number }>();
 
-    for (const c of categories) {
-      const label = c.name.trim();
-      if (!label) continue;
-      const key = label.toLowerCase();
-      if (!names.has(key)) {
-        names.set(key, { key: label, label, color: c.color, count: 0 });
+    if (categories.length > 0) {
+      for (const c of categories) {
+        const label = c.name.trim();
+        if (!label) continue;
+        const key = label.toLowerCase();
+        if (!names.has(key)) {
+          names.set(key, { key: label, label, color: c.color, count: 0 });
+        }
+      }
+    } else {
+      const defaults = DEFAULT_CATEGORIES_BY_SEGMENT[company.segment] ?? [];
+      for (const rawLabel of defaults) {
+        const label = rawLabel.trim();
+        if (!label) continue;
+        const key = label.toLowerCase();
+        if (!names.has(key)) {
+          names.set(key, { key: label, label, count: 0 });
+        }
       }
     }
 
@@ -291,8 +306,8 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
       }
     }
 
-    return Array.from(names.values()).filter((c) => c.count > 0 || categories.some((raw) => raw.name === c.label));
-  }, [categories, products]);
+    return Array.from(names.values());
+  }, [categories, products, company.segment]);
 
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -394,6 +409,12 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
   const updateItemQty = useCallback(
     (productId: string, newQty: number) => {
       if (Number.isNaN(newQty) || newQty <= 0) {
+        setQtyDrafts((prev) => {
+          if (!(productId in prev)) return prev;
+          const next = { ...prev };
+          delete next[productId];
+          return next;
+        });
         setCart((prev) => {
           const next = prev.filter((item) => item.product.id !== productId);
           setSelectedProductId((curr) => (curr === productId ? next[next.length - 1]?.product.id || null : curr));
@@ -901,7 +922,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
   if (loading) {
     return (
       <div className="flex-1 flex items-center justify-center p-8 bg-[#EEF2F6] dark:bg-slate-950 text-sm font-bold text-[#0F172A] dark:text-slate-200">
-        Carregando Frente de Caixa do Supermercado...
+        Carregando Frente de Caixa · {segmentLabel}...
       </div>
     );
   }
@@ -1215,7 +1236,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
                   <div className="w-28 h-28 sm:w-36 sm:h-36 rounded-2xl bg-gradient-to-br from-[#071E2E] to-[#0B4A60] border-2 border-emerald-400/40 shadow-md flex flex-col items-center justify-center text-white gap-1.5">
                     <ShoppingBasket className="w-12 h-12 sm:w-14 sm:h-14 text-emerald-300" />
                     <span className="text-[10px] font-bold uppercase tracking-wider text-cyan-200 px-2 truncate max-w-full">
-                      {highlightedProduct.category_name || 'Supermercado'}
+                      {highlightedProduct.category_name || segmentLabel}
                     </span>
                   </div>
 
@@ -1381,14 +1402,44 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
                           </td>
                           <td className="py-2 px-2 text-center" onClick={(e) => e.stopPropagation()}>
                             <input
-                              type="number"
-                              min={company.niche_settings.allow_decimal_qty ? '0.001' : '1'}
-                              step={company.niche_settings.allow_decimal_qty ? '0.05' : '1'}
-                              value={item.quantity}
+                              type={company.niche_settings.allow_decimal_qty ? 'text' : 'number'}
+                              inputMode={company.niche_settings.allow_decimal_qty ? 'decimal' : 'numeric'}
+                              min={company.niche_settings.allow_decimal_qty ? undefined : '1'}
+                              step={company.niche_settings.allow_decimal_qty ? undefined : '1'}
+                              value={qtyDrafts[item.product.id] ?? String(item.quantity)}
                               onFocus={() => setSelectedProductId(item.product.id)}
-                              onChange={(e) => updateItemQty(item.product.id, Number(e.target.value))}
+                              onChange={(e) => {
+                                const raw = e.target.value;
+                                if (company.niche_settings.allow_decimal_qty) {
+                                  const cleaned = raw.replace(/[^0-9.,]/g, '');
+                                  setQtyDrafts((prev) => ({ ...prev, [item.product.id]: cleaned }));
+                                  const normalized = cleaned.replace(',', '.');
+                                  if (!normalized || normalized.endsWith('.') || normalized === '0') return;
+                                  const parsed = Number(normalized);
+                                  if (Number.isFinite(parsed) && parsed > 0) {
+                                    updateItemQty(item.product.id, parsed);
+                                  }
+                                } else {
+                                  setQtyDrafts((prev) => ({ ...prev, [item.product.id]: raw }));
+                                  if (!raw.trim()) return;
+                                  const parsed = Number(raw);
+                                  if (Number.isFinite(parsed) && parsed > 0) {
+                                    updateItemQty(item.product.id, parsed);
+                                  }
+                                }
+                              }}
+                              onBlur={() => {
+                                setQtyDrafts((prev) => {
+                                  if (!(item.product.id in prev)) return prev;
+                                  const next = { ...prev };
+                                  delete next[item.product.id];
+                                  return next;
+                                });
+                              }}
                               aria-label={`Quantidade de ${item.product.name}`}
-                              className="w-16 text-center py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono text-xs sm:text-sm font-extrabold text-[#0F172A] dark:text-white tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                              className={`${
+                                company.niche_settings.allow_decimal_qty ? 'w-20' : 'w-16'
+                              } text-center py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono text-xs sm:text-sm font-extrabold text-[#0F172A] dark:text-white tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-600`}
                             />
                           </td>
                           <td className="py-2.5 px-2.5 text-right font-semibold text-[#334155] dark:text-slate-300 tabular-nums whitespace-nowrap">
@@ -1553,7 +1604,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
               {pendingCount > 0 ? ` · ${pendingCount} venda(s) pendente(s)` : ''}
             </span>
           </span>
-          <span>Up Vendas · Frente de Caixa Supermercado · v1.0</span>
+          <span>Up Vendas · Frente de Caixa · {segmentLabel} · v1.0</span>
         </footer>
       </div>
 

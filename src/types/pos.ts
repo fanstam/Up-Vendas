@@ -482,6 +482,15 @@ export const SEGMENT_LABELS: Record<BusinessSegment, string> = {
   servicos: 'Prestação de Serviços',
 };
 
+export const CLASSIC_POS_SEGMENTS: readonly BusinessSegment[] = ['supermercado', 'farmacia', 'acougue', 'variedades'];
+
+export const DEFAULT_CATEGORIES_BY_SEGMENT: Partial<Record<BusinessSegment, readonly string[]>> = {
+  supermercado: ['Bebidas', 'Hortifruti', 'Mercearia', 'Limpeza', 'Higiene', 'Diversos'],
+  farmacia: ['Medicamentos', 'Genéricos', 'Higiene', 'Perfumaria', 'Vitaminas', 'Diversos'],
+  acougue: ['Bovinos', 'Suínos', 'Aves', 'Embutidos', 'Churrasco', 'Temperos'],
+  variedades: ['Utilidades', 'Papelaria', 'Brinquedos', 'Acessórios', 'Presentes', 'Diversos'],
+};
+
 export const DEFAULT_SIDEBAR_ORDER: SidebarConfigItem[] = [
   { id: 'dashboard', label: 'Visão Geral', visible: true },
   { id: 'pos', label: 'Frente de Caixa (PDV)', visible: true },
