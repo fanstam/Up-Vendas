@@ -32,6 +32,7 @@ import {
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useOfflineSalesSync } from '../../hooks/useOfflineSalesSync';
 import { ApiError, apiFetch, formatBRL, formatDateTime } from '../../lib/api';
+import { getSafeCompanyLogoSrc } from '../../lib/companyLogoUpload';
 import {
   enqueueOfflineSale,
   isLikelyNetworkFailure,
@@ -116,6 +117,19 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
   const [usingOfflineCache, setUsingOfflineCache] = useState(false);
 
   const [nowTick, setNowTick] = useState<Date>(() => new Date());
+  const safeCompanyLogoSrc = useMemo(() => getSafeCompanyLogoSrc(company.logo_url), [company.logo_url]);
+  const [companyLogoError, setCompanyLogoError] = useState(false);
+
+  useEffect(() => {
+    setCompanyLogoError(false);
+  }, [safeCompanyLogoSrc]);
+
+  const companyFallbackInitials = useMemo(() => {
+    const configured = (company.logo_initials || '').trim().slice(0, 3).toUpperCase();
+    if (configured) return configured;
+    const fromName = (company.trade_name || company.name || '').trim();
+    return fromName ? fromName.charAt(0).toUpperCase() : '';
+  }, [company.logo_initials, company.trade_name, company.name]);
 
   const basePaymentMethods = useMemo(() => {
     const filtered = company.payment_methods.filter((m) => m.toLowerCase() !== 'valor misto');
@@ -1273,11 +1287,30 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
               </div>
             ) : (
               <div className="flex-1 flex flex-col items-center justify-center text-center p-6 gap-4 bg-gradient-to-b from-[#F8FAFC] to-white dark:from-slate-900 dark:to-slate-950">
-                <div className="w-32 h-32 sm:w-40 sm:h-40 rounded-3xl bg-gradient-to-br from-[#071E2E] via-[#0B394D] to-[#0B5D4D] border-2 border-cyan-400/30 shadow-md flex items-center justify-center">
-                  <ShoppingCart className="w-16 h-16 sm:w-20 sm:h-20 text-emerald-300" />
-                </div>
-                <div className="space-y-1 max-w-xs">
-                  <div className="font-display text-xl font-extrabold text-[#0F172A] dark:text-white">
+                {safeCompanyLogoSrc && !companyLogoError ? (
+                  <div className="w-36 h-36 sm:w-44 sm:h-44 rounded-3xl bg-white border-2 border-slate-200 dark:border-slate-700 shadow-md overflow-hidden flex items-center justify-center p-3">
+                    <img
+                      src={safeCompanyLogoSrc}
+                      alt={company.trade_name ? `Logo de ${company.trade_name}` : 'Logo da empresa'}
+                      onError={() => setCompanyLogoError(true)}
+                      className="w-full h-full object-contain"
+                    />
+                  </div>
+                ) : (
+                  <div
+                    style={{ backgroundColor: company.theme_color || '#0f766e' }}
+                    className="w-32 h-32 sm:w-40 sm:h-40 rounded-3xl border-2 border-white/25 shadow-md flex items-center justify-center text-white font-display font-extrabold text-5xl sm:text-6xl select-none"
+                  >
+                    {companyFallbackInitials || <ShoppingCart className="w-16 h-16 sm:w-20 sm:h-20 text-white/95" />}
+                  </div>
+                )}
+                <div className="space-y-1.5 max-w-xs">
+                  {company.trade_name && (
+                    <div className="text-xs sm:text-sm font-bold uppercase tracking-wider text-[#334155] dark:text-slate-300 truncate">
+                      {company.trade_name}
+                    </div>
+                  )}
+                  <div className="font-display text-2xl font-extrabold text-[#0F172A] dark:text-white">
                     Caixa Livre
                   </div>
                   <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400">
