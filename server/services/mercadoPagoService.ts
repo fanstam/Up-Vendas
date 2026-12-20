@@ -116,7 +116,7 @@ function getAppUrl(req?: Request): string {
     return requestOrigin.replace(/\/+$/, '');
   }
 
-  return 'http://localhost:3000';
+  return isProdOrVercel ? 'https://upvendasapp.com.br' : 'http://localhost:3000';
 }
 
 function appendSourceNewsWebhooks(rawUrl: string): string {

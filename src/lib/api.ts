@@ -100,7 +100,10 @@ export async function apiFetch<T>(
     mergedHeaders.Authorization = `Bearer ${token}`;
   }
 
-  const res = await fetch(path, {
+  const apiBase = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
+  const targetUrl = /^https?:\/\//i.test(path) ? path : `${apiBase}${path}`;
+
+  const res = await fetch(targetUrl, {
     ...rest,
     credentials: 'include',
     headers: mergedHeaders,

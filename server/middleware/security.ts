@@ -2,9 +2,16 @@ import type { NextFunction, Request, Response } from 'express';
 import type { AuthenticatedRequest } from '../auth.js';
 import { safeLogWarn } from '../utils/safeLog.js';
 
+const PRODUCTION_ORIGINS = [
+  'https://upvendasapp.com.br',
+  'https://www.upvendasapp.com.br',
+];
+
 function normalizeOrigin(raw: string): string | null {
   try {
-    const parsed = new URL(raw.trim());
+    const cleaned = raw.trim().replace(/^["']|["']$/g, '');
+    if (!cleaned) return null;
+    const parsed = new URL(cleaned);
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
     return parsed.origin.toLowerCase();
   } catch {
@@ -13,7 +20,7 @@ function normalizeOrigin(raw: string): string | null {
 }
 
 function buildAllowedOrigins(req: Request): Set<string> {
-  const allowed = new Set<string>();
+  const allowed = new Set<string>(PRODUCTION_ORIGINS);
 
   const envAppUrl = normalizeOrigin(process.env.APP_URL || '');
   if (envAppUrl) allowed.add(envAppUrl);
