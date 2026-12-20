@@ -16,7 +16,6 @@ import {
   ScanBarcode,
   Search,
   Settings,
-  ShoppingBasket,
   ShoppingCart,
   Sparkles,
   Sun,
@@ -1233,13 +1232,6 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
             ) : highlightedProduct ? (
               <div className="flex-1 min-h-0 flex flex-col justify-between p-4 sm:p-5 bg-gradient-to-b from-[#F8FAFC] to-white dark:from-slate-900 dark:to-slate-950">
                 <div className="flex flex-col items-center text-center gap-3 my-auto">
-                  <div className="w-28 h-28 sm:w-36 sm:h-36 rounded-2xl bg-gradient-to-br from-[#071E2E] to-[#0B4A60] border-2 border-emerald-400/40 shadow-md flex flex-col items-center justify-center text-white gap-1.5">
-                    <ShoppingBasket className="w-12 h-12 sm:w-14 sm:h-14 text-emerald-300" />
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-cyan-200 px-2 truncate max-w-full">
-                      {highlightedProduct.category_name || segmentLabel}
-                    </span>
-                  </div>
-
                   <div className="space-y-1 max-w-full">
                     <h2 className="font-display text-lg sm:text-xl font-extrabold text-[#0F172A] dark:text-white leading-snug line-clamp-2">
                       {highlightedProduct.name}
