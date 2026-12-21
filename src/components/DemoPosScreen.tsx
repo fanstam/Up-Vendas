@@ -1,8 +1,11 @@
-import { ArrowLeft, Moon, Sparkles, Sun } from 'lucide-react';
-import React from 'react';
-import type { Company } from '../types/pos';
-import { DEFAULT_SIDEBAR_ORDER } from '../types/pos';
-import { PosView } from './company/PosView';
+import { ArrowLeft, Moon, RotateCcw, Sparkles, Sun } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import {
+  createDemoClassicPreset,
+  DEMO_CLASSIC_SEGMENT_TABS,
+  type DemoClassicSegment,
+} from '../data/demoClassicPosPresets';
+import { SupermarketPosView } from './company/SupermarketPosView';
 
 interface DemoPosScreenProps {
   darkMode: boolean;
@@ -11,115 +14,114 @@ interface DemoPosScreenProps {
   onStartFreeTrial: () => void;
 }
 
-const DEMO_COMPANY: Company = {
-  id: 'demo-company',
-  name: 'Loja Demonstração Up Vendas',
-  trade_name: 'Empório Modelo (Modo Demo)',
-  document: '00.000.000/0001-00',
-  segment: 'variedades',
-  email: 'demo@upvendas.com.br',
-  phone: '(11) 99999-9999',
-  address: 'Av. Comercial, 450 — Centro',
-  status: 'active',
-  plan_id: 'plan_profissional',
-  plan_name: 'Profissional',
-  subscription_status: 'trial',
-  max_users: 3,
-  max_products: 1000,
-  features: {
-    pos: true,
-    products: true,
-    services: true,
-    inventory: true,
-    customers: true,
-    suppliers: true,
-    employees: true,
-    cash_register: true,
-    reports: true,
-    custom_branding: true,
-  },
-  theme_color: '#059669',
-  logo_initials: 'UP',
-  payment_methods: ['Dinheiro', 'PIX', 'Cartão de Crédito', 'Cartão de Débito'],
-  receipt_footer: 'Obrigado pela preferência! Up Vendas — Sistema PDV e Gestão.',
-  sidebar_order: DEFAULT_SIDEBAR_ORDER,
-  niche_settings: {
-    allow_decimal_qty: true,
-    require_open_register: false,
-    track_expiry_batch: false,
-    track_size_color: false,
-    track_warranty_serial: false,
-    enable_table_reference: true,
-    default_tax_note: 'Documento sem valor fiscal — Simulação PDV',
-  },
-  last_access_at: null,
-  created_at: '2026-01-01T10:00:00.000Z',
-};
-
 export const DemoPosScreen: React.FC<DemoPosScreenProps> = ({
   darkMode,
   onToggleTheme,
   onExitDemo,
   onStartFreeTrial,
 }) => {
+  const [segment, setSegment] = useState<DemoClassicSegment>('supermercado');
+  const [resetVersion, setResetVersion] = useState(0);
+
+  const preset = useMemo(() => createDemoClassicPreset(segment), [segment, resetVersion]);
+
+  const handleResetDemo = () => {
+    setResetVersion((v) => v + 1);
+  };
+
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-slate-950 text-[#0F172A] dark:text-slate-100">
-      {/* Discrete Demo Invitation Banner */}
-      <div className="no-print border-b border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/60 px-4 sm:px-6 lg:px-8 py-3">
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden print:h-auto print:overflow-visible flex flex-col bg-[#E6ECF2] dark:bg-slate-950 text-[#0F172A] dark:text-slate-100">
+      {/* Compact Demo Control Bar: Segment Switcher + Reset + Trial CTA */}
+      <div className="no-print shrink-0 border-b border-emerald-300/70 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/70 px-3 sm:px-5 py-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
             <img
               src="/logo.jpg"
               alt="Up Vendas"
-              className="w-8 h-8 rounded-lg object-cover border border-emerald-200 dark:border-emerald-800 shadow-xs shrink-0"
+              className="w-7 h-7 rounded-md object-cover border border-emerald-200 dark:border-emerald-800 shrink-0"
             />
             <button
               type="button"
               onClick={onExitDemo}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-emerald-300 dark:border-emerald-800 bg-white dark:bg-slate-900 text-xs sm:text-sm font-semibold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-emerald-300 dark:border-emerald-800 bg-white dark:bg-slate-900 text-xs font-bold text-[#0F172A] dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <ArrowLeft className="w-4 h-4" />
-              <span>Voltar ao Início</span>
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Voltar</span>
             </button>
-            <div className="text-xs sm:text-sm text-[#0F172A] dark:text-emerald-100 truncate">
-              <strong className="font-bold">Modo Demonstração:</strong>{' '}
-              <span className="text-[#334155] dark:text-emerald-300 font-medium">
-                simule vendas, descontos e cupom com dados fictícios (nada é gravado no banco).
-              </span>
+
+            <span className="hidden xl:inline-block text-xs font-extrabold text-emerald-900 dark:text-emerald-200 uppercase tracking-wide">
+              Demo Local:
+            </span>
+
+            <div className="flex flex-wrap items-center gap-1 p-0.5 rounded-lg bg-white/80 dark:bg-slate-900/90 border border-emerald-200 dark:border-emerald-800/80">
+              {DEMO_CLASSIC_SEGMENT_TABS.map((tab) => {
+                const active = segment === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setSegment(tab.id)}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                      active
+                        ? 'bg-emerald-600 text-white shadow-xs'
+                        : 'text-[#334155] dark:text-slate-300 hover:bg-emerald-100/70 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleResetDemo}
+              title="Restaurar estoque inicial, limpar carrinho e reabrir caixa demo"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-emerald-300 dark:border-emerald-800 bg-white dark:bg-slate-900 text-xs font-bold text-[#0F172A] dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Resetar demo</span>
+            </button>
             <button
               type="button"
               onClick={onToggleTheme}
               aria-label={darkMode ? 'Ativar tema claro' : 'Ativar tema escuro'}
-              className="p-2 rounded-lg border border-emerald-300 dark:border-emerald-800 bg-white dark:bg-slate-900 text-[#334155] dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              className="p-1.5 rounded-lg border border-emerald-300 dark:border-emerald-800 bg-white dark:bg-slate-900 text-[#334155] dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
             >
               {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
             <button
               type="button"
               onClick={onStartFreeTrial}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition-colors whitespace-nowrap cursor-pointer"
             >
-              <Sparkles className="w-4 h-4" />
+              <Sparkles className="w-3.5 h-3.5" />
               <span>Escolher Plano</span>
             </button>
           </div>
         </div>
       </div>
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
-        <PosView
-          company={DEMO_COMPANY}
-          onNavigate={() => {}}
-          demoConfig={{
-            onExitDemo,
-            onStartFreeTrial,
-          }}
-        />
-      </main>
+      {/* Full Classic POS running 100% in local mock memory */}
+      <SupermarketPosView
+        key={`${preset.segment}-${resetVersion}`}
+        company={preset.company}
+        user={preset.user}
+        visibleMenu={[]}
+        darkMode={darkMode}
+        onToggleTheme={onToggleTheme}
+        onNavigate={() => {}}
+        demoConfig={{
+          categories: preset.categories,
+          products: preset.products,
+          customers: preset.customers,
+          openRegister: preset.openRegister,
+          onExitDemo,
+          onStartFreeTrial,
+        }}
+      />
     </div>
   );
 };

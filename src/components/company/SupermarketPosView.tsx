@@ -58,6 +58,15 @@ import { CompanyLogo, CompanyReceiptLogo } from '../CompanyLogo';
 import { FullscreenButton } from '../FullscreenButton';
 import { ModalDialog } from '../ui/ModalDialog';
 
+export interface ClassicPosDemoConfig {
+  categories: Category[];
+  products: Product[];
+  customers: Customer[];
+  openRegister: CashRegister;
+  onExitDemo: () => void;
+  onStartFreeTrial: () => void;
+}
+
 interface SupermarketPosViewProps {
   company: Company;
   user: CompanyUser;
@@ -68,6 +77,7 @@ interface SupermarketPosViewProps {
   planUsage?: PlanUsageSummary | null;
   onRefreshPlanUsage?: () => void;
   onOpenUpgrade?: (reason: PlanLimitResource, mode: 'near' | 'reached') => void;
+  demoConfig?: ClassicPosDemoConfig;
 }
 
 interface CartItem {
@@ -109,7 +119,10 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
   planUsage,
   onRefreshPlanUsage,
   onOpenUpgrade,
+  demoConfig,
 }) => {
+  const isDemoMode = Boolean(demoConfig);
+  const demoSaleSeqRef = useRef<number>(1001);
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -197,6 +210,17 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
   }, []);
 
   const loadData = useCallback(async () => {
+    if (demoConfig) {
+      setProducts(demoConfig.products.filter((p) => p.active));
+      setCustomers(demoConfig.customers);
+      setOpenRegister(demoConfig.openRegister);
+      setCategories(demoConfig.categories.filter((c) => c.type === 'product'));
+      setUsingOfflineCache(false);
+      setError('');
+      setLoading(false);
+      return;
+    }
+
     setLoading(true);
     try {
       const [prods, custs, regRes, catsRes] = await Promise.all([
@@ -230,7 +254,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [company.id]);
+  }, [company.id, demoConfig]);
 
   const {
     isOnline,
@@ -241,7 +265,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
     dismissMessage,
     runSync,
     refreshQueue,
-  } = useOfflineSalesSync(company.id, () => {
+  } = useOfflineSalesSync(isDemoMode ? undefined : company.id, () => {
     void loadData();
   });
 
@@ -547,7 +571,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
       setError('Esta empresa exige caixa aberto para finalizar vendas. Clique em "Abrir Caixa" acima.');
       return;
     }
-    if (isOnline && salesLimitStatus.isReached && onOpenUpgrade) {
+    if (!isDemoMode && isOnline && salesLimitStatus.isReached && onOpenUpgrade) {
       onOpenUpgrade('monthly_sales', 'reached');
       return;
     }
@@ -570,7 +594,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
       setCheckoutError('Selecione um cliente cadastrado para registrar vendas no Crediário / Fiado.');
       return;
     }
-    if (isOnline && salesLimitStatus.isReached && onOpenUpgrade) {
+    if (!isDemoMode && isOnline && salesLimitStatus.isReached && onOpenUpgrade) {
       setCheckoutOpen(false);
       onOpenUpgrade('monthly_sales', 'reached');
       return;
@@ -675,6 +699,76 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
       resetAfterSale();
     };
 
+    if (isDemoMode) {
+      const demoNumber = demoSaleSeqRef.current;
+      demoSaleSeqRef.current += 1;
+      const demoSale: Sale = {
+        id: `demo-sale-${demoNumber}`,
+        company_id: company.id,
+        register_id: openRegister?.id || null,
+        user_id: user.id,
+        user_name: user.name,
+        customer_id: selectedCustomer?.id || null,
+        customer_name: selectedCustomer?.name || null,
+        sale_number: demoNumber,
+        subtotal,
+        discount: finalDiscount,
+        total,
+        payment_method: paymentMethod,
+        payment_details: paymentDetailsPayload,
+        status: 'completed',
+        notes: notes.trim(),
+        created_at: nowIso,
+        items: cart.map((item, idx) => ({
+          id: `demo-it-${demoNumber}-${idx}`,
+          company_id: company.id,
+          sale_id: `demo-sale-${demoNumber}`,
+          product_id: item.product.id,
+          product_name: item.product.name,
+          unit: item.product.unit,
+          quantity: item.quantity,
+          unit_price: item.unit_price,
+          total_price: Number((item.quantity * item.unit_price).toFixed(2)),
+        })),
+      };
+
+      setProducts((prev) =>
+        prev.map((prod) => {
+          if (prod.item_type === 'service') return prod;
+          const soldQty = cart
+            .filter((item) => item.product.id === prod.id)
+            .reduce((sum, item) => sum + item.quantity, 0);
+          if (soldQty <= 0) return prod;
+          return {
+            ...prod,
+            stock_qty: Math.max(0, Number((prod.stock_qty - soldQty).toFixed(3))),
+          };
+        })
+      );
+
+      setOpenRegister((prev) => {
+        if (!prev) return prev;
+        const lowerMethod = paymentMethod.toLowerCase();
+        return {
+          ...prev,
+          expected_amount: Number((prev.expected_amount + (lowerMethod.includes('dinheiro') ? total : 0)).toFixed(2)),
+          total_sales_cash: Number((prev.total_sales_cash + (lowerMethod.includes('dinheiro') ? total : 0)).toFixed(2)),
+          total_sales_pix: Number((prev.total_sales_pix + (lowerMethod.includes('pix') ? total : 0)).toFixed(2)),
+          total_sales_card: Number(
+            (prev.total_sales_card + (lowerMethod.includes('cartão') || lowerMethod.includes('cartao') ? total : 0)).toFixed(2)
+          ),
+        };
+      });
+
+      setCheckoutOpen(false);
+      setCompletedSale(demoSale);
+      setLastCompletedSale(demoSale);
+      resetAfterSale();
+      saleSubmitLockRef.current = false;
+      setSubmitting(false);
+      return;
+    }
+
     if (!isOnline) {
       queueLocally();
       saleSubmitLockRef.current = false;
@@ -715,6 +809,10 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
       setCompletedSale(lastCompletedSale);
       return;
     }
+    if (isDemoMode) {
+      setError('Finalize uma venda de demonstração para reimprimir o cupom.');
+      return;
+    }
     if (loadingLastSale) return;
     setLoadingLastSale(true);
     setError('');
@@ -732,7 +830,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
     } finally {
       setLoadingLastSale(false);
     }
-  }, [lastCompletedSale, loadingLastSale]);
+  }, [lastCompletedSale, loadingLastSale, isDemoMode]);
 
   const cyclePaymentMethod = useCallback(() => {
     if (availablePaymentOptions.length === 0) return;
@@ -1569,15 +1667,21 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
 
               <button
                 type="button"
-                onClick={() => onNavigate('dashboard')}
-                title="Voltar para a Visão Geral (não fecha o caixa nem encerra sua sessão)"
+                onClick={() => (demoConfig ? demoConfig.onExitDemo() : onNavigate('dashboard'))}
+                title={
+                  demoConfig
+                    ? 'Sair da demonstração e voltar à página inicial'
+                    : 'Voltar para a Visão Geral (não fecha o caixa nem encerra sua sessão)'
+                }
                 className="min-h-[56px] px-3 py-2 rounded-xl bg-rose-700 hover:bg-rose-600 text-white font-extrabold text-xs sm:text-sm flex flex-col items-center justify-center gap-0.5 shadow-sm transition-colors cursor-pointer"
               >
                 <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                   <LogOut className="w-4 h-4 shrink-0" />
                   <span>Sair</span>
                 </span>
-                <span className="text-[10px] font-semibold opacity-90">Voltar ao painel</span>
+                <span className="text-[10px] font-semibold opacity-90">
+                  {demoConfig ? 'Voltar ao início' : 'Voltar ao painel'}
+                </span>
               </button>
             </div>
           </div>
@@ -1586,14 +1690,19 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
         {/* 5. Discreet Footer */}
         <footer className="shrink-0 px-4 py-1 bg-[#061824] text-slate-300/80 text-[11px] font-medium flex flex-wrap items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5">
-            {isOnline ? (
+            {isDemoMode ? (
+              <Sparkles className="w-3.5 h-3.5 text-cyan-300" />
+            ) : isOnline ? (
               <Wifi className="w-3.5 h-3.5 text-emerald-400" />
             ) : (
               <WifiOff className="w-3.5 h-3.5 text-amber-400" />
             )}
             <span>
-              {isOnline ? 'Sistema conectado' : 'Modo offline local'}
-              {pendingCount > 0 ? ` · ${pendingCount} venda(s) pendente(s)` : ''}
+              {isDemoMode
+                ? 'Modo demonstração local · nenhum dado é gravado no banco'
+                : `${isOnline ? 'Sistema conectado' : 'Modo offline local'}${
+                    pendingCount > 0 ? ` · ${pendingCount} venda(s) pendente(s)` : ''
+                  }`}
             </span>
           </span>
           <span>Up Vendas · Frente de Caixa · {segmentLabel} · v1.0</span>
@@ -2043,6 +2152,27 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
             )}
           </div>
 
+          {/* Table/Comanda & Preparation Notes */}
+          <div>
+            <label className="block text-xs font-bold text-[#334155] dark:text-slate-300 mb-1">
+              {company.niche_settings.enable_table_reference || company.segment === 'restaurante'
+                ? 'Mesa / Comanda e Observação de Preparo'
+                : 'Observação do Pedido (opcional)'}
+            </label>
+            <input
+              type="text"
+              maxLength={200}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder={
+                company.niche_settings.enable_table_reference || company.segment === 'restaurante'
+                  ? 'Ex.: Mesa 07 · Sem cebola · Molho à parte'
+                  : 'Ex.: Observação para o cupom...'
+              }
+              className="w-full px-3 py-2 text-xs sm:text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 text-[#0F172A] dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            />
+          </div>
+
           {/* Summary Totals */}
           <div className="p-3.5 rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 space-y-1 text-sm">
             <div className="flex justify-between font-medium text-[#334155] dark:text-slate-300">
@@ -2168,6 +2298,9 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
                   CUPOM #{completedSale.sale_number} · {formatDateTime(completedSale.created_at)}
                 </div>
                 {completedSale.customer_name && <div>Cliente: {completedSale.customer_name}</div>}
+                {completedSale.notes && (
+                  <div className="font-semibold">Obs.: {completedSale.notes}</div>
+                )}
               </div>
 
               <div className="space-y-1 border-b border-dashed border-slate-300 dark:border-slate-700 pb-2">
