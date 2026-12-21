@@ -9,6 +9,7 @@ import {
 import { doc, getDoc, getDocFromServer, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import {
   FIREBASE_AUTH_DOMAIN,
+  IS_CUSTOM_PROXY_AUTH_DOMAIN,
   OperationType,
   auth,
   clampText,
@@ -50,31 +51,39 @@ export function getFirebaseAuthErrorCode(error: unknown): string {
 export function formatFirebaseAuthError(error: unknown): string {
   const code = getFirebaseAuthErrorCode(error);
   const rawMessage = error instanceof Error ? error.message : String(error || '');
+  const domainTag = `[authDomain: ${FIREBASE_AUTH_DOMAIN}]`;
 
   if (code === 'auth/popup-blocked') {
-    return 'O navegador bloqueou a janela popup do Google. Libere os popups para este site ou use o login por redirecionamento.';
+    return `O navegador bloqueou a janela popup do Google ${domainTag}. Libere os popups para este site ou use o login por redirecionamento.`;
   }
   if (code === 'auth/popup-closed-by-user') {
-    return 'A janela de login Google foi fechada antes de concluir. Se a janela não carregou ou demorou, tente novamente via redirecionamento.';
+    return `A janela de login Google foi fechada antes de concluir ${domainTag}. Se a janela não carregou ou exibiu erro, tente novamente via redirecionamento.`;
   }
   if (code === 'auth/cancelled-popup-request') {
-    return 'Outra tentativa de login Google já estava aberta e cancelou a janela anterior. Tente novamente.';
+    return `Outra tentativa de login Google já estava aberta e cancelou a janela anterior ${domainTag}. Tente novamente.`;
   }
   if (code === 'auth/unauthorized-domain') {
-    return `Domínio (${FIREBASE_AUTH_DOMAIN}) não autorizado no Firebase Authentication. Adicione este domínio em Authentication > Settings > Authorized domains no Console do Firebase.`;
+    return `Domínio não autorizado no Firebase Authentication ${domainTag}. Adicione o domínio atual em Authentication > Settings > Authorized domains no Console do Firebase.`;
+  }
+  if (code === 'auth/requests-from-referer-blocked') {
+    return `Requisição bloqueada pela restrição de Referer da chave de API do Google Cloud ${domainTag}. Libere este domínio nas restrições da API Key.`;
+  }
+  if (code === 'auth/missing-initial-state') {
+    return `Estado inicial da autenticação perdido no redirecionamento ${domainTag}. Limpe os dados/cache do site e tente novamente fora de aba anônima restrita.`;
   }
   if (
     code === 'auth/network-request-failed' ||
     code === 'auth/timeout' ||
     /ERR_CONNECTION_TIMED_OUT|timed?\s*out|timeout|failed to fetch|network/i.test(rawMessage)
   ) {
-    return `Tempo limite ou falha de rede ao conectar com a autenticação Google (${FIREBASE_AUTH_DOMAIN}). Verifique sua conexão ou tente via redirecionamento.`;
+    return `Tempo limite ou falha de rede ao conectar com a autenticação Google ${domainTag}. Verifique sua conexão ou tente via redirecionamento.`;
   }
   if (code === 'auth/operation-not-supported-in-this-environment') {
-    return 'Este navegador ou janela incorporada não suporta popup do Google. Utilize o login por redirecionamento.';
+    return `Este navegador ou janela incorporada não suporta popup do Google ${domainTag}. Utilize o login por redirecionamento.`;
   }
 
-  return rawMessage || 'Não foi possível autenticar com a conta Google no Firebase.';
+  const baseMessage = rawMessage || 'Não foi possível autenticar com a conta Google no Firebase.';
+  return baseMessage.includes(FIREBASE_AUTH_DOMAIN) ? baseMessage : `${baseMessage} ${domainTag}`;
 }
 
 function shouldAutoFallbackToRedirect(error: unknown): boolean {
@@ -96,6 +105,13 @@ export async function signInWithGoogleRedirect(): Promise<void> {
 }
 
 export async function signInWithGoogleFirebase(): Promise<TenantSession | null> {
+  // Nos domínios oficiais com proxy /__/auth/* (first-party), usa redirect direto
+  // para evitar bloqueios de popup, timeouts e auth/popup-closed-by-user (ex.: Edge).
+  if (IS_CUSTOM_PROXY_AUTH_DOMAIN) {
+    await signInWithGoogleRedirect();
+    return null;
+  }
+
   try {
     const credential = await signInWithPopup(auth, googleProvider);
     return resolveTenantSession(credential.user);
@@ -122,17 +138,22 @@ export async function signInWithGoogleFirebase(): Promise<TenantSession | null> 
   }
 }
 
-export async function consumeGoogleRedirectResult(): Promise<TenantSession | null> {
+export async function consumeGoogleRedirectUser(): Promise<User | null> {
   try {
     const result = await getRedirectResult(auth);
-    if (!result?.user) {
-      return null;
-    }
-    return resolveTenantSession(result.user);
+    return result?.user ?? null;
   } catch (error) {
     const code = getFirebaseAuthErrorCode(error);
     throw new FirebaseGoogleAuthError(formatFirebaseAuthError(error), code, false);
   }
+}
+
+export async function consumeGoogleRedirectResult(): Promise<TenantSession | null> {
+  const user = await consumeGoogleRedirectUser();
+  if (!user) {
+    return null;
+  }
+  return resolveTenantSession(user);
 }
 
 export async function signOutFirebase(): Promise<void> {

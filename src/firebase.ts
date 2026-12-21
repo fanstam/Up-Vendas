@@ -3,10 +3,22 @@ import { GoogleAuthProvider, getAuth } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
+export const CUSTOM_PROXY_AUTH_DOMAINS = new Set([
+  'upvendasapp.com.br',
+  'www.upvendasapp.com.br',
+]);
+
 function resolveFirebaseAuthDomain(): string {
   const envAuthDomain = import.meta.env.VITE_FIREBASE_AUTH_DOMAIN?.trim();
   if (envAuthDomain) {
     return envAuthDomain;
+  }
+
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname.toLowerCase();
+    if (CUSTOM_PROXY_AUTH_DOMAINS.has(host)) {
+      return host;
+    }
   }
 
   return firebaseConfig.authDomain || 'gen-lang-client-0069553992.firebaseapp.com';
@@ -24,6 +36,9 @@ export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 export const FIREBASE_AUTH_DOMAIN = resolvedFirebaseConfig.authDomain;
+export const IS_CUSTOM_PROXY_AUTH_DOMAIN = CUSTOM_PROXY_AUTH_DOMAINS.has(
+  FIREBASE_AUTH_DOMAIN.toLowerCase()
+);
 
 export const FIREBASE_ID_REGEX = /^[a-zA-Z0-9_-]+$/;
 export const HEX_COLOR_REGEX = /^#[0-9a-fA-F]{6}$/;
