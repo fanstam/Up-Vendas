@@ -9,15 +9,6 @@ function resolveFirebaseAuthDomain(): string {
     return envAuthDomain;
   }
 
-  if (
-    typeof window !== 'undefined' &&
-    window.location.hostname &&
-    window.location.hostname !== 'localhost' &&
-    window.location.hostname !== '127.0.0.1'
-  ) {
-    return window.location.hostname;
-  }
-
   return firebaseConfig.authDomain || 'gen-lang-client-0069553992.firebaseapp.com';
 }
 
