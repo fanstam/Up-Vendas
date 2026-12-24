@@ -10,10 +10,24 @@
     --brand-accent-hover: #047857;
     --brand-accent-bright: #10B981;
     --brand-accent-soft: rgba(16, 185, 129, 0.12);
+    --surface-canvas: #F1F5F9;
+    --surface-card: #FFFFFF;
+    --surface-subtle: #E2E8F0;
+    --text-primary: #0F172A;
+    --text-secondary: #334155;
+    --text-placeholder: #475569;
+    --border-subtle: #CBD5E1;
     color-scheme: light;
   }
 
   html.dark {
+    --surface-canvas: #020617;
+    --surface-card: #0F172A;
+    --surface-subtle: #1E293B;
+    --text-primary: #F1F5F9;
+    --text-secondary: #CBD5E1;
+    --text-placeholder: #94A3B8;
+    --border-subtle: #334155;
     color-scheme: dark;
   }
 
@@ -25,13 +39,8 @@
     font-family: var(--font-sans);
     font-weight: 500;
     line-height: 1.55;
-    background-color: #F8FAFC;
-    color: #0F172A;
-  }
-
-  html.dark body {
-    background-color: #020617;
-    color: #F1F5F9;
+    background-color: var(--surface-canvas);
+    color: var(--text-primary);
   }
 
   h1, h2, h3, .font-display {
@@ -41,13 +50,17 @@
 
   input::placeholder,
   textarea::placeholder {
-    color: #64748B;
+    color: var(--text-placeholder);
     opacity: 1;
   }
 
-  html.dark input::placeholder,
-  html.dark textarea::placeholder {
-    color: #94A3B8;
+  select,
+  option {
+    color: var(--text-primary);
+  }
+
+  thead th {
+    color: var(--text-secondary);
   }
 
   .font-mono, .tabular-nums {

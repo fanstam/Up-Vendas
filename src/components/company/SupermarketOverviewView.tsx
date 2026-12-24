@@ -241,44 +241,44 @@ export const SupermarketOverviewView: React.FC<SupermarketOverviewViewProps> = (
 
       {/* 4 Cards Principais de Resumo do Dia */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
-          <div className="text-xs sm:text-sm font-semibold text-[#334155] dark:text-slate-300">
+        <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-900 shadow-xs">
+          <div className="text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300">
             Faturamento de Hoje
           </div>
-          <div className="mt-2 font-display text-2xl sm:text-3xl font-extrabold text-[#0F172A] dark:text-slate-100 tabular-nums">
+          <div className="mt-2 font-display text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-slate-100 tabular-nums">
             {formatBRL(data.kpis.todayRevenue)}
           </div>
-          <div className="mt-1.5 text-xs font-medium text-[#334155] dark:text-slate-400">
+          <div className="mt-1.5 text-xs font-medium text-slate-700 dark:text-slate-300">
             Vendas concluídas no dia
           </div>
         </div>
 
-        <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
-          <div className="text-xs sm:text-sm font-semibold text-[#334155] dark:text-slate-300">
+        <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-900 shadow-xs">
+          <div className="text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300">
             Quantidade de Vendas
           </div>
-          <div className="mt-2 font-display text-2xl sm:text-3xl font-extrabold text-[#0F172A] dark:text-slate-100 tabular-nums">
+          <div className="mt-2 font-display text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-slate-100 tabular-nums">
             {data.kpis.todaySalesCount}
           </div>
-          <div className="mt-1.5 text-xs font-medium text-[#334155] dark:text-slate-400 tabular-nums">
+          <div className="mt-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 tabular-nums">
             {data.kpis.todaySalesCount === 1 ? 'venda realizada hoje' : 'vendas realizadas hoje'}
           </div>
         </div>
 
-        <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
-          <div className="text-xs sm:text-sm font-semibold text-[#334155] dark:text-slate-300">Ticket Médio</div>
-          <div className="mt-2 font-display text-2xl sm:text-3xl font-extrabold text-[#0F172A] dark:text-slate-100 tabular-nums">
+        <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-900 shadow-xs">
+          <div className="text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300">Ticket Médio</div>
+          <div className="mt-2 font-display text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-slate-100 tabular-nums">
             {formatBRL(todayAvgTicket)}
           </div>
-          <div className="mt-1.5 text-xs font-medium text-[#334155] dark:text-slate-400 tabular-nums">
+          <div className="mt-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 tabular-nums">
             {data.kpis.todaySalesCount > 0
               ? 'Média por venda hoje'
               : `Geral acumulado: ${formatBRL(data.kpis.avgTicket)}`}
           </div>
         </div>
 
-        <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
-          <div className="text-xs sm:text-sm font-semibold text-[#334155] dark:text-slate-300">Status do Caixa</div>
+        <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-900 shadow-xs">
+          <div className="text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300">Status do Caixa</div>
           <div
             className={`mt-2 font-display text-2xl sm:text-3xl font-extrabold ${
               data.activeRegister
@@ -288,7 +288,7 @@ export const SupermarketOverviewView: React.FC<SupermarketOverviewViewProps> = (
           >
             {data.activeRegister ? 'Aberto' : 'Fechado'}
           </div>
-          <div className="mt-1.5 text-xs font-medium text-[#334155] dark:text-slate-400 truncate tabular-nums">
+          <div className="mt-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 truncate tabular-nums">
             {data.activeRegister
               ? `Saldo em dinheiro: ${formatBRL(data.activeRegister.expected_amount)} · ${data.activeRegister.user_name}`
               : 'Nenhum turno aberto no momento'}
@@ -415,28 +415,28 @@ export const SupermarketOverviewView: React.FC<SupermarketOverviewViewProps> = (
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60 text-xs font-bold text-[#334155] dark:text-slate-300">
+                  <tr className="border-b border-slate-200 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800/60 text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
                     <th className="py-3 px-6">Pedido</th>
                     <th className="py-3 px-4">Horário</th>
                     <th className="py-3 px-4">Status</th>
                     <th className="py-3 px-6 text-right">Total</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-sm">
+                <tbody className="divide-y divide-slate-200 dark:divide-slate-700/80 text-sm">
                   {todaySales.map((sale) => {
                     const statusMeta = formatSaleStatus(sale.status);
                     return (
-                      <tr key={sale.id} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40">
-                        <td className="py-3 px-6 font-mono text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-100">
+                      <tr key={sale.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                        <td className="py-3 px-6 font-mono text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100">
                           #{sale.sale_number}
                         </td>
-                        <td className="py-3 px-4 font-mono text-xs font-medium text-[#334155] dark:text-slate-300 tabular-nums whitespace-nowrap">
+                        <td className="py-3 px-4 font-mono text-xs font-medium text-slate-700 dark:text-slate-300 tabular-nums whitespace-nowrap">
                           {formatDateTime(sale.created_at)}
                         </td>
                         <td className={`py-3 px-4 text-xs font-bold whitespace-nowrap ${statusMeta.cls}`}>
                           {statusMeta.label}
                         </td>
-                        <td className="py-3 px-6 text-right font-mono tabular-nums font-extrabold text-[#0F172A] dark:text-slate-100 whitespace-nowrap">
+                        <td className="py-3 px-6 text-right font-mono tabular-nums font-extrabold text-slate-900 dark:text-slate-100 whitespace-nowrap">
                           {formatBRL(sale.total)}
                         </td>
                       </tr>

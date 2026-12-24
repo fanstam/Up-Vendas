@@ -506,13 +506,13 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
                     <div className="flex items-center justify-between gap-2">
                       <span
                         className={`w-10 h-10 rounded-xl inline-flex items-center justify-center shrink-0 ${
-                          card.enabled ? card.iconBoxCls : 'bg-slate-200 text-slate-500'
+                          card.enabled ? card.iconBoxCls : 'bg-slate-200 text-slate-700'
                         }`}
                       >
                         {isLoadingThisCard ? <Loader2 className="w-5 h-5 animate-spin" /> : card.icon}
                       </span>
                       {!card.enabled && (
-                        <span className="text-[11px] font-semibold text-slate-500 whitespace-nowrap">
+                        <span className="text-[11px] font-semibold text-slate-700 whitespace-nowrap">
                           Sem acesso
                         </span>
                       )}
@@ -651,7 +651,7 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
   }
 
   return (
-    <div className="min-h-screen lg:h-screen lg:overflow-hidden print:h-auto print:overflow-visible flex flex-col bg-[#F8FAFC] dark:bg-slate-950 text-[#0F172A] dark:text-slate-100">
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden print:h-auto print:overflow-visible flex flex-col bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       {/* Master Support Impersonation Bar */}
       {session.impersonating && onReturnToMaster && (
         <div className="px-4 lg:px-6 py-2 bg-slate-900 text-white text-xs sm:text-sm font-medium flex items-center justify-between gap-4 no-print">
@@ -681,10 +681,10 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
               size="md"
             />
             <div className="min-w-0">
-              <div className="font-display font-extrabold text-sm text-[#0F172A] dark:text-slate-100 truncate">
+              <div className="font-display font-extrabold text-sm text-slate-900 dark:text-slate-100 truncate">
                 {company.trade_name}
               </div>
-              <div className="text-xs font-medium text-[#334155] dark:text-slate-400 truncate">
+              <div className="text-xs font-medium text-slate-700 dark:text-slate-300 truncate">
                 {SEGMENT_LABELS[company.segment] || company.segment}
               </div>
             </div>
@@ -714,26 +714,26 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
 
           <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
             <div className="min-w-0">
-              <div className="text-sm font-bold text-[#0F172A] dark:text-slate-100 truncate">{user.name}</div>
-              <div className="text-xs font-mono font-medium text-[#334155] dark:text-slate-400 truncate">
+              <div className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">{user.name}</div>
+              <div className="text-xs font-mono font-medium text-slate-700 dark:text-slate-300 truncate">
                 @{user.username}
               </div>
             </div>
             <button
               type="button"
               onClick={onLogout}
-              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-semibold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
             >
               <LogOut className="w-4 h-4" />
               <span>Encerrar Sessão</span>
             </button>
-            <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center gap-2">
+            <div className="pt-2 border-t border-slate-200 dark:border-slate-800/80 flex items-center gap-2">
               <img
                 src="/logo.jpg"
                 alt="Up Vendas"
                 className="w-6 h-6 rounded-md object-cover border border-slate-200 dark:border-slate-700 shrink-0"
               />
-              <span className="text-xs font-bold text-[#334155] dark:text-slate-400 truncate">
+              <span className="text-xs font-bold text-slate-700 dark:text-slate-300 truncate">
                 Up Vendas · Sistema PDV
               </span>
             </div>
@@ -799,13 +799,13 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
                   <LogOut className="w-4 h-4" />
                   <span>Sair</span>
                 </button>
-                <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center gap-2">
+                <div className="pt-2 border-t border-slate-200 dark:border-slate-800/80 flex items-center gap-2">
                   <img
                     src="/logo.jpg"
                     alt="Up Vendas"
                     className="w-6 h-6 rounded-md object-cover border border-slate-200 dark:border-slate-700 shrink-0"
                   />
-                  <span className="text-xs font-bold text-[#334155] dark:text-slate-400 truncate">
+                  <span className="text-xs font-bold text-slate-700 dark:text-slate-300 truncate">
                     Up Vendas · Sistema PDV
                   </span>
                 </div>
@@ -821,7 +821,7 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
-                className="lg:hidden p-2 rounded-lg border border-slate-300 dark:border-slate-700 text-[#0F172A] dark:text-slate-200"
+                className="lg:hidden p-2 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-200"
                 aria-label="Abrir menu"
               >
                 <Menu className="w-4 h-4" />
@@ -833,9 +833,9 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
                 themeColor={company.theme_color}
                 size="sm"
               />
-              <div className="text-sm sm:text-base font-semibold text-[#334155] dark:text-slate-400 truncate">
+              <div className="text-sm sm:text-base font-semibold text-slate-700 dark:text-slate-300 truncate">
                 {company.trade_name} <span aria-hidden="true">/</span>{' '}
-                <span className="text-[#0F172A] dark:text-slate-100 font-extrabold">{currentTabLabel}</span>
+                <span className="text-slate-900 dark:text-slate-100 font-extrabold">{currentTabLabel}</span>
               </div>
             </div>
 

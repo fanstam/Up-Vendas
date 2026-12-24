@@ -110,11 +110,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setSegment(seg);
     setNiche({
       ...niche,
-      allow_decimal_qty: seg === 'acougue' || seg === 'supermercado' || seg === 'padaria' || seg === 'restaurante',
-      track_expiry_batch: seg === 'farmacia' || seg === 'supermercado',
-      track_size_color: seg === 'vestuario',
-      track_warranty_serial: seg === 'eletronicos',
-      enable_table_reference: seg === 'restaurante',
+      allow_decimal_qty:
+        seg === 'acougue' ||
+        seg === 'casa_de_carnes' ||
+        seg === 'supermercado' ||
+        seg === 'mercadinho' ||
+        seg === 'padaria' ||
+        seg === 'confeitaria' ||
+        seg === 'restaurante' ||
+        seg === 'lanchonete',
+      track_expiry_batch:
+        seg === 'farmacia' ||
+        seg === 'drogaria' ||
+        seg === 'supermercado' ||
+        seg === 'mercadinho',
+      track_size_color: seg === 'vestuario' || seg === 'calcados',
+      track_warranty_serial: seg === 'eletronicos' || seg === 'assistencia_tecnica',
+      enable_table_reference: seg === 'restaurante' || seg === 'lanchonete',
     });
   }
 
@@ -496,7 +508,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               value={newPayment}
               onChange={(e) => setNewPayment(e.target.value)}
               placeholder="Nova forma (ex: Vale Alimentação)"
-              className="flex-1 px-3 py-2 text-xs sm:text-sm font-medium text-[#0F172A] dark:text-slate-100 placeholder:text-slate-500 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="flex-1 px-3 py-2 text-xs sm:text-sm font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-600 dark:placeholder:text-slate-400 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
             <button
               type="button"

@@ -92,7 +92,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
     );
   }
 
-  if (company.segment === 'supermercado') {
+  if (company.segment === 'supermercado' || company.segment === 'mercadinho') {
     return (
       <SupermarketOverviewView
         company={company}
@@ -265,7 +265,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60 text-xs font-bold uppercase tracking-wider text-[#334155] dark:text-slate-300">
+              <tr className="border-b border-slate-200 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800/60 text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
                 <th className="py-3 px-6">Pedido</th>
                 <th className="py-3 px-4">Data</th>
                 <th className="py-3 px-4">Cliente</th>
@@ -274,32 +274,32 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 <th className="py-3 px-6 text-right">Total</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-sm">
+            <tbody className="divide-y divide-slate-200 dark:divide-slate-700/80 text-sm">
               {data.recentSales.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-sm font-medium text-[#334155] dark:text-slate-400">
+                  <td colSpan={6} className="py-8 text-center text-sm font-medium text-slate-700 dark:text-slate-300">
                     Nenhuma venda registrada ainda.
                   </td>
                 </tr>
               ) : (
                 data.recentSales.map((s) => (
-                  <tr key={s.id} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40">
-                    <td className="py-3 px-6 font-mono text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-100">
+                  <tr key={s.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                    <td className="py-3 px-6 font-mono text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100">
                       #{s.sale_number}
                     </td>
-                    <td className="py-3 px-4 text-xs sm:text-sm font-mono font-medium text-[#334155] dark:text-slate-300">
+                    <td className="py-3 px-4 text-xs sm:text-sm font-mono font-medium text-slate-700 dark:text-slate-300">
                       {formatDateTime(s.created_at)}
                     </td>
-                    <td className="py-3 px-4 text-xs sm:text-sm font-semibold text-[#0F172A] dark:text-slate-100">
+                    <td className="py-3 px-4 text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100">
                       {s.customer_name || 'Consumidor Final'}
                     </td>
-                    <td className="py-3 px-4 text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-300">
+                    <td className="py-3 px-4 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-300">
                       {s.user_name}
                     </td>
-                    <td className="py-3 px-4 text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-300">
+                    <td className="py-3 px-4 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-300">
                       {s.payment_method}
                     </td>
-                    <td className="py-3 px-6 text-right font-mono tabular-nums font-extrabold text-[#0F172A] dark:text-slate-100">
+                    <td className="py-3 px-6 text-right font-mono tabular-nums font-extrabold text-slate-900 dark:text-slate-100">
                       {formatBRL(s.total)}
                     </td>
                   </tr>
@@ -312,40 +312,40 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
       {/* KPI Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
-          <div className="text-xs sm:text-sm font-semibold text-[#334155] dark:text-slate-300">Vendas Hoje</div>
-          <div className="mt-2 font-display text-2xl sm:text-3xl font-extrabold text-[#0F172A] dark:text-slate-100 tabular-nums">
+        <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-900 shadow-xs">
+          <div className="text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300">Vendas Hoje</div>
+          <div className="mt-2 font-display text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-slate-100 tabular-nums">
             {formatBRL(data.kpis.todayRevenue)}
           </div>
-          <div className="mt-1.5 text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400 tabular-nums">
+          <div className="mt-1.5 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-300 tabular-nums">
             {data.kpis.todaySalesCount} vendas realizadas hoje
           </div>
         </div>
 
-        <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
-          <div className="text-xs sm:text-sm font-semibold text-[#334155] dark:text-slate-300">
+        <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-900 shadow-xs">
+          <div className="text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300">
             Faturamento Acumulado
           </div>
-          <div className="mt-2 font-display text-2xl sm:text-3xl font-extrabold text-[#0F172A] dark:text-slate-100 tabular-nums">
+          <div className="mt-2 font-display text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-slate-100 tabular-nums">
             {formatBRL(data.kpis.totalRevenue)}
           </div>
-          <div className="mt-1.5 text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400 tabular-nums">
+          <div className="mt-1.5 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-300 tabular-nums">
             {data.kpis.totalSalesCount} pedidos concluídos
           </div>
         </div>
 
-        <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
-          <div className="text-xs sm:text-sm font-semibold text-[#334155] dark:text-slate-300">Crediário a Receber</div>
+        <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-900 shadow-xs">
+          <div className="text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300">Crediário a Receber</div>
           <div
             className={`mt-2 font-display text-2xl sm:text-3xl font-extrabold tabular-nums ${
               totalReceivable > 0
                 ? 'text-amber-700 dark:text-amber-400'
-                : 'text-[#0F172A] dark:text-slate-100'
+                : 'text-slate-900 dark:text-slate-100'
             }`}
           >
             {formatBRL(totalReceivable)}
           </div>
-          <div className="mt-1.5 flex items-center justify-between text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400 tabular-nums">
+          <div className="mt-1.5 flex items-center justify-between text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-300 tabular-nums">
             <span>{debtorsCount} cliente(s) em aberto</span>
             {company.features.customers && (
               <button
@@ -361,8 +361,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           </div>
         </div>
 
-        <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
-          <div className="text-xs sm:text-sm font-semibold text-[#334155] dark:text-slate-300">Alertas de Estoque</div>
+        <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-900 shadow-xs">
+          <div className="text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300">Alertas de Estoque</div>
           <div
             className={`mt-2 font-display text-2xl sm:text-3xl font-extrabold tabular-nums ${
               data.kpis.lowStockCount > 0
@@ -372,7 +372,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           >
             {data.kpis.lowStockCount}
           </div>
-          <div className="mt-1.5 text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400 tabular-nums">
+          <div className="mt-1.5 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-300 tabular-nums">
             Ticket médio: {formatBRL(data.kpis.avgTicket)}
           </div>
         </div>

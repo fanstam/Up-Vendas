@@ -89,9 +89,9 @@ const SUB_STATUS_META: Record<SubscriptionStatus, { label: string; badgeCls: str
 const INVOICE_STATUS_META: Record<SubscriptionInvoice['status'], { label: string; cls: string }> = {
   approved: { label: 'Pago', cls: 'text-emerald-700 dark:text-emerald-400' },
   pending: { label: 'Pendente', cls: 'text-amber-700 dark:text-amber-400' },
-  rejected: { label: 'Recusado', cls: 'text-red-600 dark:text-red-400' },
-  cancelled: { label: 'Cancelado', cls: 'text-slate-500 dark:text-slate-400' },
-  refunded: { label: 'Reembolsado', cls: 'text-slate-500 dark:text-slate-400' },
+  rejected: { label: 'Recusado', cls: 'text-red-700 dark:text-red-400' },
+  cancelled: { label: 'Cancelado', cls: 'text-slate-700 dark:text-slate-400' },
+  refunded: { label: 'Reembolsado', cls: 'text-slate-700 dark:text-slate-400' },
 };
 
 const BILLING_METHOD_LABELS: Record<SubscriptionInvoice['billing_type'], string> = {
@@ -587,7 +587,7 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
                 value={cancelReason}
                 onChange={(e) => setCancelReason(e.target.value)}
                 placeholder="Ex: encerrando atividades, troca de plano ou pausa temporária"
-                className="w-full px-3 py-2 text-xs sm:text-sm font-medium text-[#0F172A] dark:text-slate-100 placeholder:text-slate-500 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full px-3 py-2 text-xs sm:text-sm font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-600 dark:placeholder:text-slate-400 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
             </div>
 
@@ -998,7 +998,7 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60 text-xs font-bold uppercase tracking-wider text-[#334155] dark:text-slate-300">
+              <tr className="border-b border-slate-200 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800/60 text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
                 <th className="py-3 px-5">Data</th>
                 <th className="py-3 px-4">Plano / Fatura</th>
                 <th className="py-3 px-4">Método</th>
@@ -1008,10 +1008,10 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
                 <th className="py-3 px-5 text-right">Ações</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-xs sm:text-sm">
+            <tbody className="divide-y divide-slate-200 dark:divide-slate-700/80 text-xs sm:text-sm">
               {invoices.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-10 text-center text-sm font-medium text-[#334155] dark:text-slate-400">
+                  <td colSpan={7} className="py-10 text-center text-sm font-medium text-slate-700 dark:text-slate-300">
                     Nenhuma cobrança gerada ainda para esta empresa.
                   </td>
                 </tr>
@@ -1019,29 +1019,29 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
                 invoices.map((inv) => {
                   const invMeta = INVOICE_STATUS_META[inv.status] || INVOICE_STATUS_META.pending;
                   return (
-                    <tr key={inv.id} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40">
-                      <td className="py-3 px-5 font-mono text-xs font-medium text-[#334155] dark:text-slate-400 whitespace-nowrap">
+                    <tr key={inv.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                      <td className="py-3 px-5 font-mono text-xs font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">
                         {formatDateTime(inv.created_at)}
                       </td>
                       <td className="py-3 px-4">
-                        <div className="font-bold text-[#0F172A] dark:text-slate-100">{inv.plan_name}</div>
-                        <div className="font-mono text-xs font-medium text-[#334155] dark:text-slate-400">{inv.id}</div>
+                        <div className="font-bold text-slate-900 dark:text-slate-100">{inv.plan_name}</div>
+                        <div className="font-mono text-xs font-medium text-slate-700 dark:text-slate-300">{inv.id}</div>
                       </td>
-                      <td className="py-3 px-4 font-medium text-[#0F172A] dark:text-slate-200">
+                      <td className="py-3 px-4 font-medium text-slate-700 dark:text-slate-300">
                         {BILLING_METHOD_LABELS[inv.billing_type] || inv.billing_type}
                       </td>
-                      <td className="py-3 px-4 font-mono text-xs font-medium text-[#334155] dark:text-slate-400 whitespace-nowrap">
+                      <td className="py-3 px-4 font-mono text-xs font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">
                         {inv.period_start && inv.period_end
                           ? `${formatShortDate(inv.period_start)} → ${formatShortDate(inv.period_end)}`
                           : '—'}
                       </td>
-                      <td className="py-3 px-4 text-right font-mono font-bold text-[#0F172A] dark:text-slate-100 tabular-nums">
+                      <td className="py-3 px-4 text-right font-mono font-extrabold text-slate-900 dark:text-slate-100 tabular-nums">
                         {formatBRL(inv.amount)}
                       </td>
                       <td className={`py-3 px-4 font-bold ${invMeta.cls}`}>
                         <div>{invMeta.label}</div>
                         {inv.firestore_synced && (
-                          <div className="text-xs font-medium text-[#334155] dark:text-slate-400">Nuvem OK</div>
+                          <div className="text-xs font-medium text-slate-700 dark:text-slate-300">Nuvem OK</div>
                         )}
                       </td>
                       <td className="py-3 px-5 text-right whitespace-nowrap space-x-2">

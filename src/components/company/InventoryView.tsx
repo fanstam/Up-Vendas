@@ -126,43 +126,43 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ company }) => {
           <div className="overflow-x-auto max-h-[460px] overflow-y-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60 text-xs font-bold uppercase tracking-wider text-[#334155] dark:text-slate-300">
+                <tr className="border-b border-slate-200 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800/60 text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
                   <th className="py-2.5 px-5">Produto</th>
                   <th className="py-2.5 px-3 text-right">Atual</th>
                   <th className="py-2.5 px-3 text-right">Mínimo</th>
                   <th className="py-2.5 px-5 text-right">Ação</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-xs sm:text-sm">
+              <tbody className="divide-y divide-slate-200 dark:divide-slate-700/80 text-xs sm:text-sm">
                 {loading ? (
                   <tr>
-                    <td colSpan={4} className="py-6 text-center font-medium text-[#334155] dark:text-slate-400">
+                    <td colSpan={4} className="py-6 text-center font-medium text-slate-700 dark:text-slate-300">
                       Carregando...
                     </td>
                   </tr>
                 ) : displayedProducts.length === 0 ? (
                   <tr>
-                    <td colSpan={4} className="py-6 text-center font-medium text-[#334155] dark:text-slate-400">
+                    <td colSpan={4} className="py-6 text-center font-medium text-slate-700 dark:text-slate-300">
                       Nenhum produto encontrado.
                     </td>
                   </tr>
                 ) : (
                   displayedProducts.map((p) => (
-                    <tr key={p.id} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40">
+                    <tr key={p.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                       <td className="py-3 px-5">
-                        <div className="font-bold text-sm text-[#0F172A] dark:text-slate-100">{p.name}</div>
-                        <div className="text-xs font-mono font-medium text-[#334155] dark:text-slate-400">{p.sku}</div>
+                        <div className="font-bold text-sm text-slate-900 dark:text-slate-100">{p.name}</div>
+                        <div className="text-xs font-mono font-medium text-slate-700 dark:text-slate-300">{p.sku}</div>
                       </td>
                       <td
                         className={`py-3 px-3 text-right font-mono tabular-nums font-bold ${
                           p.stock_qty <= p.min_stock
                             ? 'text-amber-700 dark:text-amber-400'
-                            : 'text-[#0F172A] dark:text-slate-100'
+                            : 'text-slate-900 dark:text-slate-100'
                         }`}
                       >
                         {p.stock_qty} {p.unit}
                       </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums font-medium text-[#334155] dark:text-slate-400">
+                      <td className="py-3 px-3 text-right font-mono tabular-nums font-medium text-slate-700 dark:text-slate-300">
                         {p.min_stock} {p.unit}
                       </td>
                       <td className="py-3 px-5 text-right">
@@ -195,27 +195,27 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ company }) => {
           <div className="overflow-x-auto max-h-[460px] overflow-y-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60 text-xs font-bold uppercase tracking-wider text-[#334155] dark:text-slate-300">
+                <tr className="border-b border-slate-200 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800/60 text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
                   <th className="py-2.5 px-4">Data</th>
                   <th className="py-2.5 px-3">Produto / Motivo</th>
                   <th className="py-2.5 px-4 text-right">Qtd / Saldo</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-xs sm:text-sm">
+              <tbody className="divide-y divide-slate-200 dark:divide-slate-700/80 text-xs sm:text-sm">
                 {movements.length === 0 ? (
                   <tr>
-                    <td colSpan={3} className="py-8 text-center font-medium text-[#334155] dark:text-slate-400">
+                    <td colSpan={3} className="py-8 text-center font-medium text-slate-700 dark:text-slate-300">
                       Sem movimentações registradas.
                     </td>
                   </tr>
                 ) : (
                   movements.map((m) => (
-                    <tr key={m.id} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40">
-                      <td className="py-3 px-4 font-mono text-xs font-medium text-[#334155] dark:text-slate-400 whitespace-nowrap">
+                    <tr key={m.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                      <td className="py-3 px-4 font-mono text-xs font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">
                         {formatDateTime(m.created_at)}
                       </td>
                       <td className="py-3 px-3">
-                        <div className="font-bold text-[#0F172A] dark:text-slate-100 flex items-center gap-1.5">
+                        <div className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
                           {m.type === 'entry' ? (
                             <ArrowUpCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                           ) : (
@@ -223,16 +223,16 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ company }) => {
                           )}
                           <span>{m.product_name}</span>
                         </div>
-                        <div className="text-xs font-medium text-[#334155] dark:text-slate-400">
+                        <div className="text-xs font-medium text-slate-700 dark:text-slate-300">
                           {m.reason} · {m.user_name}
                         </div>
                       </td>
                       <td className="py-3 px-4 text-right font-mono tabular-nums whitespace-nowrap">
-                        <div className="font-bold text-[#0F172A] dark:text-slate-100">
+                        <div className="font-bold text-slate-900 dark:text-slate-100">
                           {m.type === 'entry' ? '+' : m.type === 'adjustment' ? '=' : '-'}
                           {m.quantity} {m.product_unit}
                         </div>
-                        <div className="text-xs font-medium text-[#334155] dark:text-slate-400">
+                        <div className="text-xs font-medium text-slate-700 dark:text-slate-300">
                           {m.previous_qty} → {m.new_qty}
                         </div>
                       </td>

@@ -292,7 +292,7 @@ export const CustomersSuppliersView: React.FC<CustomersViewProps> = ({ company, 
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60 text-xs font-bold uppercase tracking-wider text-[#334155] dark:text-slate-300">
+              <tr className="border-b border-slate-200 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800/60 text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
                 <th className="py-3 px-5">Nome / Documento</th>
                 <th className="py-3 px-4">Contato</th>
                 <th className="py-3 px-4">{isCustomers ? 'Visitas' : 'Categoria'}</th>
@@ -301,12 +301,12 @@ export const CustomersSuppliersView: React.FC<CustomersViewProps> = ({ company, 
                 <th className="py-3 px-5 text-right">Ações</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-sm">
+            <tbody className="divide-y divide-slate-200 dark:divide-slate-700/80 text-sm">
               {loading ? (
                 <tr>
                   <td
                     colSpan={isCustomers ? 6 : 4}
-                    className="py-8 text-center text-sm font-medium text-[#334155] dark:text-slate-400"
+                    className="py-8 text-center text-sm font-medium text-slate-700 dark:text-slate-300"
                   >
                     Carregando...
                   </td>
@@ -314,7 +314,7 @@ export const CustomersSuppliersView: React.FC<CustomersViewProps> = ({ company, 
               ) : isCustomers ? (
                 filteredCustomers.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-8 text-center text-sm font-medium text-[#334155] dark:text-slate-400">
+                    <td colSpan={6} className="py-8 text-center text-sm font-medium text-slate-700 dark:text-slate-300">
                       Nenhum cliente encontrado.
                     </td>
                   </tr>
@@ -328,35 +328,35 @@ export const CustomersSuppliersView: React.FC<CustomersViewProps> = ({ company, 
                     );
 
                     return (
-                      <tr key={c.id} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40">
+                      <tr key={c.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                         <td className="py-3 px-5">
-                          <div className="font-bold text-[#0F172A] dark:text-slate-100">{c.name}</div>
-                          <div className="text-xs font-mono font-medium text-[#334155] dark:text-slate-400">
+                          <div className="font-bold text-slate-900 dark:text-slate-100">{c.name}</div>
+                          <div className="text-xs font-mono font-medium text-slate-700 dark:text-slate-300">
                             {c.document || 'Sem CPF/CNPJ'}
                           </div>
                         </td>
-                        <td className="py-3 px-4 text-xs sm:text-sm font-medium text-[#0F172A] dark:text-slate-200">
+                        <td className="py-3 px-4 text-xs sm:text-sm font-medium text-slate-900 dark:text-slate-100">
                           <div>{c.phone || '—'}</div>
-                          <div className="text-xs text-[#334155] dark:text-slate-400">{c.email}</div>
+                          <div className="text-xs text-slate-700 dark:text-slate-300">{c.email}</div>
                         </td>
-                        <td className="py-3 px-4 font-mono text-xs sm:text-sm font-semibold text-[#334155] dark:text-slate-300 tabular-nums">
+                        <td className="py-3 px-4 font-mono text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 tabular-nums">
                           {c.visits_count} compras
                         </td>
                         <td className="py-3 px-4 text-right font-mono tabular-nums">
                           <div
                             className={`font-extrabold ${
-                              balance > 0 ? 'text-amber-700 dark:text-amber-400' : 'text-[#334155] dark:text-slate-400'
+                              balance > 0 ? 'text-amber-700 dark:text-amber-400' : 'text-slate-700 dark:text-slate-300'
                             }`}
                           >
                             {formatBRL(balance)}
                           </div>
                           {limit > 0 && (
-                            <div className="text-xs font-medium text-[#334155] dark:text-slate-400">
+                            <div className="text-xs font-medium text-slate-700 dark:text-slate-300">
                               Limite {formatBRL(limit)}
                             </div>
                           )}
                         </td>
-                        <td className="py-3 px-4 text-right font-mono tabular-nums font-extrabold text-[#0F172A] dark:text-slate-100">
+                        <td className="py-3 px-4 text-right font-mono tabular-nums font-extrabold text-slate-900 dark:text-slate-100">
                           {formatBRL(c.total_spent)}
                         </td>
                         <td className="py-3 px-5 text-right">
@@ -407,27 +407,27 @@ export const CustomersSuppliersView: React.FC<CustomersViewProps> = ({ company, 
                 )
               ) : filteredSuppliers.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="py-8 text-center text-sm font-medium text-[#334155] dark:text-slate-400">
+                  <td colSpan={4} className="py-8 text-center text-sm font-medium text-slate-700 dark:text-slate-300">
                     Nenhum fornecedor cadastrado.
                   </td>
                 </tr>
               ) : (
                 filteredSuppliers.map((s) => (
-                  <tr key={s.id} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40">
+                  <tr key={s.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                     <td className="py-3 px-5">
-                      <div className="font-bold text-[#0F172A] dark:text-slate-100">{s.name}</div>
-                      <div className="text-xs font-mono font-medium text-[#334155] dark:text-slate-400">
+                      <div className="font-bold text-slate-900 dark:text-slate-100">{s.name}</div>
+                      <div className="text-xs font-mono font-medium text-slate-700 dark:text-slate-300">
                         {s.document || 'Sem CNPJ'}
                       </div>
                     </td>
-                    <td className="py-3 px-4 text-xs sm:text-sm font-medium text-[#0F172A] dark:text-slate-200">
+                    <td className="py-3 px-4 text-xs sm:text-sm font-medium text-slate-900 dark:text-slate-100">
                       <div>
                         {s.contact_name ? `${s.contact_name} · ` : ''}
                         {s.phone || '—'}
                       </div>
-                      <div className="text-xs text-[#334155] dark:text-slate-400">{s.email}</div>
+                      <div className="text-xs text-slate-700 dark:text-slate-300">{s.email}</div>
                     </td>
-                    <td className="py-3 px-4 text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-300">
+                    <td className="py-3 px-4 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-300">
                       {s.category || 'Geral'}
                     </td>
                     <td className="py-3 px-5 text-right space-x-1.5">
@@ -662,7 +662,7 @@ export const CustomersSuppliersView: React.FC<CustomersViewProps> = ({ company, 
                     value={creditNotes}
                     onChange={(e) => setCreditNotes(e.target.value)}
                     placeholder="Ex: Pagamento parcial referente à compra do mês"
-                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 placeholder:text-slate-500 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    className="w-full px-3 py-2 text-sm font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-600 dark:placeholder:text-slate-400 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
                 <button

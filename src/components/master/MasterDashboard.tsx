@@ -150,7 +150,7 @@ const SUBSCRIPTION_META: Record<SubscriptionStatus, { label: string; cls: string
   trial: { label: 'Em Teste', cls: 'text-sky-700 dark:text-sky-400' },
   pending: { label: 'Pgto. Pendente', cls: 'text-amber-700 dark:text-amber-400' },
   past_due: { label: 'Inadimplente', cls: 'text-red-700 dark:text-red-400' },
-  cancelled: { label: 'Cancelada', cls: 'text-slate-500 dark:text-slate-400' },
+  cancelled: { label: 'Cancelada', cls: 'text-slate-700 dark:text-slate-400' },
 };
 
 const INITIAL_SUB_STATUS_OPTIONS: Array<{ value: 'active' | 'trial' | 'pending'; label: string }> = [
@@ -1181,7 +1181,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
   const recentLogs = Array.isArray(overview?.recentLogs) ? overview.recentLogs : [];
 
   return (
-    <div className="min-h-screen lg:h-screen lg:overflow-hidden flex bg-[#F8FAFC] dark:bg-slate-950 text-[#0F172A] dark:text-slate-100">
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden flex bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       {/* Sidebar Desktop */}
       <aside className="hidden lg:flex lg:w-64 lg:flex-col border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0">
         <div className="h-16 px-5 flex items-center gap-3 border-b border-slate-200 dark:border-slate-800">
@@ -1477,26 +1477,26 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                     <div className="overflow-x-auto">
                       <table className="w-full text-left border-collapse">
                         <thead>
-                          <tr className="border-b border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60 text-xs font-bold text-[#334155] dark:text-slate-300">
+                          <tr className="border-b border-slate-200 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800/60 text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
                             <th className="py-3 px-6">Empresa</th>
                             <th className="py-3 px-4">Plano</th>
                             <th className="py-3 px-4">Status</th>
                             <th className="py-3 px-6 text-right">Faturamento</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-sm">
+                        <tbody className="divide-y divide-slate-200 dark:divide-slate-700/80 text-sm">
                           {topCompanies.slice(0, 6).map((c) => (
-                            <tr key={c.id} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40">
-                              <td className="py-3 px-6 font-bold text-[#0F172A] dark:text-slate-100">
+                            <tr key={c.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                              <td className="py-3 px-6 font-bold text-slate-900 dark:text-slate-100">
                                 {c.trade_name}
                               </td>
-                              <td className="py-3 px-4 text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-300">
+                              <td className="py-3 px-4 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-300">
                                 {c.plan_name}
                               </td>
                               <td className={`py-3 px-4 text-xs font-bold ${STATUS_META[c.status].cls}`}>
                                 {STATUS_META[c.status].label}
                               </td>
-                              <td className="py-3 px-6 text-right font-mono tabular-nums font-bold text-[#0F172A] dark:text-slate-100">
+                              <td className="py-3 px-6 text-right font-mono tabular-nums font-extrabold text-slate-900 dark:text-slate-100">
                                 {formatBRL(c.revenue)}
                               </td>
                             </tr>
@@ -1616,7 +1616,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                     value={searchCompany}
                     onChange={(e) => setSearchCompany(e.target.value)}
                     placeholder="Buscar por empresa, CNPJ/CPF ou segmento..."
-                    className="w-full pl-9 pr-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 placeholder:text-slate-500 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    className="w-full pl-9 pr-3 py-2 text-sm font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-600 dark:placeholder:text-slate-400 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
@@ -1653,7 +1653,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="border-b border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60 text-xs font-bold uppercase tracking-wider text-[#334155] dark:text-slate-300">
+                      <tr className="border-b border-slate-200 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800/60 text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
                         <th className="py-3 px-5">Empresa</th>
                         <th className="py-3 px-4">Segmento / Plano</th>
                         <th className="py-3 px-4">Status</th>
@@ -1662,16 +1662,16 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                         <th className="py-3 px-5 text-right">Ações</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-sm">
+                    <tbody className="divide-y divide-slate-200 dark:divide-slate-700/80 text-sm">
                       {filteredCompanies.length === 0 ? (
                         <tr>
-                          <td colSpan={6} className="py-10 text-center text-sm font-medium text-[#334155] dark:text-slate-400">
+                          <td colSpan={6} className="py-10 text-center text-sm font-medium text-slate-700 dark:text-slate-300">
                             Nenhuma empresa encontrada com os filtros atuais.
                           </td>
                         </tr>
                       ) : (
                         filteredCompanies.map((comp) => (
-                          <tr key={comp.id} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40">
+                          <tr key={comp.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                             <td className="py-3.5 px-5">
                               <div className="flex items-center gap-3">
                                 <CompanyLogo
@@ -1682,20 +1682,20 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                                   size="md"
                                 />
                                 <div className="min-w-0">
-                                  <div className="font-bold text-[#0F172A] dark:text-slate-100 truncate">
+                                  <div className="font-bold text-slate-900 dark:text-slate-100 truncate">
                                     {comp.trade_name}
                                   </div>
-                                  <div className="text-xs font-medium text-[#334155] dark:text-slate-400 truncate">
+                                  <div className="text-xs font-medium text-slate-700 dark:text-slate-300 truncate">
                                     {comp.document || comp.email || comp.name}
                                   </div>
                                 </div>
                               </div>
                             </td>
                             <td className="py-3.5 px-4">
-                              <div className="text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200">
+                              <div className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100">
                                 {SEGMENT_LABELS[comp.segment] || comp.segment}
                               </div>
-                              <div className="text-xs font-medium text-[#334155] dark:text-slate-400 tabular-nums">
+                              <div className="text-xs font-medium text-slate-700 dark:text-slate-300 tabular-nums">
                                 {comp.plan_name} · {comp.users_count}/{formatCompactLimit(comp.max_users)} usuários ·{' '}
                                 {comp.products_count} itens
                               </div>
@@ -1713,14 +1713,14 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                                 {comp.subscription_expires_at ? ` · até ${formatShortDate(comp.subscription_expires_at)}` : ''}
                               </div>
                             </td>
-                            <td className="py-3.5 px-4 text-xs font-mono font-medium text-[#334155] dark:text-slate-400">
+                            <td className="py-3.5 px-4 text-xs font-mono font-medium text-slate-700 dark:text-slate-300">
                               {formatDateTime(comp.last_access_at)}
                             </td>
                             <td className="py-3.5 px-4 text-right">
-                              <div className="font-mono tabular-nums font-bold text-[#0F172A] dark:text-slate-100">
+                              <div className="font-mono tabular-nums font-extrabold text-slate-900 dark:text-slate-100">
                                 {formatBRL(comp.total_revenue)}
                               </div>
-                              <div className="text-xs font-medium text-[#334155] dark:text-slate-400 tabular-nums">
+                              <div className="text-xs font-medium text-slate-700 dark:text-slate-300 tabular-nums">
                                 {comp.sales_count} vendas
                               </div>
                             </td>
@@ -1849,7 +1849,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="border-b border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60 text-xs font-bold uppercase tracking-wider text-[#334155] dark:text-slate-300">
+                      <tr className="border-b border-slate-200 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800/60 text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
                         <th className="py-3 px-5">Nome / Login</th>
                         <th className="py-3 px-4">Empresa</th>
                         <th className="py-3 px-4">Perfil</th>
@@ -1858,19 +1858,19 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                         <th className="py-3 px-5 text-right">Ações</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-sm">
+                    <tbody className="divide-y divide-slate-200 dark:divide-slate-700/80 text-sm">
                       {filteredUsers.map((u) => (
-                        <tr key={u.id} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40">
+                        <tr key={u.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                           <td className="py-3 px-5">
-                            <div className="font-bold text-[#0F172A] dark:text-slate-100">{u.name}</div>
-                            <div className="text-xs font-mono font-medium text-[#334155] dark:text-slate-400">
+                            <div className="font-bold text-slate-900 dark:text-slate-100">{u.name}</div>
+                            <div className="text-xs font-mono font-medium text-slate-700 dark:text-slate-300">
                               @{u.username}
                             </div>
                           </td>
-                          <td className="py-3 px-4 text-xs sm:text-sm font-semibold text-[#0F172A] dark:text-slate-200">
+                          <td className="py-3 px-4 text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100">
                             {u.company_name}
                           </td>
-                          <td className="py-3 px-4 text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-300 capitalize">
+                          <td className="py-3 px-4 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-300 capitalize">
                             {u.role}
                           </td>
                           <td className="py-3 px-4 text-xs sm:text-sm font-bold">
@@ -1878,7 +1878,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                               {u.active ? 'Ativo' : 'Inativo'}
                             </span>
                           </td>
-                          <td className="py-3 px-4 text-xs font-mono font-medium text-[#334155] dark:text-slate-400">
+                          <td className="py-3 px-4 text-xs font-mono font-medium text-slate-700 dark:text-slate-300">
                             {formatDateTime(u.last_login_at)}
                           </td>
                           <td className="py-3 px-5 text-right space-x-2">
@@ -2084,7 +2084,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                         value={invoiceSearch}
                         onChange={(e) => setInvoiceSearch(e.target.value)}
                         placeholder="Filtrar empresa, fatura ou MP..."
-                        className="pl-8 pr-3 py-1.5 text-xs font-medium text-[#0F172A] dark:text-slate-100 placeholder:text-slate-500 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                        className="pl-8 pr-3 py-1.5 text-xs font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-600 dark:placeholder:text-slate-400 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                       />
                     </div>
                     <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-200/80 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 self-start">
@@ -2116,7 +2116,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="border-b border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60 text-xs font-bold uppercase tracking-wider text-[#334155] dark:text-slate-300">
+                      <tr className="border-b border-slate-200 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800/60 text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
                         <th className="py-3 px-5">Criação / Pgto.</th>
                         <th className="py-3 px-4">Empresa / Fatura</th>
                         <th className="py-3 px-4">Plano / Método</th>
@@ -2125,10 +2125,10 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                         <th className="py-3 px-5">Status</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-xs sm:text-sm">
+                    <tbody className="divide-y divide-slate-200 dark:divide-slate-700/80 text-xs sm:text-sm">
                       {filteredInvoices.length === 0 ? (
                         <tr>
-                          <td colSpan={6} className="py-10 text-center text-sm font-medium text-[#334155] dark:text-slate-400">
+                          <td colSpan={6} className="py-10 text-center text-sm font-medium text-slate-700 dark:text-slate-300">
                             Nenhuma fatura encontrada para o filtro selecionado.
                           </td>
                         </tr>
@@ -2136,8 +2136,8 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                         filteredInvoices.map((inv) => {
                           const meta = MASTER_INVOICE_STATUS_META[inv.status] || MASTER_INVOICE_STATUS_META.pending;
                           return (
-                            <tr key={inv.id} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40">
-                              <td className="py-3 px-5 font-mono text-xs font-medium text-[#334155] dark:text-slate-400 whitespace-nowrap">
+                            <tr key={inv.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                              <td className="py-3 px-5 font-mono text-xs font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">
                                 <div>{formatDateTime(inv.created_at)}</div>
                                 {inv.status === 'approved' && inv.updated_at && inv.updated_at !== inv.created_at && (
                                   <div className="text-[11px] text-emerald-700 dark:text-emerald-400">
@@ -2146,31 +2146,31 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                                 )}
                               </td>
                               <td className="py-3 px-4">
-                                <div className="font-bold text-[#0F172A] dark:text-slate-100">{inv.company_name}</div>
-                                <div className="font-mono text-xs font-medium text-[#334155] dark:text-slate-400">
+                                <div className="font-bold text-slate-900 dark:text-slate-100">{inv.company_name}</div>
+                                <div className="font-mono text-xs font-medium text-slate-700 dark:text-slate-300">
                                   {inv.id}
                                   {inv.mp_payment_id ? ` · MP #${inv.mp_payment_id}` : ''}
                                 </div>
                               </td>
                               <td className="py-3 px-4">
-                                <div className="font-bold text-[#0F172A] dark:text-slate-200">{inv.plan_name}</div>
-                                <div className="text-xs font-medium text-[#334155] dark:text-slate-400">
+                                <div className="font-bold text-slate-900 dark:text-slate-100">{inv.plan_name}</div>
+                                <div className="text-xs font-medium text-slate-700 dark:text-slate-300">
                                   {MASTER_BILLING_LABELS[inv.billing_type] || inv.billing_type}
                                 </div>
                               </td>
-                              <td className="py-3 px-4 font-mono text-xs font-medium text-[#334155] dark:text-slate-400 whitespace-nowrap">
+                              <td className="py-3 px-4 font-mono text-xs font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">
                                 {inv.period_start && inv.period_end
                                   ? `${formatShortDate(inv.period_start)} → ${formatShortDate(inv.period_end)}`
                                   : '—'}
                               </td>
-                              <td className="py-3 px-4 text-right font-mono font-bold text-[#0F172A] dark:text-slate-100 tabular-nums whitespace-nowrap">
+                              <td className="py-3 px-4 text-right font-mono font-extrabold text-slate-900 dark:text-slate-100 tabular-nums whitespace-nowrap">
                                 {formatBRL(inv.amount)}
                               </td>
                               <td className="py-3 px-5 whitespace-nowrap">
                                 <span className={`inline-flex px-2.5 py-0.5 rounded border text-xs font-bold ${meta.cls}`}>
                                   {meta.label}
                                 </span>
-                                <div className="text-[11px] font-medium text-[#334155] dark:text-slate-400 mt-0.5">
+                                <div className="text-[11px] font-medium text-slate-700 dark:text-slate-300 mt-0.5">
                                   {inv.firestore_synced ? 'Firestore OK' : 'Aguard. sync'}
                                 </div>
                               </td>
@@ -2245,7 +2245,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                     value={teamSearch}
                     onChange={(e) => setTeamSearch(e.target.value)}
                     placeholder="Buscar membro por nome, e-mail ou função..."
-                    className="w-full pl-9 pr-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 placeholder:text-slate-500 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    className="w-full pl-9 pr-3 py-2 text-sm font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-600 dark:placeholder:text-slate-400 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -2283,7 +2283,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="border-b border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60 text-xs font-bold uppercase tracking-wider text-[#334155] dark:text-slate-300">
+                      <tr className="border-b border-slate-200 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800/60 text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
                         <th className="py-3 px-5">Membro / E-mail</th>
                         <th className="py-3 px-4">Função</th>
                         <th className="py-3 px-4">Permissões</th>
@@ -2292,10 +2292,10 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                         <th className="py-3 px-5 text-right">Ações</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-sm">
+                    <tbody className="divide-y divide-slate-200 dark:divide-slate-700/80 text-sm">
                       {filteredTeamMembers.length === 0 ? (
                         <tr>
-                          <td colSpan={6} className="py-10 text-center text-sm font-medium text-[#334155] dark:text-slate-400">
+                          <td colSpan={6} className="py-10 text-center text-sm font-medium text-slate-700 dark:text-slate-300">
                             {safeTeamMembers.length === 0
                               ? 'Nenhum membro cadastrado na equipe interna ainda. Clique em "Novo Membro" para adicionar.'
                               : 'Nenhum membro encontrado com os filtros selecionados.'}
@@ -2307,17 +2307,17 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                           const enabledCount = Object.values(member.permissions).filter(Boolean).length;
                           const isSelf = activeTeamMember?.id === member.id;
                           return (
-                            <tr key={member.id} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40">
+                            <tr key={member.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                               <td className="py-3.5 px-5">
                                 <div className="flex items-center gap-2">
-                                  <span className="font-bold text-[#0F172A] dark:text-slate-100">{member.name}</span>
+                                  <span className="font-bold text-slate-900 dark:text-slate-100">{member.name}</span>
                                   {isSelf && (
-                                    <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-[#334155] dark:text-slate-300">
+                                    <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-700 dark:text-slate-300">
                                       Você
                                     </span>
                                   )}
                                 </div>
-                                <div className="text-xs font-mono font-medium text-[#334155] dark:text-slate-400">
+                                <div className="text-xs font-mono font-medium text-slate-700 dark:text-slate-300">
                                   {member.email}
                                 </div>
                               </td>
@@ -2326,8 +2326,8 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                                   {roleMeta.label}
                                 </span>
                               </td>
-                              <td className="py-3.5 px-4 text-xs font-medium text-[#334155] dark:text-slate-300">
-                                <span className="font-bold text-[#0F172A] dark:text-slate-100 tabular-nums">
+                              <td className="py-3.5 px-4 text-xs font-medium text-slate-700 dark:text-slate-300">
+                                <span className="font-bold text-slate-900 dark:text-slate-100 tabular-nums">
                                   {enabledCount}
                                 </span>{' '}
                                 de {TEAM_PERMISSION_ITEMS.length} permissões
@@ -2343,7 +2343,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                                   {member.active ? 'Ativo' : 'Inativo'}
                                 </span>
                               </td>
-                              <td className="py-3.5 px-4 text-xs font-mono font-medium text-[#334155] dark:text-slate-400 whitespace-nowrap">
+                              <td className="py-3.5 px-4 text-xs font-mono font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">
                                 {formatDateTime(member.last_login_at)}
                               </td>
                               <td className="py-3.5 px-5">
@@ -2494,7 +2494,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60 text-xs font-bold uppercase tracking-wider text-[#334155] dark:text-slate-300">
+                    <tr className="border-b border-slate-200 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800/60 text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
                       <th className="py-3 px-5">Data / Hora</th>
                       <th className="py-3 px-4">Empresa</th>
                       <th className="py-3 px-4">Responsável</th>
@@ -2502,20 +2502,20 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                       <th className="py-3 px-5">Detalhes</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-xs sm:text-sm">
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-700/80 text-xs sm:text-sm">
                     {safeAuditLogs.map((log) => (
-                      <tr key={log.id} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40">
-                        <td className="py-3 px-5 font-mono text-xs font-medium text-[#334155] dark:text-slate-400 whitespace-nowrap">
+                      <tr key={log.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                        <td className="py-3 px-5 font-mono text-xs font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">
                           {formatDateTime(log.created_at)}
                         </td>
-                        <td className="py-3 px-4 font-bold text-[#0F172A] dark:text-slate-100">
+                        <td className="py-3 px-4 font-bold text-slate-900 dark:text-slate-100">
                           {log.company_name || 'Plataforma Master'}
                         </td>
-                        <td className="py-3 px-4 font-medium text-[#0F172A] dark:text-slate-200">
-                          {log.actor_name} <span className="text-[#334155] dark:text-slate-400">· {log.actor_role}</span>
+                        <td className="py-3 px-4 font-medium text-slate-900 dark:text-slate-100">
+                          {log.actor_name} <span className="text-slate-700 dark:text-slate-300">· {log.actor_role}</span>
                         </td>
-                        <td className="py-3 px-4 font-bold text-[#0F172A] dark:text-slate-100">{log.action}</td>
-                        <td className="py-3 px-5 font-medium text-[#334155] dark:text-slate-300">{log.details}</td>
+                        <td className="py-3 px-4 font-bold text-slate-900 dark:text-slate-100">{log.action}</td>
+                        <td className="py-3 px-5 font-medium text-slate-700 dark:text-slate-300">{log.details}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -2832,7 +2832,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                   maxLength={1000}
                   rows={2}
                   placeholder="Ex.: Cliente veio por indicação, cortesia combinada de 30 dias..."
-                  className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 placeholder:text-slate-400 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600 resize-none"
+                  className="w-full px-3 py-2 text-sm font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-600 dark:placeholder:text-slate-400 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600 resize-none"
                 />
               </div>
 

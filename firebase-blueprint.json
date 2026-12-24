@@ -71,12 +71,19 @@
           "enum": [
             "variedades",
             "supermercado",
+            "mercadinho",
             "acougue",
+            "casa_de_carnes",
             "farmacia",
+            "drogaria",
             "vestuario",
+            "calcados",
             "restaurante",
+            "lanchonete",
             "padaria",
+            "confeitaria",
             "eletronicos",
+            "assistencia_tecnica",
             "servicos"
           ],
           "description": "Segmento comercial da empresa."

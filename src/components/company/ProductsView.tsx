@@ -119,7 +119,10 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
     setBarcode('');
     setCategoryId(preserveDefaults?.keepCategoryId ?? categories[0]?.id ?? '');
     setItemType(preserveDefaults?.keepItemType ?? 'product');
-    setUnit(preserveDefaults?.keepUnit ?? (company.segment === 'acougue' ? 'KG' : 'UN'));
+    setUnit(
+      preserveDefaults?.keepUnit ??
+        (company.segment === 'acougue' || company.segment === 'casa_de_carnes' ? 'KG' : 'UN')
+    );
     setCostPrice(0);
     setSalePrice(0);
     setStockQty(0);
@@ -509,7 +512,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60 text-xs font-bold uppercase tracking-wider text-[#334155] dark:text-slate-300">
+              <tr className="border-b border-slate-200 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800/60 text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
                 <th className="py-3 px-5">Item / Código</th>
                 <th className="py-3 px-4">Categoria</th>
                 <th className="py-3 px-4">Tipo</th>
@@ -519,49 +522,49 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                 <th className="py-3 px-5 text-right">Ações</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-sm">
+            <tbody className="divide-y divide-slate-200 dark:divide-slate-700/80 text-sm">
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-sm font-medium text-[#334155] dark:text-slate-400">
+                  <td colSpan={7} className="py-8 text-center text-sm font-medium text-slate-700 dark:text-slate-300">
                     Carregando catálogo...
                   </td>
                 </tr>
               ) : filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-sm font-medium text-[#334155] dark:text-slate-400">
+                  <td colSpan={7} className="py-8 text-center text-sm font-medium text-slate-700 dark:text-slate-300">
                     Nenhum produto ou serviço cadastrado.
                   </td>
                 </tr>
               ) : (
                 filtered.map((p) => (
-                  <tr key={p.id} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40">
+                  <tr key={p.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                     <td className="py-3 px-5">
-                      <div className="font-bold text-[#0F172A] dark:text-slate-100">{p.name}</div>
-                      <div className="text-xs font-mono font-medium text-[#334155] dark:text-slate-400">
+                      <div className="font-bold text-slate-900 dark:text-slate-100">{p.name}</div>
+                      <div className="text-xs font-mono font-medium text-slate-700 dark:text-slate-300">
                         {p.sku} {p.barcode ? `· EAN ${p.barcode}` : ''}
                       </div>
                     </td>
-                    <td className="py-3 px-4 text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-300">
+                    <td className="py-3 px-4 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-300">
                       {p.category_name || 'Sem categoria'}
                     </td>
-                    <td className="py-3 px-4 text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-300">
+                    <td className="py-3 px-4 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-300">
                       {p.item_type === 'service' ? 'Serviço' : `Produto (${p.unit})`}
                     </td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400">
+                    <td className="py-3 px-4 text-right font-mono tabular-nums text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-300">
                       {formatBRL(p.cost_price)}
                     </td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums font-extrabold text-[#0F172A] dark:text-slate-100">
+                    <td className="py-3 px-4 text-right font-mono tabular-nums font-extrabold text-slate-900 dark:text-slate-100">
                       {formatBRL(p.sale_price)}
                     </td>
                     <td className="py-3 px-4 text-right font-mono tabular-nums text-xs sm:text-sm font-semibold">
                       {p.item_type === 'service' ? (
-                        <span className="text-[#334155] dark:text-slate-400">—</span>
+                        <span className="text-slate-700 dark:text-slate-300">—</span>
                       ) : (
                         <span
                           className={
                             p.stock_qty <= p.min_stock
                               ? 'text-amber-700 dark:text-amber-400 font-bold'
-                              : 'text-[#0F172A] dark:text-slate-100'
+                              : 'text-slate-900 dark:text-slate-100'
                           }
                         >
                           {p.stock_qty} {p.unit}

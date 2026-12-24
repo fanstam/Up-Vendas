@@ -330,7 +330,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const floatingWhatsAppUrl = COMMERCIAL_WHATSAPP_SUPPORT_URL;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-slate-950 text-[#0F172A] dark:text-slate-100 transition-colors">
+    <div className="min-h-screen flex flex-col bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
       {/* 3-Zone Top Bar */}
       <header className="sticky top-0 z-30 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xs">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-6">
@@ -549,24 +549,24 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       Usuário de acesso
                     </label>
                     <div className="relative">
-                      <User className="w-4 h-4 text-slate-500 dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <User className="w-4 h-4 text-slate-600 dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                       <input
                         type="text"
                         required
                         value={username}
                         onChange={(e) => setUsername(e.target.value)}
                         placeholder="ex: mercado.admin"
-                        className="w-full pl-9 pr-3 py-2.5 text-base sm:text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 text-[#0F172A] dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600"
+                        className="w-full pl-9 pr-3 py-2.5 text-base sm:text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600"
                       />
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-sm font-semibold text-[#0F172A] dark:text-slate-200 mb-1.5">
+                    <label className="block text-sm font-semibold text-slate-900 dark:text-slate-200 mb-1.5">
                       Senha
                     </label>
                     <div className="relative">
-                      <Lock className="w-4 h-4 text-slate-500 dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <Lock className="w-4 h-4 text-slate-600 dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                       <input
                         type="password"
                         required
@@ -854,14 +854,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                           key={feat.label}
                           className={`flex items-start gap-2.5 ${
                             feat.included
-                              ? 'text-[#0F172A] dark:text-slate-100 font-medium'
-                              : 'text-slate-500 dark:text-slate-500 line-through'
+                              ? 'text-slate-900 dark:text-slate-100 font-medium'
+                              : 'text-slate-600 dark:text-slate-500 line-through'
                           }`}
                         >
                           {feat.included ? (
                             <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                           ) : (
-                            <X className="w-4 h-4 text-slate-400 dark:text-slate-600 shrink-0 mt-0.5" />
+                            <X className="w-4 h-4 text-slate-500 dark:text-slate-600 shrink-0 mt-0.5" />
                           )}
                           <span>{feat.label}</span>
                         </li>

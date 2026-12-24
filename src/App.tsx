@@ -251,7 +251,7 @@ export default function App() {
 
   if (restoringSession) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-[#F8FAFC] dark:bg-slate-950 text-[#334155] dark:text-slate-300 text-base font-medium">
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-slate-100 dark:bg-slate-950 text-slate-700 dark:text-slate-300 text-base font-medium">
         <img
           src="/logo.jpg"
           alt="Up Vendas"

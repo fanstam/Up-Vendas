@@ -539,12 +539,23 @@ export const FULL_PERMISSIONS: UserPermissions = {
 export function defaultNicheForSegment(segment: BusinessSegment): NicheSettings {
   return {
     allow_decimal_qty:
-      segment === 'acougue' || segment === 'supermercado' || segment === 'padaria' || segment === 'restaurante',
+      segment === 'acougue' ||
+      segment === 'casa_de_carnes' ||
+      segment === 'supermercado' ||
+      segment === 'mercadinho' ||
+      segment === 'padaria' ||
+      segment === 'confeitaria' ||
+      segment === 'restaurante' ||
+      segment === 'lanchonete',
     require_open_register: true,
-    track_expiry_batch: segment === 'farmacia' || segment === 'supermercado',
-    track_size_color: segment === 'vestuario',
-    track_warranty_serial: segment === 'eletronicos',
-    enable_table_reference: segment === 'restaurante',
+    track_expiry_batch:
+      segment === 'farmacia' ||
+      segment === 'drogaria' ||
+      segment === 'supermercado' ||
+      segment === 'mercadinho',
+    track_size_color: segment === 'vestuario' || segment === 'calcados',
+    track_warranty_serial: segment === 'eletronicos' || segment === 'assistencia_tecnica',
+    enable_table_reference: segment === 'restaurante' || segment === 'lanchonete',
     default_tax_note: 'Documento sem valor fiscal · Controle interno PDV',
   };
 }

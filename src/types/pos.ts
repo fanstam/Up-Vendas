@@ -1,12 +1,19 @@
 export type BusinessSegment =
   | 'supermercado'
+  | 'mercadinho'
   | 'variedades'
   | 'acougue'
+  | 'casa_de_carnes'
   | 'farmacia'
+  | 'drogaria'
   | 'vestuario'
+  | 'calcados'
   | 'restaurante'
+  | 'lanchonete'
   | 'padaria'
+  | 'confeitaria'
   | 'eletronicos'
+  | 'assistencia_tecnica'
   | 'servicos';
 
 export type CompanyStatus = 'active' | 'suspended' | 'blocked';
@@ -474,33 +481,50 @@ export interface MpReturnContext {
 }
 
 export const SEGMENT_LABELS: Record<BusinessSegment, string> = {
-  supermercado: 'Supermercado / Mercadinho',
+  supermercado: 'Supermercado',
+  mercadinho: 'Mercadinho',
   variedades: 'Loja de Variedades',
-  acougue: 'Açougue e Casa de Carnes',
-  farmacia: 'Farmácia e Drogaria',
-  vestuario: 'Loja de Roupas e Calçados',
-  restaurante: 'Restaurante e Lanchonete',
-  padaria: 'Padaria e Confeitaria',
-  eletronicos: 'Eletrônicos e Assistência',
+  acougue: 'Açougue',
+  casa_de_carnes: 'Casa de Carnes',
+  farmacia: 'Farmácia',
+  drogaria: 'Drogaria',
+  vestuario: 'Loja de Roupas',
+  calcados: 'Loja de Calçados',
+  restaurante: 'Restaurante',
+  lanchonete: 'Lanchonete',
+  padaria: 'Padaria',
+  confeitaria: 'Confeitaria',
+  eletronicos: 'Eletrônicos',
+  assistencia_tecnica: 'Assistência Técnica',
   servicos: 'Prestação de Serviços',
 };
 
 export const CLASSIC_POS_SEGMENTS: readonly BusinessSegment[] = [
   'supermercado',
+  'mercadinho',
   'farmacia',
+  'drogaria',
   'acougue',
+  'casa_de_carnes',
   'variedades',
   'restaurante',
+  'lanchonete',
   'padaria',
+  'confeitaria',
 ];
 
 export const DEFAULT_CATEGORIES_BY_SEGMENT: Partial<Record<BusinessSegment, readonly string[]>> = {
   supermercado: ['Bebidas', 'Hortifruti', 'Mercearia', 'Limpeza', 'Higiene', 'Diversos'],
+  mercadinho: ['Bebidas', 'Hortifruti', 'Mercearia', 'Limpeza', 'Higiene', 'Diversos'],
   farmacia: ['Medicamentos', 'Genéricos', 'Higiene', 'Perfumaria', 'Vitaminas', 'Diversos'],
+  drogaria: ['Medicamentos', 'Genéricos', 'Higiene', 'Perfumaria', 'Vitaminas', 'Diversos'],
   acougue: ['Bovinos', 'Suínos', 'Aves', 'Embutidos', 'Churrasco', 'Temperos'],
+  casa_de_carnes: ['Bovinos', 'Suínos', 'Aves', 'Embutidos', 'Churrasco', 'Temperos'],
   variedades: ['Utilidades', 'Papelaria', 'Brinquedos', 'Acessórios', 'Presentes', 'Diversos'],
   restaurante: ['Lanches', 'Pratos', 'Bebidas', 'Sobremesas', 'Combos', 'Diversos'],
+  lanchonete: ['Lanches', 'Pratos', 'Bebidas', 'Sobremesas', 'Combos', 'Diversos'],
   padaria: ['Pães', 'Bolos', 'Salgados', 'Confeitaria', 'Bebidas', 'Diversos'],
+  confeitaria: ['Bolos', 'Doces', 'Tortas', 'Salgados', 'Bebidas', 'Diversos'],
 };
 
 export const DEFAULT_SIDEBAR_ORDER: SidebarConfigItem[] = [

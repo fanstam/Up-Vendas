@@ -1301,7 +1301,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Passe o leitor de código de barras ou digite nome / código (Enter adiciona · F2 foca)"
-                className="w-full h-12 sm:h-14 pl-12 pr-14 rounded-xl border-2 border-[#0B4A60]/35 dark:border-cyan-500/40 bg-white dark:bg-slate-900 text-base sm:text-lg font-bold text-[#0F172A] dark:text-white placeholder:font-medium placeholder:text-slate-400 shadow-xs focus:outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/30"
+                className="w-full h-12 sm:h-14 pl-12 pr-14 rounded-xl border-2 border-[#0B4A60]/35 dark:border-cyan-500/40 bg-white dark:bg-slate-900 text-base sm:text-lg font-bold text-slate-900 dark:text-white placeholder:font-medium placeholder:text-slate-600 dark:placeholder:text-slate-400 shadow-xs focus:outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/30"
               />
               <kbd className="hidden sm:inline-block absolute right-3.5 top-1/2 -translate-y-1/2 px-2 py-0.5 rounded border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 font-mono text-xs font-bold text-[#334155] dark:text-slate-300 pointer-events-none">
                 F2
@@ -1599,10 +1599,10 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
                                   : 'bg-white dark:bg-slate-900 hover:bg-slate-100/80 dark:hover:bg-slate-800/60'
                           }`}
                         >
-                          <td className="py-2.5 px-2.5 text-[11px] font-bold text-[#334155] dark:text-slate-400 truncate max-w-[112px]">
+                          <td className="py-2.5 px-2.5 text-[11px] font-bold text-slate-700 dark:text-slate-300 truncate max-w-[112px]">
                             {item.product.barcode || item.product.sku || String(idx + 1).padStart(3, '0')}
                           </td>
-                          <td className="py-2.5 px-2.5 font-sans font-bold text-[#0F172A] dark:text-slate-100">
+                          <td className="py-2.5 px-2.5 font-sans font-bold text-slate-900 dark:text-slate-100">
                             <div className="line-clamp-1">{item.product.name}</div>
                           </td>
                           <td className="py-2 px-2 text-center" onClick={(e) => e.stopPropagation()}>
@@ -1688,24 +1688,24 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
                   <button
                     type="button"
                     onClick={() => updateItemQty(selectedCartItem.product.id, selectedCartItem.quantity - 1)}
-                    className="px-2 py-0.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-bold cursor-pointer"
+                    className="px-2 py-0.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 font-bold cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800"
                   >
                     −
                   </button>
                   <button
                     type="button"
                     onClick={() => updateItemQty(selectedCartItem.product.id, selectedCartItem.quantity + 1)}
-                    className="px-2 py-0.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-bold cursor-pointer"
+                    className="px-2 py-0.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 font-bold cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800"
                   >
                     +
                   </button>
                 </div>
               ) : (
-                <span className="font-medium text-[#334155] dark:text-slate-400">
+                <span className="font-medium text-slate-700 dark:text-slate-300">
                   Clique em um item do cupom para editar a quantidade ou excluir.
                 </span>
               )}
-              <div className="font-mono font-bold text-[#0F172A] dark:text-slate-200 tabular-nums whitespace-nowrap">
+              <div className="font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums whitespace-nowrap">
                 Subtotal: {formatBRL(subtotal)}
               </div>
             </div>
@@ -2294,7 +2294,9 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
           {/* Table/Comanda & Preparation Notes */}
           <div>
             <label className="block text-xs font-bold text-[#334155] dark:text-slate-300 mb-1">
-              {company.niche_settings.enable_table_reference || company.segment === 'restaurante'
+              {company.niche_settings.enable_table_reference ||
+              company.segment === 'restaurante' ||
+              company.segment === 'lanchonete'
                 ? 'Mesa / Comanda e Observação de Preparo'
                 : 'Observação do Pedido (opcional)'}
             </label>
@@ -2304,7 +2306,9 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder={
-                company.niche_settings.enable_table_reference || company.segment === 'restaurante'
+                company.niche_settings.enable_table_reference ||
+                company.segment === 'restaurante' ||
+                company.segment === 'lanchonete'
                   ? 'Ex.: Mesa 07 · Sem cebola · Molho à parte'
                   : 'Ex.: Observação para o cupom...'
               }

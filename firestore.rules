@@ -151,8 +151,10 @@ service cloud.firestore {
         data.razaoSocial is string && data.razaoSocial.size() <= 160 &&
         data.documento is string && data.documento.size() <= 32 &&
         data.segmento in [
-          'variedades', 'supermercado', 'acougue', 'farmacia',
-          'vestuario', 'restaurante', 'padaria', 'eletronicos', 'servicos'
+          'variedades', 'supermercado', 'mercadinho', 'acougue', 'casa_de_carnes',
+          'farmacia', 'drogaria', 'vestuario', 'calcados', 'restaurante',
+          'lanchonete', 'padaria', 'confeitaria', 'eletronicos',
+          'assistencia_tecnica', 'servicos'
         ] &&
         data.status in ['active', 'suspended', 'blocked'] &&
         isValidId(data.planoId) &&

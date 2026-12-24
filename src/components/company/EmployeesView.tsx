@@ -319,7 +319,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60 text-xs font-bold uppercase tracking-wider text-[#334155] dark:text-slate-300">
+              <tr className="border-b border-slate-200 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800/60 text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
                 <th className="py-3 px-5">Nome / Login</th>
                 <th className="py-3 px-4">Função</th>
                 <th className="py-3 px-4">Status</th>
@@ -327,23 +327,23 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                 <th className="py-3 px-5 text-right">Ações</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-sm">
+            <tbody className="divide-y divide-slate-200 dark:divide-slate-700/80 text-sm">
               {loading ? (
                 <tr>
-                  <td colSpan={5} className="py-8 text-center text-sm font-medium text-[#334155] dark:text-slate-400">
+                  <td colSpan={5} className="py-8 text-center text-sm font-medium text-slate-700 dark:text-slate-300">
                     Carregando...
                   </td>
                 </tr>
               ) : (
                 employees.map((u) => (
-                  <tr key={u.id} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40">
+                  <tr key={u.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                     <td className="py-3 px-5">
-                      <div className="font-bold text-[#0F172A] dark:text-slate-100">{u.name}</div>
-                      <div className="text-xs font-mono font-medium text-[#334155] dark:text-slate-400">
+                      <div className="font-bold text-slate-900 dark:text-slate-100">{u.name}</div>
+                      <div className="text-xs font-mono font-medium text-slate-700 dark:text-slate-300">
                         @{u.username}
                       </div>
                     </td>
-                    <td className="py-3 px-4 text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-300">
+                    <td className="py-3 px-4 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-300">
                       {ROLE_LABELS[u.role]}
                     </td>
                     <td className="py-3 px-4 text-xs sm:text-sm font-bold">
@@ -351,7 +351,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                         {u.active ? 'Ativo' : 'Desativado'}
                       </span>
                     </td>
-                    <td className="py-3 px-4 text-xs font-mono font-medium text-[#334155] dark:text-slate-400">
+                    <td className="py-3 px-4 text-xs font-mono font-medium text-slate-700 dark:text-slate-300">
                       {formatDateTime(u.last_login_at)}
                     </td>
                     <td className="py-3 px-5 text-right space-x-1.5">
@@ -450,7 +450,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
                       placeholder="ex: maria.caixa"
-                      className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 placeholder:text-slate-500 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      className="w-full px-3 py-2 text-sm font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-600 dark:placeholder:text-slate-400 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
                     />
                   </div>
                 )}

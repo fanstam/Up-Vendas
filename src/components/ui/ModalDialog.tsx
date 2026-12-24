@@ -82,11 +82,11 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
       }}
     >
       <div
-        className={`${SIZE_CLASSES[size]} flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-[#0F172A] dark:text-slate-100 shadow-2xl animate-modal-panel ${panelPrintCls}`}
+        className={`${SIZE_CLASSES[size]} flex flex-col rounded-xl border border-slate-300/80 dark:border-slate-700/80 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-2xl animate-modal-panel ${panelPrintCls}`}
       >
         {(title || onClose) && (
           <div
-            className={`px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3 shrink-0 ${
+            className={`px-5 py-4 border-b border-slate-200 dark:border-slate-700/80 flex items-start justify-between gap-3 shrink-0 ${
               printFullscreen ? 'no-print' : ''
             }`}
           >
@@ -94,12 +94,12 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
               {icon && <div className="shrink-0 mt-0.5">{icon}</div>}
               <div className="min-w-0">
                 {title && (
-                  <h3 className="font-display text-base sm:text-lg font-extrabold text-[#0F172A] dark:text-slate-100 leading-snug">
+                  <h3 className="font-display text-base sm:text-lg font-extrabold text-slate-900 dark:text-slate-100 leading-snug">
                     {title}
                   </h3>
                 )}
                 {subtitle && (
-                  <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400 mt-0.5 leading-relaxed">
+                  <p className="text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-300 mt-0.5 leading-relaxed">
                     {subtitle}
                   </p>
                 )}
@@ -113,7 +113,7 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
                   disabled={disableClose}
                   onClick={onClose}
                   aria-label="Fechar janela"
-                  className="p-1.5 rounded-lg text-[#334155] dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="p-1.5 rounded-lg text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -132,7 +132,7 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
 
         {footer && (
           <div
-            className={`px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60 rounded-b-xl flex flex-wrap items-center justify-end gap-2.5 shrink-0 ${
+            className={`px-5 py-3.5 border-t border-slate-200 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-950/60 rounded-b-xl flex flex-wrap items-center justify-end gap-2.5 shrink-0 ${
               printFullscreen ? 'no-print' : ''
             }`}
           >

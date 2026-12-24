@@ -173,18 +173,21 @@ async function isReservedMasterEmail(email: string): Promise<boolean> {
 function defaultCategoriesForSegment(segment: BusinessSegment): Array<{ name: string; type: 'product' | 'service'; color: string }> {
   switch (segment) {
     case 'supermercado':
+    case 'mercadinho':
       return [
         { name: 'Mercearia', type: 'product', color: '#0f766e' },
         { name: 'Bebidas', type: 'product', color: '#0284c7' },
         { name: 'Hortifruti', type: 'product', color: '#16a34a' },
       ];
     case 'acougue':
+    case 'casa_de_carnes':
       return [
         { name: 'Bovinos', type: 'product', color: '#dc2626' },
         { name: 'Suínos e Aves', type: 'product', color: '#d97706' },
         { name: 'Embutidos e Churrasco', type: 'product', color: '#7c3aed' },
       ];
     case 'farmacia':
+    case 'drogaria':
       return [
         { name: 'Medicamentos', type: 'product', color: '#2563eb' },
         { name: 'Higiene e Beleza', type: 'product', color: '#0d9488' },
@@ -194,9 +197,16 @@ function defaultCategoriesForSegment(segment: BusinessSegment): Array<{ name: st
       return [
         { name: 'Moda Feminina', type: 'product', color: '#db2777' },
         { name: 'Moda Masculina', type: 'product', color: '#1d4ed8' },
-        { name: 'Calçados e Acessórios', type: 'product', color: '#0f766e' },
+        { name: 'Acessórios', type: 'product', color: '#0f766e' },
+      ];
+    case 'calcados':
+      return [
+        { name: 'Calçados Femininos', type: 'product', color: '#db2777' },
+        { name: 'Calçados Masculinos', type: 'product', color: '#1d4ed8' },
+        { name: 'Calçados Infantis', type: 'product', color: '#0f766e' },
       ];
     case 'restaurante':
+    case 'lanchonete':
       return [
         { name: 'Pratos e Lanches', type: 'product', color: '#d97706' },
         { name: 'Bebidas', type: 'product', color: '#0284c7' },
@@ -209,11 +219,24 @@ function defaultCategoriesForSegment(segment: BusinessSegment): Array<{ name: st
         { name: 'Salgados', type: 'product', color: '#ea580c' },
         { name: 'Bebidas', type: 'product', color: '#0284c7' },
       ];
+    case 'confeitaria':
+      return [
+        { name: 'Bolos', type: 'product', color: '#db2777' },
+        { name: 'Doces', type: 'product', color: '#d97706' },
+        { name: 'Tortas', type: 'product', color: '#ea580c' },
+        { name: 'Bebidas', type: 'product', color: '#0284c7' },
+      ];
     case 'eletronicos':
       return [
         { name: 'Smartphones e Tablets', type: 'product', color: '#2563eb' },
         { name: 'Acessórios e Cabos', type: 'product', color: '#0f766e' },
+        { name: 'Eletrônicos', type: 'product', color: '#475569' },
+      ];
+    case 'assistencia_tecnica':
+      return [
         { name: 'Assistência Técnica', type: 'service', color: '#7c3aed' },
+        { name: 'Peças e Componentes', type: 'product', color: '#2563eb' },
+        { name: 'Acessórios', type: 'product', color: '#0f766e' },
       ];
     case 'servicos':
       return [

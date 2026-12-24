@@ -71,7 +71,7 @@ export const LegalPoliciesModal: React.FC<LegalPoliciesModalProps> = ({
         </div>
 
         {/* Navigation Tabs */}
-        <div className="px-6 py-3 border-b border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60 flex flex-wrap gap-2 shrink-0">
+        <div className="px-6 py-3 border-b border-slate-200 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-950/60 flex flex-wrap gap-2 shrink-0">
           {LEGAL_POLICIES.map((doc) => {
             const active = doc.id === activeTab;
             return (
@@ -82,7 +82,7 @@ export const LegalPoliciesModal: React.FC<LegalPoliciesModalProps> = ({
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                   active
                     ? 'bg-emerald-600 text-white'
-                    : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[#334155] dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    : 'bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800'
                 }`}
               >
                 {POLICY_ICONS[doc.id]}
@@ -94,9 +94,9 @@ export const LegalPoliciesModal: React.FC<LegalPoliciesModalProps> = ({
 
         {/* Document Content */}
         <div className="flex-1 overflow-y-auto p-6 space-y-5">
-          <div className="p-4 rounded-lg border border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm">
-            <p className="text-[#334155] dark:text-slate-300 leading-relaxed">{currentDoc.summary}</p>
-            <span className="font-mono text-xs text-[#334155] dark:text-slate-400 whitespace-nowrap shrink-0">
+          <div className="p-4 rounded-lg border border-slate-200 dark:border-slate-700/80 bg-slate-100/80 dark:bg-slate-950 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm">
+            <p className="text-slate-700 dark:text-slate-300 leading-relaxed">{currentDoc.summary}</p>
+            <span className="font-mono text-xs font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap shrink-0">
               Atualizado em {currentDoc.updatedAt}
             </span>
           </div>
@@ -118,8 +118,8 @@ export const LegalPoliciesModal: React.FC<LegalPoliciesModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-3.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4 bg-[#F8FAFC] dark:bg-slate-950/60 text-xs sm:text-sm shrink-0">
-          <span className="text-[#334155] dark:text-slate-300 font-medium">
+        <div className="px-6 py-3.5 border-t border-slate-200 dark:border-slate-700/80 flex items-center justify-between gap-4 bg-slate-100 dark:bg-slate-950/60 text-xs sm:text-sm shrink-0">
+          <span className="text-slate-700 dark:text-slate-300 font-medium">
             Dúvidas ou solicitações LGPD: suporte WhatsApp +55 (92) 99516-2483
           </span>
           <button
