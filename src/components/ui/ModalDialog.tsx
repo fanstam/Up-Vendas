@@ -1,7 +1,7 @@
 import { X } from 'lucide-react';
 import React, { useEffect } from 'react';
 
-export type ModalSize = 'sm' | 'md' | 'lg' | 'xl' | '2xl';
+export type ModalSize = 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '5xl';
 
 interface ModalDialogProps {
   open: boolean;
@@ -19,11 +19,12 @@ interface ModalDialogProps {
 }
 
 const SIZE_CLASSES: Record<ModalSize, string> = {
-  sm: 'max-w-sm',
-  md: 'max-w-md',
-  lg: 'max-w-lg',
-  xl: 'max-w-xl',
-  '2xl': 'max-w-2xl',
+  sm: 'w-full max-w-sm max-h-[92vh]',
+  md: 'w-full max-w-md max-h-[92vh]',
+  lg: 'w-full max-w-lg max-h-[92vh]',
+  xl: 'w-full max-w-xl max-h-[92vh]',
+  '2xl': 'w-full max-w-2xl max-h-[92vh]',
+  '5xl': 'w-[95vw] max-w-5xl max-h-[90vh]',
 };
 
 export const ModalDialog: React.FC<ModalDialogProps> = ({
@@ -81,7 +82,7 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
       }}
     >
       <div
-        className={`w-full ${SIZE_CLASSES[size]} max-h-[92vh] flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-[#0F172A] dark:text-slate-100 shadow-2xl animate-modal-panel ${panelPrintCls}`}
+        className={`${SIZE_CLASSES[size]} flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-[#0F172A] dark:text-slate-100 shadow-2xl animate-modal-panel ${panelPrintCls}`}
       >
         {(title || onClose) && (
           <div

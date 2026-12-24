@@ -647,7 +647,7 @@ export const CashRegisterView: React.FC<CashRegisterViewProps> = ({ company, cur
             setCloseStep('form');
           }}
           disableClose={submitting}
-          size="2xl"
+          size="5xl"
           icon={<ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />}
           title={
             closeStep === 'confirm'
@@ -703,7 +703,7 @@ export const CashRegisterView: React.FC<CashRegisterViewProps> = ({ company, cur
           }
         >
           {register && closeStep === 'form' && (
-            <form id="close-cash-register-form" onSubmit={handleAdvanceToCloseConfirm} className="space-y-4">
+            <form id="close-cash-register-form" onSubmit={handleAdvanceToCloseConfirm} className="space-y-5">
               {/* Current Register Summary */}
               {!isStrictBlindOperator ? (
                 <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/70 space-y-3">
@@ -739,50 +739,50 @@ export const CashRegisterView: React.FC<CashRegisterViewProps> = ({ company, cur
                   </div>
 
                   {!blindMode ? (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
-                      <div className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-                        <div className="text-[#334155] dark:text-slate-400 font-semibold">Total Vendido</div>
-                        <div className="mt-0.5 font-mono font-extrabold text-sm text-[#0F172A] dark:text-slate-100 tabular-nums">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-3 gap-3 text-xs">
+                      <div className="min-w-0 p-3 sm:p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                        <div className="text-[#334155] dark:text-slate-400 font-semibold leading-snug">Total Vendido</div>
+                        <div className="mt-1 font-mono font-extrabold text-sm sm:text-base text-[#0F172A] dark:text-slate-100 tabular-nums whitespace-nowrap">
                           {formatBRL(activeTotalSold)}
                         </div>
                       </div>
-                      <div className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-                        <div className="text-[#334155] dark:text-slate-400 font-semibold">Valor em Dinheiro (Gaveta)</div>
+                      <div className="min-w-0 p-3 sm:p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                        <div className="text-[#334155] dark:text-slate-400 font-semibold leading-snug">Valor em Dinheiro (Gaveta)</div>
                         <div
-                          className="mt-0.5 font-mono font-extrabold text-sm tabular-nums"
+                          className="mt-1 font-mono font-extrabold text-sm sm:text-base tabular-nums whitespace-nowrap"
                           style={{ color: company.theme_color }}
                         >
                           {formatBRL(register.expected_amount)}
                         </div>
                       </div>
-                      <div className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-                        <div className="text-[#334155] dark:text-slate-400 font-semibold">Vendas em Dinheiro</div>
-                        <div className="mt-0.5 font-mono font-bold text-sm text-[#0F172A] dark:text-slate-100 tabular-nums">
+                      <div className="min-w-0 p-3 sm:p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                        <div className="text-[#334155] dark:text-slate-400 font-semibold leading-snug">Vendas em Dinheiro</div>
+                        <div className="mt-1 font-mono font-bold text-sm sm:text-base text-[#0F172A] dark:text-slate-100 tabular-nums whitespace-nowrap">
                           {formatBRL(register.total_sales_cash)}
                         </div>
                       </div>
-                      <div className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-                        <div className="text-[#334155] dark:text-slate-400 font-semibold">PIX</div>
-                        <div className="mt-0.5 font-mono font-bold text-sm text-[#0F172A] dark:text-slate-100 tabular-nums">
+                      <div className="min-w-0 p-3 sm:p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                        <div className="text-[#334155] dark:text-slate-400 font-semibold leading-snug">PIX</div>
+                        <div className="mt-1 font-mono font-bold text-sm sm:text-base text-[#0F172A] dark:text-slate-100 tabular-nums whitespace-nowrap">
                           {formatBRL(register.total_sales_pix)}
                         </div>
                       </div>
-                      <div className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-                        <div className="text-[#334155] dark:text-slate-400 font-semibold">Débito</div>
-                        <div className="mt-0.5 font-mono font-bold text-sm text-[#0F172A] dark:text-slate-100 tabular-nums">
+                      <div className="min-w-0 p-3 sm:p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                        <div className="text-[#334155] dark:text-slate-400 font-semibold leading-snug">Débito</div>
+                        <div className="mt-1 font-mono font-bold text-sm sm:text-base text-[#0F172A] dark:text-slate-100 tabular-nums whitespace-nowrap">
                           {formatBRL(activeExpDebit)}
                         </div>
                       </div>
-                      <div className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-                        <div className="text-[#334155] dark:text-slate-400 font-semibold">Crédito</div>
-                        <div className="mt-0.5 font-mono font-bold text-sm text-[#0F172A] dark:text-slate-100 tabular-nums">
+                      <div className="min-w-0 p-3 sm:p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                        <div className="text-[#334155] dark:text-slate-400 font-semibold leading-snug">Crédito</div>
+                        <div className="mt-1 font-mono font-bold text-sm sm:text-base text-[#0F172A] dark:text-slate-100 tabular-nums whitespace-nowrap">
                           {formatBRL(activeExpCredit)}
                         </div>
                       </div>
                       {activeExpCrediario > 0 && (
-                        <div className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-                          <div className="text-[#334155] dark:text-slate-400 font-semibold">Crediário</div>
-                          <div className="mt-0.5 font-mono font-bold text-sm text-[#0F172A] dark:text-slate-100 tabular-nums">
+                        <div className="min-w-0 p-3 sm:p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                          <div className="text-[#334155] dark:text-slate-400 font-semibold leading-snug">Crediário</div>
+                          <div className="mt-1 font-mono font-bold text-sm sm:text-base text-[#0F172A] dark:text-slate-100 tabular-nums whitespace-nowrap">
                             {formatBRL(activeExpCrediario)}
                           </div>
                         </div>
@@ -831,11 +831,11 @@ export const CashRegisterView: React.FC<CashRegisterViewProps> = ({ company, cur
                     );
                     return (
                       <div className="px-3.5 pb-3.5 pt-2.5 border-t border-slate-200 dark:border-slate-800 space-y-3">
-                        <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5">
                           {CASH_DENOMINATIONS.map((denom) => (
                             <div
                               key={denom}
-                              className="flex items-center justify-between gap-1.5 p-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs"
+                              className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs"
                             >
                               <span className="font-mono font-bold text-[#0F172A] dark:text-slate-200 whitespace-nowrap">
                                 {denom >= 1 ? `R$ ${denom}` : `${Math.round(denom * 100)}¢`}
@@ -849,7 +849,7 @@ export const CashRegisterView: React.FC<CashRegisterViewProps> = ({ company, cur
                                 onChange={(e) =>
                                   setDenomCounts((prev) => ({ ...prev, [String(denom)]: e.target.value }))
                                 }
-                                className="w-14 px-1.5 py-1 text-right font-mono font-bold text-[#0F172A] dark:text-slate-100 rounded border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950"
+                                className="w-16 px-2 py-1 text-right font-mono font-bold text-[#0F172A] dark:text-slate-100 rounded border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950"
                               />
                             </div>
                           ))}
@@ -919,16 +919,18 @@ export const CashRegisterView: React.FC<CashRegisterViewProps> = ({ company, cur
                 const totalDiffBadge = formatDiffBadge(totalCounted - totalExpected);
 
                 return (
-                  <div className="rounded-lg border border-slate-200 dark:border-slate-800 overflow-x-auto">
-                    <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
+                    <table className="w-full min-w-[620px] text-left border-collapse text-xs sm:text-sm">
                       <thead>
                         <tr className="bg-[#F8FAFC] dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 font-bold text-[#334155] dark:text-slate-300">
-                          <th className="py-2.5 px-3">Forma de Pagamento</th>
-                          <th className="py-2.5 px-3 text-right">
+                          <th className="py-3 px-4 sm:px-5 w-[42%]">Forma de Pagamento</th>
+                          <th className="py-3 px-4 sm:px-5 text-right whitespace-nowrap">
                             {showSystemAmounts ? 'Esperado' : 'Sistema'}
                           </th>
-                          <th className="py-2.5 px-3 text-right">Valor Contado (R$)</th>
-                          {showSystemAmounts && <th className="py-2.5 px-3 text-right">Diferença</th>}
+                          <th className="py-3 px-4 sm:px-5 text-right whitespace-nowrap">Valor Contado (R$)</th>
+                          {showSystemAmounts && (
+                            <th className="py-3 px-4 sm:px-5 text-right whitespace-nowrap">Diferença</th>
+                          )}
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -936,17 +938,17 @@ export const CashRegisterView: React.FC<CashRegisterViewProps> = ({ company, cur
                           const countedNum = row.value.trim() === '' ? 0 : Number(row.value || 0);
                           const badge = formatDiffBadge(countedNum - row.expected);
                           return (
-                            <tr key={row.label}>
-                              <td className="py-2.5 px-3">
+                            <tr key={row.label} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30 transition-colors">
+                              <td className="py-3 px-4 sm:px-5">
                                 <div className="font-bold text-[#0F172A] dark:text-slate-100">{row.label}</div>
-                                <div className="text-[11px] font-medium text-[#334155] dark:text-slate-400">
+                                <div className="text-[11px] sm:text-xs font-medium text-[#334155] dark:text-slate-400 mt-0.5">
                                   {row.hint}
                                 </div>
                               </td>
-                              <td className="py-2.5 px-3 text-right font-mono tabular-nums font-medium text-[#334155] dark:text-slate-400">
+                              <td className="py-3 px-4 sm:px-5 text-right font-mono tabular-nums font-medium text-[#334155] dark:text-slate-400 whitespace-nowrap">
                                 {showSystemAmounts ? formatBRL(row.expected) : 'Oculto'}
                               </td>
-                              <td className="py-2 px-3 text-right">
+                              <td className="py-2.5 px-4 sm:px-5 text-right whitespace-nowrap">
                                 <input
                                   required
                                   autoFocus={row.autoFocus}
@@ -959,11 +961,11 @@ export const CashRegisterView: React.FC<CashRegisterViewProps> = ({ company, cur
                                     setCloseError('');
                                     row.onChange(e.target.value);
                                   }}
-                                  className="w-28 sm:w-32 ml-auto px-2.5 py-1.5 text-xs sm:text-sm font-mono font-bold text-[#0F172A] dark:text-slate-100 text-right rounded-md border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                                  className="w-32 sm:w-40 ml-auto px-3 py-2 text-xs sm:text-sm font-mono font-bold text-[#0F172A] dark:text-slate-100 text-right rounded-md border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-600"
                                 />
                               </td>
                               {showSystemAmounts && (
-                                <td className={`py-2.5 px-3 text-right font-mono tabular-nums font-bold ${badge.className}`}>
+                                <td className={`py-3 px-4 sm:px-5 text-right font-mono tabular-nums font-bold whitespace-nowrap ${badge.className}`}>
                                   {badge.text}
                                 </td>
                               )}
@@ -973,15 +975,15 @@ export const CashRegisterView: React.FC<CashRegisterViewProps> = ({ company, cur
                       </tbody>
                       <tfoot>
                         <tr className="bg-[#F8FAFC] dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800 font-extrabold text-[#0F172A] dark:text-slate-100">
-                          <td className="py-3 px-3">TOTAL CONFERIDO</td>
-                          <td className="py-3 px-3 text-right font-mono tabular-nums text-[#334155] dark:text-slate-400">
+                          <td className="py-3.5 px-4 sm:px-5">TOTAL CONFERIDO</td>
+                          <td className="py-3.5 px-4 sm:px-5 text-right font-mono tabular-nums text-[#334155] dark:text-slate-400 whitespace-nowrap">
                             {showSystemAmounts ? formatBRL(totalExpected) : '•••••'}
                           </td>
-                          <td className="py-3 px-3 text-right font-mono tabular-nums">
+                          <td className="py-3.5 px-4 sm:px-5 text-right font-mono tabular-nums whitespace-nowrap">
                             {formatBRL(totalCounted)}
                           </td>
                           {showSystemAmounts && (
-                            <td className={`py-3 px-3 text-right font-mono tabular-nums ${totalDiffBadge.className}`}>
+                            <td className={`py-3.5 px-4 sm:px-5 text-right font-mono tabular-nums whitespace-nowrap ${totalDiffBadge.className}`}>
                               {totalDiffBadge.text}
                             </td>
                           )}
