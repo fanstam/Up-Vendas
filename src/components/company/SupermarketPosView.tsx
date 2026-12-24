@@ -194,6 +194,15 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
   const [lastCompletedSale, setLastCompletedSale] = useState<Sale | null>(null);
   const [loadingLastSale, setLoadingLastSale] = useState(false);
 
+  // Variable Price Entry / Edit Modal (works for any segment & demo mode)
+  const [variablePriceTarget, setVariablePriceTarget] = useState<{
+    product: Product;
+    mode: 'add' | 'edit';
+  } | null>(null);
+  const [variablePriceInput, setVariablePriceInput] = useState('');
+  const [variablePriceError, setVariablePriceError] = useState('');
+  const variablePriceInputRef = useRef<HTMLInputElement | null>(null);
+
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -287,6 +296,15 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
       });
     }
   }, [priceCheckOpen]);
+
+  useEffect(() => {
+    if (variablePriceTarget) {
+      requestAnimationFrame(() => {
+        variablePriceInputRef.current?.focus();
+        variablePriceInputRef.current?.select();
+      });
+    }
+  }, [variablePriceTarget]);
 
   useEffect(() => {
     if (receiptScrollRef.current) {
@@ -411,23 +429,80 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
     el.select();
   }, []);
 
-  const addToCart = useCallback((product: Product) => {
-    setError('');
-    setCart((prev) => {
-      const idx = prev.findIndex((item) => item.product.id === product.id);
-      if (idx >= 0) {
-        const updated = [...prev];
-        updated[idx] = {
-          ...updated[idx],
-          quantity: Number((updated[idx].quantity + 1).toFixed(3)),
-        };
-        return updated;
+  const openVariablePriceModal = useCallback(
+    (product: Product, mode: 'add' | 'edit', initialAmount?: number) => {
+      setError('');
+      setVariablePriceError('');
+      setVariablePriceInput(
+        initialAmount && Number.isFinite(initialAmount) && initialAmount > 0 ? initialAmount.toFixed(2) : ''
+      );
+      setVariablePriceTarget({ product, mode });
+    },
+    []
+  );
+
+  const handleConfirmVariablePrice = useCallback(
+    (e?: React.FormEvent) => {
+      if (e) e.preventDefault();
+      if (!variablePriceTarget) return;
+      const normalized = variablePriceInput.trim().replace(',', '.');
+      const parsed = Number(normalized);
+      if (!normalized || !Number.isFinite(parsed) || parsed <= 0) {
+        setVariablePriceError('Informe um valor válido maior que R$ 0,00.');
+        return;
       }
-      return [...prev, { product, quantity: 1, unit_price: product.sale_price }];
-    });
-    setLastAddedProductId(product.id);
-    setSelectedProductId(product.id);
-  }, []);
+      const rounded = Number(parsed.toFixed(2));
+      const { product, mode } = variablePriceTarget;
+
+      setCart((prev) => {
+        const idx = prev.findIndex((item) => item.product.id === product.id);
+        if (idx >= 0) {
+          const updated = [...prev];
+          updated[idx] = {
+            ...updated[idx],
+            unit_price: rounded,
+            quantity: mode === 'edit' ? updated[idx].quantity : 1,
+          };
+          return updated;
+        }
+        return [...prev, { product, quantity: 1, unit_price: rounded }];
+      });
+
+      setLastAddedProductId(product.id);
+      setSelectedProductId(product.id);
+      setVariablePriceTarget(null);
+      setVariablePriceInput('');
+      setVariablePriceError('');
+      requestAnimationFrame(() => searchInputRef.current?.focus());
+    },
+    [variablePriceTarget, variablePriceInput]
+  );
+
+  const addToCart = useCallback(
+    (product: Product) => {
+      setError('');
+      if (product.attributes?.allow_variable_price) {
+        const existing = cart.find((item) => item.product.id === product.id);
+        openVariablePriceModal(product, existing ? 'edit' : 'add', existing?.unit_price);
+        return;
+      }
+      setCart((prev) => {
+        const idx = prev.findIndex((item) => item.product.id === product.id);
+        if (idx >= 0) {
+          const updated = [...prev];
+          updated[idx] = {
+            ...updated[idx],
+            quantity: Number((updated[idx].quantity + 1).toFixed(3)),
+          };
+          return updated;
+        }
+        return [...prev, { product, quantity: 1, unit_price: product.sale_price }];
+      });
+      setLastAddedProductId(product.id);
+      setSelectedProductId(product.id);
+    },
+    [cart, openVariablePriceModal]
+  );
 
   const updateItemQty = useCallback(
     (productId: string, newQty: number) => {
@@ -472,13 +547,18 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
       addToCart(exactMatch);
       setSearch('');
       setSelectedCategory('ALL');
-      requestAnimationFrame(() => searchInputRef.current?.focus());
+      if (!exactMatch.attributes?.allow_variable_price) {
+        requestAnimationFrame(() => searchInputRef.current?.focus());
+      }
       return;
     }
     if (filteredProducts.length === 1) {
-      addToCart(filteredProducts[0]);
+      const single = filteredProducts[0];
+      addToCart(single);
       setSearch('');
-      requestAnimationFrame(() => searchInputRef.current?.focus());
+      if (!single.attributes?.allow_variable_price) {
+        requestAnimationFrame(() => searchInputRef.current?.focus());
+      }
     }
   }
 
@@ -911,6 +991,13 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
     deleteSelected: handleDeleteSelectedItem,
     printLast: handlePrintLastReceipt,
     closeTopModal: () => {
+      if (variablePriceTarget) {
+        setVariablePriceTarget(null);
+        setVariablePriceInput('');
+        setVariablePriceError('');
+        requestAnimationFrame(() => searchInputRef.current?.focus());
+        return true;
+      }
       if (completedSale) {
         setCompletedSale(null);
         requestAnimationFrame(() => searchInputRef.current?.focus());
@@ -933,7 +1020,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
       }
       return false;
     },
-    hasAnyModal: Boolean(completedSale || priceCheckOpen || cancelConfirmOpen || checkoutOpen),
+    hasAnyModal: Boolean(variablePriceTarget || completedSale || priceCheckOpen || cancelConfirmOpen || checkoutOpen),
     checkoutOpen,
     submitting,
   };
@@ -1317,7 +1404,9 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
                       onClick={() => {
                         addToCart(p);
                         if (search.trim()) setSearch('');
-                        focusSearchInput();
+                        if (!p.attributes?.allow_variable_price) {
+                          focusSearchInput();
+                        }
                       }}
                       className="w-full text-left p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 hover:border-emerald-600 hover:bg-emerald-50/70 dark:hover:bg-emerald-950/30 transition-colors cursor-pointer flex items-center justify-between gap-3"
                     >
@@ -1330,8 +1419,17 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
                           {p.item_type === 'service' ? 'SRV' : `Est: ${formatQty(p.stock_qty, p.unit)}`}
                         </div>
                       </div>
-                      <div className="shrink-0 font-mono font-extrabold text-base text-emerald-700 dark:text-emerald-400 tabular-nums">
-                        {formatBRL(p.sale_price)}
+                      <div className="shrink-0 text-right">
+                        <div className="font-mono font-extrabold text-base text-emerald-700 dark:text-emerald-400 tabular-nums">
+                          {p.attributes?.allow_variable_price && p.sale_price <= 0
+                            ? 'R$ variável'
+                            : formatBRL(p.sale_price)}
+                        </div>
+                        {p.attributes?.allow_variable_price && (
+                          <div className="text-[10px] font-bold uppercase tracking-wide text-amber-700 dark:text-amber-400">
+                            {p.sale_price > 0 ? `Ref./${p.unit} · variável` : 'Informar R$'}
+                          </div>
+                        )}
                       </div>
                     </button>
                   ))
@@ -1352,11 +1450,18 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
 
                   <div className="w-full rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/30 p-3.5 space-y-0.5">
                     <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
-                      Valor Unitário ({highlightedProduct.unit})
+                      {highlightedProduct.attributes?.allow_variable_price
+                        ? 'Valor Lançado (Variável)'
+                        : `Valor Unitário (${highlightedProduct.unit})`}
                     </div>
                     <div className="font-mono text-3xl sm:text-4xl font-extrabold text-emerald-700 dark:text-emerald-300 tabular-nums">
-                      {formatBRL(highlightedProduct.sale_price)}
+                      {formatBRL(highlightedCartItem?.unit_price ?? highlightedProduct.sale_price)}
                     </div>
+                    {highlightedProduct.attributes?.allow_variable_price && highlightedProduct.sale_price > 0 && (
+                      <div className="text-[11px] font-mono font-semibold text-emerald-800/85 dark:text-emerald-300/80">
+                        Ref.: {formatBRL(highlightedProduct.sale_price)}/{highlightedProduct.unit}
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -1543,7 +1648,24 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
                             />
                           </td>
                           <td className="py-2.5 px-2.5 text-right font-semibold text-[#334155] dark:text-slate-300 tabular-nums whitespace-nowrap">
-                            {formatBRL(item.unit_price)}
+                            {item.product.attributes?.allow_variable_price ? (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openVariablePriceModal(item.product, 'edit', item.unit_price);
+                                }}
+                                title="Clique para alterar o valor (R$) deste item"
+                                className="inline-flex flex-col items-end underline decoration-dotted underline-offset-2 text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 cursor-pointer"
+                              >
+                                <span>{formatBRL(item.unit_price)}</span>
+                                <span className="text-[10px] font-sans font-bold no-underline text-amber-700 dark:text-amber-400">
+                                  editar R$
+                                </span>
+                              </button>
+                            ) : (
+                              formatBRL(item.unit_price)
+                            )}
                           </td>
                           <td className="py-2.5 px-3 text-right font-extrabold text-[#0F172A] dark:text-white tabular-nums whitespace-nowrap">
                             {formatBRL(lineTotal)}
@@ -2378,6 +2500,104 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
             </div>
           </div>
         )}
+      </ModalDialog>
+
+      {/* Variable Price Entry / Edit Modal (All Segments & Demo Mode) */}
+      <ModalDialog
+        open={Boolean(variablePriceTarget)}
+        onClose={() => {
+          setVariablePriceTarget(null);
+          setVariablePriceInput('');
+          setVariablePriceError('');
+          requestAnimationFrame(() => searchInputRef.current?.focus());
+        }}
+        size="sm"
+        icon={<Calculator className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />}
+        title={variablePriceTarget?.mode === 'edit' ? 'Editar valor do item' : 'Informar valor da venda'}
+        subtitle={variablePriceTarget?.product.name}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                setVariablePriceTarget(null);
+                setVariablePriceInput('');
+                setVariablePriceError('');
+                requestAnimationFrame(() => searchInputRef.current?.focus());
+              }}
+              className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              Cancelar (Esc)
+            </button>
+            <button
+              type="submit"
+              form="variable-price-form"
+              className="px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold cursor-pointer"
+            >
+              {variablePriceTarget?.mode === 'edit' ? 'Atualizar valor' : 'Adicionar ao cupom'}
+            </button>
+          </>
+        }
+      >
+        {variablePriceTarget && (() => {
+          const refPrice = Number(variablePriceTarget.product.sale_price || 0);
+          const typedVal = Number(variablePriceInput.trim().replace(',', '.'));
+          const estimatedQty =
+            refPrice > 0 && Number.isFinite(typedVal) && typedVal > 0 ? typedVal / refPrice : null;
+
+          return (
+            <form id="variable-price-form" onSubmit={handleConfirmVariablePrice} className="space-y-3.5">
+              {variablePriceError && (
+                <div className="p-2.5 rounded-lg border border-red-300 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 text-xs font-semibold text-red-800 dark:text-red-300">
+                  {variablePriceError}
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-bold text-[#334155] dark:text-slate-300 mb-1.5">
+                  Valor total (R$)
+                </label>
+                <input
+                  ref={variablePriceInputRef}
+                  type="text"
+                  inputMode="decimal"
+                  value={variablePriceInput}
+                  onChange={(e) => {
+                    const cleaned = e.target.value.replace(/[^0-9.,]/g, '');
+                    setVariablePriceInput(cleaned);
+                    setVariablePriceError('');
+                  }}
+                  placeholder="Ex.: 12,50"
+                  className="w-full h-12 px-3.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 font-mono text-2xl font-extrabold text-right text-[#0F172A] dark:text-white tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                />
+              </div>
+
+              {refPrice > 0 && (
+                <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/70 text-xs space-y-1">
+                  <div className="flex justify-between gap-2 text-[#334155] dark:text-slate-400">
+                    <span className="font-semibold">Referência cadastrada:</span>
+                    <span className="font-mono font-bold text-[#0F172A] dark:text-slate-200 tabular-nums">
+                      {formatBRL(refPrice)} / {variablePriceTarget.product.unit}
+                    </span>
+                  </div>
+                  {estimatedQty !== null && (
+                    <div className="flex justify-between gap-2 text-emerald-700 dark:text-emerald-400">
+                      <span className="font-semibold">Estimativa visual:</span>
+                      <span className="font-mono font-bold tabular-nums">
+                        ~{estimatedQty.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 3 })}{' '}
+                        {variablePriceTarget.product.unit}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <p className="text-[11px] font-medium text-[#334155] dark:text-slate-400">
+                Sem necessidade de balança integrada ou código de barras. O item entra no cupom com o valor informado acima.
+              </p>
+            </form>
+          );
+        })()}
       </ModalDialog>
     </>
   );

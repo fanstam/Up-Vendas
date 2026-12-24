@@ -248,8 +248,8 @@ function buildSupermercadoPreset(): DemoClassicPreset {
     prod(id, { id: 'demo-sm-p5', category_id: 'demo-sm-c2', category_name: 'Bebidas', sku: 'SM005', barcode: '7891000100201', name: 'Refrigerante Cola 2L', unit: 'UN', cost_price: 6.1, sale_price: 9.5, stock_qty: 48, min_stock: 12 }),
     prod(id, { id: 'demo-sm-p6', category_id: 'demo-sm-c2', category_name: 'Bebidas', sku: 'SM006', barcode: '7891000100202', name: 'Água Mineral sem Gás 500ml', unit: 'UN', cost_price: 1.1, sale_price: 2.5, stock_qty: 120, min_stock: 24 }),
     prod(id, { id: 'demo-sm-p7', category_id: 'demo-sm-c2', category_name: 'Bebidas', sku: 'SM007', barcode: '7891000100203', name: 'Suco de Laranja Integral 1L', unit: 'UN', cost_price: 7.9, sale_price: 12.9, stock_qty: 22, min_stock: 6 }),
-    prod(id, { id: 'demo-sm-p8', category_id: 'demo-sm-c3', category_name: 'Hortifruti', sku: 'SM008', barcode: '200010000001', name: 'Banana Prata (kg)', unit: 'KG', cost_price: 3.4, sale_price: 6.99, stock_qty: 35.5, min_stock: 8 }),
-    prod(id, { id: 'demo-sm-p9', category_id: 'demo-sm-c3', category_name: 'Hortifruti', sku: 'SM009', barcode: '200010000002', name: 'Tomate Italiano (kg)', unit: 'KG', cost_price: 4.9, sale_price: 8.9, stock_qty: 24, min_stock: 6 }),
+    prod(id, { id: 'demo-sm-p8', category_id: 'demo-sm-c3', category_name: 'Hortifruti', sku: 'SM008', barcode: '200010000001', name: 'Banana Prata (kg)', unit: 'KG', cost_price: 3.4, sale_price: 6.99, stock_qty: 35.5, min_stock: 8, attributes: { allow_variable_price: true } }),
+    prod(id, { id: 'demo-sm-p9', category_id: 'demo-sm-c3', category_name: 'Hortifruti', sku: 'SM009', barcode: '200010000002', name: 'Tomate Italiano (kg)', unit: 'KG', cost_price: 4.9, sale_price: 8.9, stock_qty: 24, min_stock: 6, attributes: { allow_variable_price: true } }),
     prod(id, { id: 'demo-sm-p10', category_id: 'demo-sm-c4', category_name: 'Limpeza', sku: 'SM010', barcode: '7891000100401', name: 'Detergente Líquido 500ml', unit: 'UN', cost_price: 1.65, sale_price: 2.89, stock_qty: 75, min_stock: 15 }),
     prod(id, { id: 'demo-sm-p11', category_id: 'demo-sm-c5', category_name: 'Higiene', sku: 'SM011', barcode: '7891000100501', name: 'Sabonete em Barra 90g', unit: 'UN', cost_price: 1.8, sale_price: 3.25, stock_qty: 90, min_stock: 20 }),
   ];
@@ -296,6 +296,7 @@ function buildFarmaciaPreset(): DemoClassicPreset {
     prod(id, { id: 'demo-fa-p7', category_id: 'demo-fa-c4', category_name: 'Perfumaria', sku: 'FA007', barcode: '7892000100401', name: 'Protetor Solar FPS 50 120ml', unit: 'UN', cost_price: 29.0, sale_price: 49.9, stock_qty: 20, min_stock: 5 }),
     prod(id, { id: 'demo-fa-p8', category_id: 'demo-fa-c5', category_name: 'Vitaminas', sku: 'FA008', barcode: '7892000100501', name: 'Vitamina C Efervescente 10cp', unit: 'TB', cost_price: 8.9, sale_price: 17.5, stock_qty: 44, min_stock: 10 }),
     prod(id, { id: 'demo-fa-p9', category_id: 'demo-fa-c5', category_name: 'Vitaminas', sku: 'FA009', barcode: '7892000100502', name: 'Vitamina D3 2000UI 30caps', unit: 'FR', cost_price: 19.5, sale_price: 34.9, stock_qty: 26, min_stock: 6 }),
+    prod(id, { id: 'demo-fa-p10', category_id: 'demo-fa-c1', category_name: 'Medicamentos', sku: 'FA010', barcode: '7892000100199', name: 'Manipulado / Encomenda (Valor variável)', unit: 'UN', cost_price: 0, sale_price: 0, stock_qty: 99, min_stock: 0, attributes: { allow_variable_price: true } }),
   ];
 
   return {
@@ -331,9 +332,9 @@ function buildAcouguePreset(): DemoClassicPreset {
     cat(id, 'demo-ac-c6', 'Temperos', '#16a34a'),
   ];
   const products = [
-    prod(id, { id: 'demo-ac-p1', category_id: 'demo-ac-c1', category_name: 'Bovinos', sku: 'AC001', barcode: '200030000001', name: 'Picanha Bovina (kg)', unit: 'KG', cost_price: 49.0, sale_price: 74.9, stock_qty: 18.5, min_stock: 4 }),
-    prod(id, { id: 'demo-ac-p2', category_id: 'demo-ac-c1', category_name: 'Bovinos', sku: 'AC002', barcode: '200030000002', name: 'Contrafilé (kg)', unit: 'KG', cost_price: 34.0, sale_price: 52.9, stock_qty: 26.2, min_stock: 5 }),
-    prod(id, { id: 'demo-ac-p3', category_id: 'demo-ac-c1', category_name: 'Bovinos', sku: 'AC003', barcode: '200030000003', name: 'Patinho Moído (kg)', unit: 'KG', cost_price: 25.5, sale_price: 38.9, stock_qty: 22.0, min_stock: 5 }),
+    prod(id, { id: 'demo-ac-p1', category_id: 'demo-ac-c1', category_name: 'Bovinos', sku: 'AC001', barcode: '200030000001', name: 'Picanha Bovina (kg)', unit: 'KG', cost_price: 49.0, sale_price: 74.9, stock_qty: 18.5, min_stock: 4, attributes: { allow_variable_price: true } }),
+    prod(id, { id: 'demo-ac-p2', category_id: 'demo-ac-c1', category_name: 'Bovinos', sku: 'AC002', barcode: '200030000002', name: 'Contrafilé (kg)', unit: 'KG', cost_price: 34.0, sale_price: 52.9, stock_qty: 26.2, min_stock: 5, attributes: { allow_variable_price: true } }),
+    prod(id, { id: 'demo-ac-p3', category_id: 'demo-ac-c1', category_name: 'Bovinos', sku: 'AC003', barcode: '200030000003', name: 'Patinho Moído (kg)', unit: 'KG', cost_price: 25.5, sale_price: 38.9, stock_qty: 22.0, min_stock: 5, attributes: { allow_variable_price: true } }),
     prod(id, { id: 'demo-ac-p4', category_id: 'demo-ac-c2', category_name: 'Suínos', sku: 'AC004', barcode: '200030000004', name: 'Costelinha Suína (kg)', unit: 'KG', cost_price: 18.9, sale_price: 29.9, stock_qty: 15.0, min_stock: 4 }),
     prod(id, { id: 'demo-ac-p5', category_id: 'demo-ac-c3', category_name: 'Aves', sku: 'AC005', barcode: '200030000005', name: 'Filé de Peito de Frango (kg)', unit: 'KG', cost_price: 15.2, sale_price: 24.5, stock_qty: 30.5, min_stock: 6 }),
     prod(id, { id: 'demo-ac-p6', category_id: 'demo-ac-c4', category_name: 'Embutidos', sku: 'AC006', barcode: '200030000006', name: 'Linguiça Toscana (kg)', unit: 'KG', cost_price: 14.5, sale_price: 23.9, stock_qty: 20.0, min_stock: 5 }),
@@ -382,6 +383,7 @@ function buildVariedadesPreset(): DemoClassicPreset {
     prod(id, { id: 'demo-va-p6', category_id: 'demo-va-c4', category_name: 'Acessórios', sku: 'VA006', barcode: '7894000100401', name: 'Cabo USB-C Turbo 1,5m', unit: 'UN', cost_price: 9.8, sale_price: 21.9, stock_qty: 45, min_stock: 10 }),
     prod(id, { id: 'demo-va-p7', category_id: 'demo-va-c4', category_name: 'Acessórios', sku: 'VA007', barcode: '7894000100402', name: 'Fita Adesiva Larga Transparente', unit: 'UN', cost_price: 3.1, sale_price: 6.5, stock_qty: 66, min_stock: 12 }),
     prod(id, { id: 'demo-va-p8', category_id: 'demo-va-c5', category_name: 'Presentes', sku: 'VA008', barcode: '7894000100501', name: 'Caneca Cerâmica Estampada 325ml', unit: 'UN', cost_price: 14.0, sale_price: 29.9, stock_qty: 28, min_stock: 6 }),
+    prod(id, { id: 'demo-va-p9', category_id: 'demo-va-c5', category_name: 'Presentes', sku: 'VA009', barcode: '7894000100599', name: 'Cesta / Presente Sob Medida', unit: 'UN', cost_price: 0, sale_price: 45.0, stock_qty: 99, min_stock: 0, attributes: { allow_variable_price: true } }),
   ];
 
   return {
@@ -423,7 +425,7 @@ function buildRestaurantePreset(): DemoClassicPreset {
     prod(id, { id: 'demo-re-p3', category_id: 'demo-re-c1', category_name: 'Lanches', sku: 'RE003', barcode: '7895000100103', name: 'Sanduíche Natural de Frango', unit: 'UN', cost_price: 8.2, sale_price: 18.5, stock_qty: 30, min_stock: 6 }),
     prod(id, { id: 'demo-re-p4', category_id: 'demo-re-c2', category_name: 'Pratos', sku: 'RE004', barcode: '7895000100201', name: 'PF Contrafilé Acebolado', unit: 'UN', cost_price: 16.0, sale_price: 34.9, stock_qty: 40, min_stock: 8 }),
     prod(id, { id: 'demo-re-p5', category_id: 'demo-re-c2', category_name: 'Pratos', sku: 'RE005', barcode: '7895000100202', name: 'Parmegiana de Frango c/ Fritas', unit: 'UN', cost_price: 15.5, sale_price: 32.9, stock_qty: 35, min_stock: 8 }),
-    prod(id, { id: 'demo-re-p6', category_id: 'demo-re-c2', category_name: 'Pratos', sku: 'RE006', barcode: '200050000001', name: 'Buffet por Quilo (kg)', unit: 'KG', cost_price: 32.0, sale_price: 69.9, stock_qty: 50, min_stock: 10 }),
+    prod(id, { id: 'demo-re-p6', category_id: 'demo-re-c2', category_name: 'Pratos', sku: 'RE006', barcode: '200050000001', name: 'Buffet por Quilo (kg)', unit: 'KG', cost_price: 32.0, sale_price: 69.9, stock_qty: 50, min_stock: 10, attributes: { allow_variable_price: true } }),
     prod(id, { id: 'demo-re-p7', category_id: 'demo-re-c3', category_name: 'Combos', sku: 'RE007', barcode: '7895000100301', name: 'Combo X-Burguer + Fritas + Refri', unit: 'CB', cost_price: 17.5, sale_price: 38.9, stock_qty: 50, min_stock: 10 }),
     prod(id, { id: 'demo-re-p8', category_id: 'demo-re-c3', category_name: 'Combos', sku: 'RE008', barcode: '7895000100302', name: 'Combo Família (4 Lanches + 2 Refri)', unit: 'CB', cost_price: 54.0, sale_price: 109.9, stock_qty: 20, min_stock: 4 }),
     prod(id, { id: 'demo-re-p9', category_id: 'demo-re-c4', category_name: 'Bebidas', sku: 'RE009', barcode: '7895000100401', name: 'Refrigerante Lata 350ml', unit: 'UN', cost_price: 2.8, sale_price: 6.5, stock_qty: 120, min_stock: 24 }),
@@ -465,7 +467,7 @@ function buildPadariaPreset(): DemoClassicPreset {
     cat(id, 'demo-pa-c6', 'Diversos', '#64748b'),
   ];
   const products = [
-    prod(id, { id: 'demo-pa-p1', category_id: 'demo-pa-c1', category_name: 'Pães', sku: 'PA001', barcode: '200060000001', name: 'Pão Francês (kg)', unit: 'KG', cost_price: 8.5, sale_price: 16.9, stock_qty: 40, min_stock: 8 }),
+    prod(id, { id: 'demo-pa-p1', category_id: 'demo-pa-c1', category_name: 'Pães', sku: 'PA001', barcode: '200060000001', name: 'Pão Francês (kg)', unit: 'KG', cost_price: 8.5, sale_price: 16.9, stock_qty: 40, min_stock: 8, attributes: { allow_variable_price: true } }),
     prod(id, { id: 'demo-pa-p2', category_id: 'demo-pa-c1', category_name: 'Pães', sku: 'PA002', barcode: '7896000100101', name: 'Pão de Queijo Tradicional (100g)', unit: 'UN', cost_price: 1.8, sale_price: 4.0, stock_qty: 90, min_stock: 20 }),
     prod(id, { id: 'demo-pa-p3', category_id: 'demo-pa-c1', category_name: 'Pães', sku: 'PA003', barcode: '7896000100102', name: 'Baguete Recheada de Queijo', unit: 'UN', cost_price: 6.5, sale_price: 12.9, stock_qty: 20, min_stock: 5 }),
     prod(id, { id: 'demo-pa-p4', category_id: 'demo-pa-c2', category_name: 'Bolos', sku: 'PA004', barcode: '7896000100201', name: 'Bolo de Cenoura c/ Chocolate (fatia)', unit: 'UN', cost_price: 3.5, sale_price: 8.5, stock_qty: 24, min_stock: 6 }),
@@ -476,7 +478,7 @@ function buildPadariaPreset(): DemoClassicPreset {
     prod(id, { id: 'demo-pa-p9', category_id: 'demo-pa-c4', category_name: 'Confeitaria', sku: 'PA009', barcode: '7896000100402', name: 'Torta Holandesa (fatia)', unit: 'UN', cost_price: 5.5, sale_price: 12.9, stock_qty: 16, min_stock: 4 }),
     prod(id, { id: 'demo-pa-p10', category_id: 'demo-pa-c5', category_name: 'Bebidas', sku: 'PA010', barcode: '7896000100501', name: 'Café Expresso 100ml', unit: 'UN', cost_price: 1.5, sale_price: 5.0, stock_qty: 150, min_stock: 20 }),
     prod(id, { id: 'demo-pa-p11', category_id: 'demo-pa-c5', category_name: 'Bebidas', sku: 'PA011', barcode: '7896000100502', name: 'Cappuccino Cremoso 200ml', unit: 'UN', cost_price: 3.2, sale_price: 8.9, stock_qty: 80, min_stock: 15 }),
-    prod(id, { id: 'demo-pa-p12', category_id: 'demo-pa-c6', category_name: 'Diversos', sku: 'PA012', barcode: '200060000002', name: 'Mussarela Fatiada (kg)', unit: 'KG', cost_price: 34.0, sale_price: 54.9, stock_qty: 15, min_stock: 4 }),
+    prod(id, { id: 'demo-pa-p12', category_id: 'demo-pa-c6', category_name: 'Diversos', sku: 'PA012', barcode: '200060000002', name: 'Mussarela Fatiada (kg)', unit: 'KG', cost_price: 34.0, sale_price: 54.9, stock_qty: 15, min_stock: 4, attributes: { allow_variable_price: true } }),
   ];
 
   return {

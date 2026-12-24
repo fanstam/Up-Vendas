@@ -961,6 +961,24 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                 )}
               </div>
 
+              {/* Variable Price Option (All Segments) */}
+              <label className="flex items-start gap-2.5 p-3 rounded-lg bg-[#F8FAFC] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={Boolean(attrs.allow_variable_price)}
+                  onChange={(e) => setAttrs({ ...attrs, allow_variable_price: e.target.checked })}
+                  className="mt-0.5 rounded border-slate-300 dark:border-slate-600 accent-emerald-600"
+                />
+                <div className="min-w-0">
+                  <div className="text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-100">
+                    Permitir preço variável no PDV (lançar valor R$ na venda)
+                  </div>
+                  <div className="text-[11px] sm:text-xs font-medium text-[#334155] dark:text-slate-400">
+                    Ideal para itens vendidos sem balança integrada ou código de barras. O preço de venda acima serve apenas como referência visual.
+                  </div>
+                </div>
+              </label>
+
               {/* Adaptive Niche Attributes */}
               {(company.niche_settings.track_expiry_batch ||
                 company.niche_settings.track_size_color ||

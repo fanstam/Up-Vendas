@@ -18,6 +18,7 @@ import { type CashClosingReport, downloadCashClosingPdf } from '../../lib/cashCl
 import type { CashMovement, CashRegister, Company, CompanyUser } from '../../types/pos';
 import { CompanyReceiptLogo } from '../CompanyLogo';
 import { ModalDialog } from '../ui/ModalDialog';
+import { CashOpenedCelebration } from './CashOpenedCelebration';
 import { OpenCashRegisterModal } from './OpenCashRegisterModal';
 
 interface CashRegisterViewProps {
@@ -57,6 +58,10 @@ export const CashRegisterView: React.FC<CashRegisterViewProps> = ({ company, cur
 
   // Open Register Modal State
   const [openModal, setOpenModal] = useState(false);
+  const [openCelebration, setOpenCelebration] = useState<{
+    operatorName: string;
+    openingAmount: number;
+  } | null>(null);
 
   // Supply / Bleed Modal State
   const [movModal, setMovModal] = useState<'supply' | 'bleed' | null>(null);
@@ -563,10 +568,18 @@ export const CashRegisterView: React.FC<CashRegisterViewProps> = ({ company, cur
           open={openModal}
           company={company}
           onClose={() => setOpenModal(false)}
-          onOpened={(_reg, normalizedAmount) => {
+          onOpened={(reg, normalizedAmount) => {
             setSuccessNotice(`Caixa aberto com sucesso com fundo inicial de ${formatBRL(normalizedAmount)}.`);
+            setOpenCelebration({ operatorName: reg.user_name, openingAmount: normalizedAmount });
             void loadData();
           }}
+        />
+
+        <CashOpenedCelebration
+          open={Boolean(openCelebration)}
+          operatorName={openCelebration?.operatorName || ''}
+          openingAmount={openCelebration?.openingAmount || 0}
+          onDismiss={() => setOpenCelebration(null)}
         />
 
         {/* Supply / Bleed Modal */}
@@ -739,50 +752,50 @@ export const CashRegisterView: React.FC<CashRegisterViewProps> = ({ company, cur
                   </div>
 
                   {!blindMode ? (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-3 gap-3 text-xs">
-                      <div className="min-w-0 p-3 sm:p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
+                      <div className="min-w-0 p-2.5 sm:p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
                         <div className="text-[#334155] dark:text-slate-400 font-semibold leading-snug">Total Vendido</div>
-                        <div className="mt-1 font-mono font-extrabold text-sm sm:text-base text-[#0F172A] dark:text-slate-100 tabular-nums whitespace-nowrap">
+                        <div className="mt-1 font-mono font-extrabold text-xs sm:text-sm text-[#0F172A] dark:text-slate-100 tabular-nums whitespace-nowrap">
                           {formatBRL(activeTotalSold)}
                         </div>
                       </div>
-                      <div className="min-w-0 p-3 sm:p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                      <div className="min-w-0 p-2.5 sm:p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
                         <div className="text-[#334155] dark:text-slate-400 font-semibold leading-snug">Valor em Dinheiro (Gaveta)</div>
                         <div
-                          className="mt-1 font-mono font-extrabold text-sm sm:text-base tabular-nums whitespace-nowrap"
+                          className="mt-1 font-mono font-extrabold text-xs sm:text-sm tabular-nums whitespace-nowrap"
                           style={{ color: company.theme_color }}
                         >
                           {formatBRL(register.expected_amount)}
                         </div>
                       </div>
-                      <div className="min-w-0 p-3 sm:p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                      <div className="min-w-0 p-2.5 sm:p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
                         <div className="text-[#334155] dark:text-slate-400 font-semibold leading-snug">Vendas em Dinheiro</div>
-                        <div className="mt-1 font-mono font-bold text-sm sm:text-base text-[#0F172A] dark:text-slate-100 tabular-nums whitespace-nowrap">
+                        <div className="mt-1 font-mono font-bold text-xs sm:text-sm text-[#0F172A] dark:text-slate-100 tabular-nums whitespace-nowrap">
                           {formatBRL(register.total_sales_cash)}
                         </div>
                       </div>
-                      <div className="min-w-0 p-3 sm:p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                      <div className="min-w-0 p-2.5 sm:p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
                         <div className="text-[#334155] dark:text-slate-400 font-semibold leading-snug">PIX</div>
-                        <div className="mt-1 font-mono font-bold text-sm sm:text-base text-[#0F172A] dark:text-slate-100 tabular-nums whitespace-nowrap">
+                        <div className="mt-1 font-mono font-bold text-xs sm:text-sm text-[#0F172A] dark:text-slate-100 tabular-nums whitespace-nowrap">
                           {formatBRL(register.total_sales_pix)}
                         </div>
                       </div>
-                      <div className="min-w-0 p-3 sm:p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                      <div className="min-w-0 p-2.5 sm:p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
                         <div className="text-[#334155] dark:text-slate-400 font-semibold leading-snug">Débito</div>
-                        <div className="mt-1 font-mono font-bold text-sm sm:text-base text-[#0F172A] dark:text-slate-100 tabular-nums whitespace-nowrap">
+                        <div className="mt-1 font-mono font-bold text-xs sm:text-sm text-[#0F172A] dark:text-slate-100 tabular-nums whitespace-nowrap">
                           {formatBRL(activeExpDebit)}
                         </div>
                       </div>
-                      <div className="min-w-0 p-3 sm:p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                      <div className="min-w-0 p-2.5 sm:p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
                         <div className="text-[#334155] dark:text-slate-400 font-semibold leading-snug">Crédito</div>
-                        <div className="mt-1 font-mono font-bold text-sm sm:text-base text-[#0F172A] dark:text-slate-100 tabular-nums whitespace-nowrap">
+                        <div className="mt-1 font-mono font-bold text-xs sm:text-sm text-[#0F172A] dark:text-slate-100 tabular-nums whitespace-nowrap">
                           {formatBRL(activeExpCredit)}
                         </div>
                       </div>
                       {activeExpCrediario > 0 && (
-                        <div className="min-w-0 p-3 sm:p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                        <div className="min-w-0 p-2.5 sm:p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
                           <div className="text-[#334155] dark:text-slate-400 font-semibold leading-snug">Crediário</div>
-                          <div className="mt-1 font-mono font-bold text-sm sm:text-base text-[#0F172A] dark:text-slate-100 tabular-nums whitespace-nowrap">
+                          <div className="mt-1 font-mono font-bold text-xs sm:text-sm text-[#0F172A] dark:text-slate-100 tabular-nums whitespace-nowrap">
                             {formatBRL(activeExpCrediario)}
                           </div>
                         </div>

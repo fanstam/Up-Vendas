@@ -47,6 +47,7 @@ import {
 import { CompanyLogo } from '../CompanyLogo';
 import { FullscreenButton } from '../FullscreenButton';
 import { PWAInstallButton } from '../PWAInstallButton';
+import { CashOpenedCelebration } from './CashOpenedCelebration';
 import { CashRegisterView } from './CashRegisterView';
 import { CustomersSuppliersView } from './CustomersSuppliersView';
 import { EmployeesView } from './EmployeesView';
@@ -168,6 +169,10 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
   const [pendingEntryTab, setPendingEntryTab] = useState<string | null>(null);
   const [autoOpenCashModal, setAutoOpenCashModal] = useState(false);
   const [cashRegisterVersion, setCashRegisterVersion] = useState(0);
+  const [cashOpenCelebration, setCashOpenCelebration] = useState<{
+    operatorName: string;
+    openingAmount: number;
+  } | null>(null);
 
   const [activeTab, setActiveTab] = useState<string>(initialTab || 'dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -614,12 +619,20 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
               setPendingEntryTab(null);
             }
           }}
-          onOpened={() => {
+          onOpened={(reg, normalizedAmount) => {
+            setCashOpenCelebration({ operatorName: reg.user_name, openingAmount: normalizedAmount });
             setCashRegisterVersion((v) => v + 1);
             if (pendingEntryTab) {
               setActiveTab(pendingEntryTab);
             }
           }}
+        />
+
+        <CashOpenedCelebration
+          open={Boolean(cashOpenCelebration)}
+          operatorName={cashOpenCelebration?.operatorName || ''}
+          openingAmount={cashOpenCelebration?.openingAmount || 0}
+          onDismiss={() => setCashOpenCelebration(null)}
         />
 
         <PlanUpgradeModal
@@ -1047,12 +1060,20 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
             setPendingEntryTab(null);
           }
         }}
-        onOpened={() => {
+        onOpened={(reg, normalizedAmount) => {
+          setCashOpenCelebration({ operatorName: reg.user_name, openingAmount: normalizedAmount });
           setCashRegisterVersion((v) => v + 1);
           if (pendingEntryTab) {
             setActiveTab(pendingEntryTab);
           }
         }}
+      />
+
+      <CashOpenedCelebration
+        open={Boolean(cashOpenCelebration)}
+        operatorName={cashOpenCelebration?.operatorName || ''}
+        openingAmount={cashOpenCelebration?.openingAmount || 0}
+        onDismiss={() => setCashOpenCelebration(null)}
       />
 
       <PlanUpgradeModal

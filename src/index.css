@@ -94,6 +94,52 @@
   }
 }
 
+@keyframes upvendas-cash-open-card {
+  from {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes upvendas-cash-open-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.65);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes upvendas-cash-open-ring {
+  0% {
+    opacity: 0.65;
+    transform: scale(0.85);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.65);
+  }
+}
+
+@keyframes upvendas-cash-open-bar {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
 .animate-modal-backdrop {
   animation: upvendas-backdrop-in 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
@@ -102,9 +148,30 @@
   animation: upvendas-modal-in 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+.animate-cash-open-card {
+  animation: upvendas-cash-open-card 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-cash-open-pop {
+  animation: upvendas-cash-open-pop 340ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-cash-open-ring {
+  animation: upvendas-cash-open-ring 650ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-cash-open-bar {
+  transform-origin: left center;
+  animation: upvendas-cash-open-bar 1250ms linear both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-modal-backdrop,
-  .animate-modal-panel {
+  .animate-modal-panel,
+  .animate-cash-open-card,
+  .animate-cash-open-pop,
+  .animate-cash-open-ring,
+  .animate-cash-open-bar {
     animation: none !important;
   }
 }

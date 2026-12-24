@@ -408,7 +408,11 @@ companyRouter.post(
     const sale_price = Math.max(0, Number(req.body?.sale_price || 0));
     const stock_qty = item_type === 'service' ? 0 : Math.max(0, Number(req.body?.stock_qty || 0));
     const min_stock = item_type === 'service' ? 0 : Math.max(0, Number(req.body?.min_stock || 5));
-    const attributes = req.body?.attributes && typeof req.body.attributes === 'object' ? req.body.attributes : {};
+    const rawAttrs = req.body?.attributes && typeof req.body.attributes === 'object' ? { ...req.body.attributes } : {};
+    if ('allow_variable_price' in rawAttrs) {
+      rawAttrs.allow_variable_price = Boolean(rawAttrs.allow_variable_price);
+    }
+    const attributes = rawAttrs;
     const now = new Date().toISOString();
 
     await db.run(
@@ -525,7 +529,10 @@ companyRouter.patch(
     const min_stock =
       req.body?.min_stock !== undefined ? Math.max(0, Number(req.body.min_stock)) : Number(existing.min_stock);
     const active = req.body?.active !== undefined ? (req.body.active ? 1 : 0) : Number(existing.active);
-    const attributes = req.body?.attributes ? { ...currentAttrs, ...req.body.attributes } : currentAttrs;
+    const attributes = req.body?.attributes ? { ...currentAttrs, ...req.body.attributes } : { ...currentAttrs };
+    if ('allow_variable_price' in attributes) {
+      attributes.allow_variable_price = Boolean((attributes as Record<string, unknown>).allow_variable_price);
+    }
     const rawRestock = req.body?.restock_qty !== undefined ? Number(req.body.restock_qty) : 0;
     const restockQty =
       item_type === 'product' && Number.isFinite(rawRestock) && rawRestock > 0
@@ -1752,7 +1759,27 @@ companyRouter.post(
           res.status(404).json({ error: 'Produto do carrinho não encontrado ou inativo.' });
           return;
         }
-        const unitPrice = Math.max(0, Number(prod.sale_price || 0));
+        let prodAttrs: Record<string, unknown> = {};
+        try {
+          const parsedAttrs = JSON.parse(String(prod.attributes_json || '{}'));
+          if (parsedAttrs && typeof parsedAttrs === 'object') {
+            prodAttrs = parsedAttrs as Record<string, unknown>;
+          }
+        } catch {
+          prodAttrs = {};
+        }
+
+        const allowVariablePrice = prodAttrs.allow_variable_price === true;
+        let unitPrice = Math.max(0, Number(prod.sale_price || 0));
+        if (allowVariablePrice && rawItem?.unit_price !== undefined) {
+          const rawVarPrice = Number(rawItem.unit_price);
+          if (!Number.isFinite(rawVarPrice) || rawVarPrice <= 0) {
+            res.status(400).json({ error: `Informe um valor válido maior que zero para "${String(prod.name)}".` });
+            return;
+          }
+          unitPrice = Number(rawVarPrice.toFixed(2));
+        }
+
         const totalPrice = Number((unitPrice * qty).toFixed(2));
         subtotal += totalPrice;
         resolvedItems.push({

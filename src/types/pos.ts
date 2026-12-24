@@ -172,6 +172,7 @@ export interface ProductAttributes {
   warranty_months?: string;
   brand?: string;
   cut_origin?: string;
+  allow_variable_price?: boolean;
 }
 
 export interface Product {

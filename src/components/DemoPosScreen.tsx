@@ -5,6 +5,7 @@ import {
   DEMO_CLASSIC_SEGMENT_TABS,
   type DemoClassicSegment,
 } from '../data/demoClassicPosPresets';
+import { CashOpenedCelebration } from './company/CashOpenedCelebration';
 import { SupermarketPosView } from './company/SupermarketPosView';
 
 interface DemoPosScreenProps {
@@ -22,11 +23,15 @@ export const DemoPosScreen: React.FC<DemoPosScreenProps> = ({
 }) => {
   const [segment, setSegment] = useState<DemoClassicSegment>('supermercado');
   const [resetVersion, setResetVersion] = useState(0);
+  const [showOpenCelebration, setShowOpenCelebration] = useState(true);
+  const [celebrationKey, setCelebrationKey] = useState(0);
 
   const preset = useMemo(() => createDemoClassicPreset(segment), [segment, resetVersion]);
 
   const handleResetDemo = () => {
     setResetVersion((v) => v + 1);
+    setCelebrationKey((k) => k + 1);
+    setShowOpenCelebration(true);
   };
 
   return (
@@ -121,6 +126,14 @@ export const DemoPosScreen: React.FC<DemoPosScreenProps> = ({
           onExitDemo,
           onStartFreeTrial,
         }}
+      />
+      <CashOpenedCelebration
+        key={celebrationKey}
+        open={showOpenCelebration}
+        operatorName={preset.openRegister.user_name}
+        openingAmount={preset.openRegister.opening_amount}
+        isDemo
+        onDismiss={() => setShowOpenCelebration(false)}
       />
     </div>
   );
