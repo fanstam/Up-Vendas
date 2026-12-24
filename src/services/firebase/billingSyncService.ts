@@ -18,8 +18,10 @@ import {
   db,
   handleFirestoreError,
 } from '../../firebase';
-import type { Company, FeatureFlags, Plan, SubscriptionInvoice } from '../../types/pos';
+import { type Company, type FeatureFlags, type Plan, SEGMENT_LABELS, type SubscriptionInvoice } from '../../types/pos';
 import type { FaturaEmpresaDoc, PlanoDoc } from './types';
+
+const VALID_SEGMENTS = new Set<string>(Object.keys(SEGMENT_LABELS));
 
 function toTimestamp(iso?: string | null, fallbackOffsetDays = 30): Timestamp {
   const parsed = iso ? Date.parse(iso) : NaN;
@@ -144,7 +146,7 @@ export async function syncMasterBillingToFirestore(payload: {
           nomeFantasia: clampText(company.trade_name, 120) || 'Empresa',
           razaoSocial: clampText(company.name, 160),
           documento: clampText(company.document, 32),
-          segmento: company.segment,
+          segmento: VALID_SEGMENTS.has(company.segment) ? company.segment : 'variedades',
           status: company.status,
           planoId: planId,
           statusAssinatura: subscriptionStatus,

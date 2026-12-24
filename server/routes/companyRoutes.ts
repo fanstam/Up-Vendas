@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { type NextFunction, type Response, Router } from 'express';
-import type { BusinessSegment, Company, CompanyUser, UserPermissions, UserRole } from '../../src/types/pos.js';
+import { type BusinessSegment, type Company, type CompanyUser, SEGMENT_LABELS, type UserPermissions, type UserRole } from '../../src/types/pos.js';
 import { isUnlimitedLimit } from '../../src/lib/planLimits.js';
 import {
   type AuthenticatedRequest,
@@ -23,6 +23,8 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import { sanitizeCompanyLogoInput } from '../utils/companyLogo.js';
 
 export const companyRouter = Router();
+
+const VALID_SEGMENTS = new Set<BusinessSegment>(Object.keys(SEGMENT_LABELS) as BusinessSegment[]);
 
 interface ScopedRequest extends AuthenticatedRequest {
   company?: Company;
@@ -2205,7 +2207,15 @@ companyRouter.patch(
     const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : current.phone;
     const email = typeof req.body?.email === 'string' ? req.body.email.trim() : current.email;
     const address = typeof req.body?.address === 'string' ? req.body.address.trim() : current.address;
-    const segment = (req.body?.segment as BusinessSegment) || current.segment;
+    let segment: BusinessSegment = current.segment;
+    if (req.body?.segment !== undefined) {
+      const rawSegment = typeof req.body.segment === 'string' ? req.body.segment.trim() : '';
+      if (!VALID_SEGMENTS.has(rawSegment as BusinessSegment)) {
+        res.status(400).json({ error: 'Segmento informado é inválido.' });
+        return;
+      }
+      segment = rawSegment as BusinessSegment;
+    }
     const theme_color = typeof req.body?.theme_color === 'string' ? req.body.theme_color : current.theme_color;
     const logo_initials =
       typeof req.body?.logo_initials === 'string' && req.body.logo_initials.trim()

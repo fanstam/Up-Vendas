@@ -431,7 +431,8 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
 
   const updateItemQty = useCallback(
     (productId: string, newQty: number) => {
-      if (Number.isNaN(newQty) || newQty <= 0) {
+      const normalizedQty = company.niche_settings.allow_decimal_qty ? Number(newQty.toFixed(3)) : Math.round(newQty);
+      if (!Number.isFinite(normalizedQty) || normalizedQty <= 0) {
         setQtyDrafts((prev) => {
           if (!(productId in prev)) return prev;
           const next = { ...prev };
@@ -446,14 +447,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
         return;
       }
       setCart((prev) =>
-        prev.map((item) =>
-          item.product.id === productId
-            ? {
-                ...item,
-                quantity: company.niche_settings.allow_decimal_qty ? Number(newQty.toFixed(3)) : Math.round(newQty),
-              }
-            : item
-        )
+        prev.map((item) => (item.product.id === productId ? { ...item, quantity: normalizedQty } : item))
       );
     },
     [company.niche_settings.allow_decimal_qty]
@@ -490,7 +484,9 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
 
   // Totals & payment calculations (same rules as PosView.tsx)
   const subtotal = Number(cart.reduce((sum, item) => sum + item.quantity * item.unit_price, 0).toFixed(2));
-  const finalDiscount = Math.min(subtotal, Math.max(0, Number(discount || 0)));
+  const rawDiscount = Number(discount);
+  const safeDiscount = Number.isFinite(rawDiscount) ? rawDiscount : 0;
+  const finalDiscount = Math.min(subtotal, Math.max(0, safeDiscount));
   const netAfterDiscount = Number((subtotal - finalDiscount).toFixed(2));
 
   const parsedFeePercentRaw = Number(feePercent || 0);
@@ -510,7 +506,8 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
   }
 
   const total = Number((netAfterDiscount + cardFeeAmount).toFixed(2));
-  const receivedNum = Number(receivedAmount || 0);
+  const rawReceived = Number(receivedAmount || 0);
+  const receivedNum = Number.isFinite(rawReceived) && rawReceived > 0 ? rawReceived : 0;
   const isMixedPayment = paymentMethod === 'Valor Misto';
 
   const parsedMixedPayments = mixedPayments
@@ -546,6 +543,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
 
   function resetAfterSale() {
     setCart([]);
+    setQtyDrafts({});
     setSelectedProductId(null);
     setLastAddedProductId(null);
     setSelectedCustomerId('');
@@ -748,15 +746,27 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
 
       setOpenRegister((prev) => {
         if (!prev) return prev;
-        const lowerMethod = paymentMethod.toLowerCase();
+        const parts = isMixedPayment ? parsedMixedPayments : [{ method: paymentMethod, amount: total }];
+        let addCash = 0;
+        let addPix = 0;
+        let addCard = 0;
+        let addCrediario = 0;
+        for (const part of parts) {
+          const lower = part.method.toLowerCase();
+          if (lower.includes('dinheiro')) addCash += part.amount;
+          else if (lower.includes('pix')) addPix += part.amount;
+          else if (isCrediarioMethod(part.method)) addCrediario += part.amount;
+          else if (lower.includes('cartão') || lower.includes('cartao') || lower.includes('débito') || lower.includes('crédito')) {
+            addCard += part.amount;
+          }
+        }
         return {
           ...prev,
-          expected_amount: Number((prev.expected_amount + (lowerMethod.includes('dinheiro') ? total : 0)).toFixed(2)),
-          total_sales_cash: Number((prev.total_sales_cash + (lowerMethod.includes('dinheiro') ? total : 0)).toFixed(2)),
-          total_sales_pix: Number((prev.total_sales_pix + (lowerMethod.includes('pix') ? total : 0)).toFixed(2)),
-          total_sales_card: Number(
-            (prev.total_sales_card + (lowerMethod.includes('cartão') || lowerMethod.includes('cartao') ? total : 0)).toFixed(2)
-          ),
+          expected_amount: Number((prev.expected_amount + addCash).toFixed(2)),
+          total_sales_cash: Number((prev.total_sales_cash + addCash).toFixed(2)),
+          total_sales_pix: Number((prev.total_sales_pix + addPix).toFixed(2)),
+          total_sales_card: Number((prev.total_sales_card + addCard).toFixed(2)),
+          total_sales_crediario: Number(((prev.total_sales_crediario || 0) + addCrediario).toFixed(2)),
         };
       });
 
@@ -1094,7 +1104,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
         </header>
 
         {/* Compact Status / Alert Strips */}
-        {((!isOnline || usingOfflineCache || pendingCount > 0) ||
+        {((!isDemoMode && (!isOnline || usingOfflineCache || pendingCount > 0)) ||
           syncMessage ||
           syncError ||
           (company.niche_settings.require_open_register && !openRegister) ||
@@ -1102,7 +1112,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
           salesLimitStatus.isReached ||
           error) && (
           <div className="shrink-0 px-3 sm:px-5 pt-2 space-y-1.5">
-            {(!isOnline || usingOfflineCache || pendingCount > 0) && (
+            {!isDemoMode && (!isOnline || usingOfflineCache || pendingCount > 0) && (
               <div className="px-3 py-2 rounded-lg border border-amber-300 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/40 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-amber-950 dark:text-amber-200">
                 <span className="inline-flex items-center gap-2">
                   {!isOnline ? <WifiOff className="w-4 h-4 shrink-0" /> : <CloudUpload className="w-4 h-4 shrink-0" />}
@@ -1871,7 +1881,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
             </div>
           )}
 
-          {!isOnline && (
+          {!isDemoMode && !isOnline && (
             <div className="p-3 rounded-lg border border-amber-300 dark:border-amber-900/50 bg-amber-50 dark:bg-amber-950/30 text-xs font-medium text-amber-950 dark:text-amber-200 flex items-start gap-2">
               <WifiOff className="w-4 h-4 shrink-0 mt-0.5" />
               <span>
@@ -1961,7 +1971,11 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
                 {mixedPayments.map((row, idx) => {
                   const otherSum = Number(
                     mixedPayments
-                      .reduce((sum, item, i) => (i === idx ? sum : sum + Number(item.amount || 0)), 0)
+                      .reduce((sum, item, i) => {
+                        if (i === idx) return sum;
+                        const val = Number(item.amount || 0);
+                        return sum + (Number.isFinite(val) && val > 0 ? val : 0);
+                      }, 0)
                       .toFixed(2)
                   );
                   const rowFill = Math.max(0, Number((total - otherSum).toFixed(2)));
@@ -2049,7 +2063,10 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
                 min={0}
                 step="0.01"
                 value={discount || ''}
-                onChange={(e) => setDiscount(Number(e.target.value))}
+                onChange={(e) => {
+                  const parsed = Number(e.target.value);
+                  setDiscount(Number.isFinite(parsed) && parsed >= 0 ? parsed : 0);
+                }}
                 placeholder="0,00"
                 className="w-full px-3 py-2.5 text-sm font-mono font-bold rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />

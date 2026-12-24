@@ -9,8 +9,12 @@
   },
   "rewrites": [
     {
-      "source": "/api/(.*)",
-      "destination": "/api"
+      "source": "/api",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/api/((?!index(?:/|$)).*)",
+      "destination": "/api/index?__path=$1"
     },
     {
       "source": "/__/auth/(.*)",

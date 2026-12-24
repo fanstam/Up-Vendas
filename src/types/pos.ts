@@ -5,6 +5,7 @@ export type BusinessSegment =
   | 'farmacia'
   | 'vestuario'
   | 'restaurante'
+  | 'padaria'
   | 'eletronicos'
   | 'servicos';
 
@@ -478,6 +479,7 @@ export const SEGMENT_LABELS: Record<BusinessSegment, string> = {
   farmacia: 'Farmácia e Drogaria',
   vestuario: 'Loja de Roupas e Calçados',
   restaurante: 'Restaurante e Lanchonete',
+  padaria: 'Padaria e Confeitaria',
   eletronicos: 'Eletrônicos e Assistência',
   servicos: 'Prestação de Serviços',
 };
@@ -488,6 +490,7 @@ export const CLASSIC_POS_SEGMENTS: readonly BusinessSegment[] = [
   'acougue',
   'variedades',
   'restaurante',
+  'padaria',
 ];
 
 export const DEFAULT_CATEGORIES_BY_SEGMENT: Partial<Record<BusinessSegment, readonly string[]>> = {
@@ -496,6 +499,7 @@ export const DEFAULT_CATEGORIES_BY_SEGMENT: Partial<Record<BusinessSegment, read
   acougue: ['Bovinos', 'Suínos', 'Aves', 'Embutidos', 'Churrasco', 'Temperos'],
   variedades: ['Utilidades', 'Papelaria', 'Brinquedos', 'Acessórios', 'Presentes', 'Diversos'],
   restaurante: ['Lanches', 'Pratos', 'Bebidas', 'Sobremesas', 'Combos', 'Diversos'],
+  padaria: ['Pães', 'Bolos', 'Salgados', 'Confeitaria', 'Bebidas', 'Diversos'],
 };
 
 export const DEFAULT_SIDEBAR_ORDER: SidebarConfigItem[] = [

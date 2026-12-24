@@ -152,7 +152,7 @@ service cloud.firestore {
         data.documento is string && data.documento.size() <= 32 &&
         data.segmento in [
           'variedades', 'supermercado', 'acougue', 'farmacia',
-          'vestuario', 'restaurante', 'eletronicos', 'servicos'
+          'vestuario', 'restaurante', 'padaria', 'eletronicos', 'servicos'
         ] &&
         data.status in ['active', 'suspended', 'blocked'] &&
         isValidId(data.planoId) &&

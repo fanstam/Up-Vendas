@@ -14,7 +14,8 @@ export type DemoClassicSegment =
   | 'farmacia'
   | 'acougue'
   | 'variedades'
-  | 'restaurante';
+  | 'restaurante'
+  | 'padaria';
 
 export interface DemoClassicPreset {
   segment: DemoClassicSegment;
@@ -33,6 +34,7 @@ export const DEMO_CLASSIC_SEGMENT_TABS: Array<{ id: DemoClassicSegment; label: s
   { id: 'acougue', label: 'Açougue' },
   { id: 'variedades', label: 'Variedades' },
   { id: 'restaurante', label: 'Restaurante' },
+  { id: 'padaria', label: 'Padaria' },
 ];
 
 const DEMO_CREATED_AT = '2026-01-15T10:00:00.000Z';
@@ -442,6 +444,53 @@ function buildRestaurantePreset(): DemoClassicPreset {
   };
 }
 
+function buildPadariaPreset(): DemoClassicPreset {
+  const company = buildDemoCompany({
+    segment: 'padaria',
+    name: 'Padaria Pão Dourado Demo Ltda',
+    trade_name: 'Padaria Pão Dourado',
+    logo_initials: 'PD',
+    theme_color: '#d97706',
+    allow_decimal_qty: true,
+    receipt_footer: 'Padaria Pão Dourado (Demo) — Pão quentinho toda hora!',
+  });
+  const id = company.id;
+  const user = buildDemoUser(id);
+  const categories = [
+    cat(id, 'demo-pa-c1', 'Pães', '#d97706'),
+    cat(id, 'demo-pa-c2', 'Bolos', '#db2777'),
+    cat(id, 'demo-pa-c3', 'Salgados', '#ea580c'),
+    cat(id, 'demo-pa-c4', 'Confeitaria', '#be185d'),
+    cat(id, 'demo-pa-c5', 'Bebidas', '#0284c7'),
+    cat(id, 'demo-pa-c6', 'Diversos', '#64748b'),
+  ];
+  const products = [
+    prod(id, { id: 'demo-pa-p1', category_id: 'demo-pa-c1', category_name: 'Pães', sku: 'PA001', barcode: '200060000001', name: 'Pão Francês (kg)', unit: 'KG', cost_price: 8.5, sale_price: 16.9, stock_qty: 40, min_stock: 8 }),
+    prod(id, { id: 'demo-pa-p2', category_id: 'demo-pa-c1', category_name: 'Pães', sku: 'PA002', barcode: '7896000100101', name: 'Pão de Queijo Tradicional (100g)', unit: 'UN', cost_price: 1.8, sale_price: 4.0, stock_qty: 90, min_stock: 20 }),
+    prod(id, { id: 'demo-pa-p3', category_id: 'demo-pa-c1', category_name: 'Pães', sku: 'PA003', barcode: '7896000100102', name: 'Baguete Recheada de Queijo', unit: 'UN', cost_price: 6.5, sale_price: 12.9, stock_qty: 20, min_stock: 5 }),
+    prod(id, { id: 'demo-pa-p4', category_id: 'demo-pa-c2', category_name: 'Bolos', sku: 'PA004', barcode: '7896000100201', name: 'Bolo de Cenoura c/ Chocolate (fatia)', unit: 'UN', cost_price: 3.5, sale_price: 8.5, stock_qty: 24, min_stock: 6 }),
+    prod(id, { id: 'demo-pa-p5', category_id: 'demo-pa-c2', category_name: 'Bolos', sku: 'PA005', barcode: '7896000100202', name: 'Bolo de Fubá Cremoso (inteiro)', unit: 'UN', cost_price: 11.0, sale_price: 22.9, stock_qty: 12, min_stock: 3 }),
+    prod(id, { id: 'demo-pa-p6', category_id: 'demo-pa-c3', category_name: 'Salgados', sku: 'PA006', barcode: '7896000100301', name: 'Coxinha de Frango c/ Catupiry', unit: 'UN', cost_price: 3.1, sale_price: 7.5, stock_qty: 50, min_stock: 10 }),
+    prod(id, { id: 'demo-pa-p7', category_id: 'demo-pa-c3', category_name: 'Salgados', sku: 'PA007', barcode: '7896000100302', name: 'Enroladinho de Presunto e Queijo', unit: 'UN', cost_price: 2.8, sale_price: 6.9, stock_qty: 40, min_stock: 10 }),
+    prod(id, { id: 'demo-pa-p8', category_id: 'demo-pa-c4', category_name: 'Confeitaria', sku: 'PA008', barcode: '7896000100401', name: 'Sonho de Creme', unit: 'UN', cost_price: 2.6, sale_price: 6.5, stock_qty: 28, min_stock: 6 }),
+    prod(id, { id: 'demo-pa-p9', category_id: 'demo-pa-c4', category_name: 'Confeitaria', sku: 'PA009', barcode: '7896000100402', name: 'Torta Holandesa (fatia)', unit: 'UN', cost_price: 5.5, sale_price: 12.9, stock_qty: 16, min_stock: 4 }),
+    prod(id, { id: 'demo-pa-p10', category_id: 'demo-pa-c5', category_name: 'Bebidas', sku: 'PA010', barcode: '7896000100501', name: 'Café Expresso 100ml', unit: 'UN', cost_price: 1.5, sale_price: 5.0, stock_qty: 150, min_stock: 20 }),
+    prod(id, { id: 'demo-pa-p11', category_id: 'demo-pa-c5', category_name: 'Bebidas', sku: 'PA011', barcode: '7896000100502', name: 'Cappuccino Cremoso 200ml', unit: 'UN', cost_price: 3.2, sale_price: 8.9, stock_qty: 80, min_stock: 15 }),
+    prod(id, { id: 'demo-pa-p12', category_id: 'demo-pa-c6', category_name: 'Diversos', sku: 'PA012', barcode: '200060000002', name: 'Mussarela Fatiada (kg)', unit: 'KG', cost_price: 34.0, sale_price: 54.9, stock_qty: 15, min_stock: 4 }),
+  ];
+
+  return {
+    segment: 'padaria',
+    shortLabel: 'Padaria',
+    company,
+    user,
+    openRegister: buildDemoRegister(id, user.id),
+    categories,
+    products,
+    customers: buildDemoCustomers(id),
+  };
+}
+
 export function createDemoClassicPreset(segment: DemoClassicSegment): DemoClassicPreset {
   switch (segment) {
     case 'supermercado':
@@ -454,5 +503,7 @@ export function createDemoClassicPreset(segment: DemoClassicSegment): DemoClassi
       return buildVariedadesPreset();
     case 'restaurante':
       return buildRestaurantePreset();
+    case 'padaria':
+      return buildPadariaPreset();
   }
 }

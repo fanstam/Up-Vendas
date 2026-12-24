@@ -71,8 +71,34 @@ function classifyRuntimeError(err: unknown): {
   };
 }
 
+function normalizeVercelApiUrl(req: IncomingMessage): void {
+  const rawUrl = req.url || '/';
+  const parsed = new URL(rawUrl, 'http://localhost');
+  const rewrittenPath = parsed.searchParams.get('__path');
+
+  if (rewrittenPath !== null) {
+    parsed.searchParams.delete('__path');
+    const cleanedPath = rewrittenPath
+      .replace(/\\/g, '/')
+      .replace(/^\/+/, '')
+      .replace(/^api\/+/, '');
+    const safeSegments = cleanedPath
+      .split('/')
+      .filter((seg) => seg.length > 0 && seg !== '.' && seg !== '..');
+    const query = parsed.searchParams.toString();
+    req.url = `/api${safeSegments.length > 0 ? `/${safeSegments.join('/')}` : ''}${query ? `?${query}` : ''}`;
+    return;
+  }
+
+  if (parsed.pathname === '/api/index') {
+    const query = parsed.searchParams.toString();
+    req.url = `/api${query ? `?${query}` : ''}`;
+  }
+}
+
 export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
   try {
+    normalizeVercelApiUrl(req);
     const app = getApp();
 
     await new Promise<void>((resolve) => {

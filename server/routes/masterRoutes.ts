@@ -202,6 +202,13 @@ function defaultCategoriesForSegment(segment: BusinessSegment): Array<{ name: st
         { name: 'Bebidas', type: 'product', color: '#0284c7' },
         { name: 'Taxas e Serviços', type: 'service', color: '#475569' },
       ];
+    case 'padaria':
+      return [
+        { name: 'Pães', type: 'product', color: '#d97706' },
+        { name: 'Bolos e Confeitaria', type: 'product', color: '#db2777' },
+        { name: 'Salgados', type: 'product', color: '#ea580c' },
+        { name: 'Bebidas', type: 'product', color: '#0284c7' },
+      ];
     case 'eletronicos':
       return [
         { name: 'Smartphones e Tablets', type: 'product', color: '#2563eb' },

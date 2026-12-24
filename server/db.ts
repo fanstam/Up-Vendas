@@ -538,7 +538,8 @@ export const FULL_PERMISSIONS: UserPermissions = {
 
 export function defaultNicheForSegment(segment: BusinessSegment): NicheSettings {
   return {
-    allow_decimal_qty: segment === 'acougue' || segment === 'supermercado',
+    allow_decimal_qty:
+      segment === 'acougue' || segment === 'supermercado' || segment === 'padaria' || segment === 'restaurante',
     require_open_register: true,
     track_expiry_batch: segment === 'farmacia' || segment === 'supermercado',
     track_size_color: segment === 'vestuario',
@@ -1658,7 +1659,10 @@ export function mapCompanyRow(row: Record<string, unknown>): Company {
     features = { ...DEFAULT_FEATURES, ...JSON.parse(String(row.features_json || '{}')) };
   } catch {}
   try {
-    paymentMethods = JSON.parse(String(row.payment_methods_json || '[]'));
+    const parsedPaymentMethods = JSON.parse(String(row.payment_methods_json || '[]'));
+    if (Array.isArray(parsedPaymentMethods) && parsedPaymentMethods.length > 0) {
+      paymentMethods = parsedPaymentMethods.filter((m): m is string => typeof m === 'string' && m.trim().length > 0);
+    }
   } catch {}
   try {
     const parsedSidebar = JSON.parse(String(row.sidebar_order_json || '[]'));

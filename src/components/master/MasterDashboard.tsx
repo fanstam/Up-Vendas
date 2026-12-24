@@ -2988,7 +2988,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                     {detailsDrawer.company.trade_name}
                   </h3>
                   <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400">
-                    {SEGMENT_LABELS[detailsDrawer.company.segment]} · Plano {detailsDrawer.company.plan_name} ·{' '}
+                    {SEGMENT_LABELS[detailsDrawer.company.segment] || detailsDrawer.company.segment} · Plano {detailsDrawer.company.plan_name} ·{' '}
                     {SUBSCRIPTION_META[detailsDrawer.company.subscription_status || 'active'].label}
                     {detailsDrawer.company.subscription_expires_at
                       ? ` (até ${formatShortDate(detailsDrawer.company.subscription_expires_at)})`

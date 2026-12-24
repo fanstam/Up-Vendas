@@ -110,7 +110,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setSegment(seg);
     setNiche({
       ...niche,
-      allow_decimal_qty: seg === 'acougue' || seg === 'supermercado',
+      allow_decimal_qty: seg === 'acougue' || seg === 'supermercado' || seg === 'padaria' || seg === 'restaurante',
       track_expiry_batch: seg === 'farmacia' || seg === 'supermercado',
       track_size_color: seg === 'vestuario',
       track_warranty_serial: seg === 'eletronicos',

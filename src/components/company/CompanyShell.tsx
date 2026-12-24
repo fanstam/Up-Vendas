@@ -672,7 +672,7 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
                 {company.trade_name}
               </div>
               <div className="text-xs font-medium text-[#334155] dark:text-slate-400 truncate">
-                {SEGMENT_LABELS[company.segment]}
+                {SEGMENT_LABELS[company.segment] || company.segment}
               </div>
             </div>
           </div>

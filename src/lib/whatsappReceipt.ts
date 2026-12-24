@@ -22,6 +22,9 @@ export function formatSaleWhatsAppText(company: Company, sale: Sale): string {
   if (sale.customer_name) {
     lines.push(`Cliente: ${sale.customer_name}`);
   }
+  if (sale.notes && sale.notes.trim()) {
+    lines.push(`Obs.: ${sale.notes.trim()}`);
+  }
 
   lines.push('');
   lines.push('*Itens:*');
