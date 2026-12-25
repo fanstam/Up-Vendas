@@ -7,6 +7,7 @@ import {
   type Company,
   type CompanyUser,
   type NicheSettings,
+  SEGMENT_GROUPS,
   SEGMENT_LABELS,
   type SidebarConfigItem,
 } from '../../types/pos';
@@ -332,10 +333,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               onChange={(e) => applySegmentPreset(e.target.value as BusinessSegment)}
               className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
             >
-              {Object.entries(SEGMENT_LABELS).map(([k, label]) => (
-                <option key={k} value={k}>
-                  {label}
-                </option>
+              {SEGMENT_GROUPS.map((group) => (
+                <optgroup key={group.label} label={group.label}>
+                  {group.segments.map((segKey) => (
+                    <option key={segKey} value={segKey}>
+                      {SEGMENT_LABELS[segKey]}
+                    </option>
+                  ))}
+                </optgroup>
               ))}
             </select>
           </div>

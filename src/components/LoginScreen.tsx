@@ -3,6 +3,7 @@ import {
   Building2,
   Check,
   ChevronDown,
+  Handshake,
   KeyRound,
   Lock,
   MessageCircle,
@@ -151,9 +152,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   onOpenDemo,
   mpReturn,
 }) => {
-  const [tab, setTab] = useState<'company' | 'master'>('company');
+  const [tab, setTab] = useState<'company' | 'reseller' | 'master'>('company');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [resellerEmail, setResellerEmail] = useState('');
+  const [resellerPassword, setResellerPassword] = useState('');
   const [masterEmail, setMasterEmail] = useState('');
   const [masterPassword, setMasterPassword] = useState('');
   const [masterConfirm, setMasterConfirm] = useState('');
@@ -253,6 +256,40 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         setErrorMeta(err.code || err.hint ? { code: err.code, hint: err.hint } : null);
       } else {
         setError('Não foi possível entrar. Verifique seus dados e conexão.');
+      }
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleResellerSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError('');
+    setErrorMeta(null);
+    setLoading(true);
+    try {
+      const res = await apiFetch<{
+        mode: 'reseller';
+        token: string;
+        reseller: AuthSession['reseller'];
+      }>('/api/auth/reseller-login', {
+        method: 'POST',
+        body: JSON.stringify({ email: resellerEmail, password: resellerPassword }),
+      });
+      if (!res || typeof res.token !== 'string' || !res.token || !res.reseller) {
+        throw new ApiError('Resposta de autenticação inválida do servidor.', 502);
+      }
+      onAuthenticated({
+        mode: 'reseller',
+        token: res.token,
+        reseller: res.reseller,
+      });
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.message);
+        setErrorMeta(err.code || err.hint ? { code: err.code, hint: err.hint } : null);
+      } else {
+        setError('Não foi possível entrar como revendedor. Verifique seus dados e conexão.');
       }
     } finally {
       setLoading(false);
@@ -482,14 +519,30 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     setError('');
                     setErrorMeta(null);
                   }}
-                  className={`flex-1 flex items-center justify-center gap-2 py-2.5 px-3 rounded-md text-xs sm:text-sm font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-md text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
                     tab === 'company'
                       ? 'bg-white dark:bg-slate-900 text-[#0F172A] dark:text-slate-100 shadow-xs'
                       : 'text-[#334155] dark:text-slate-300 hover:text-[#0F172A] dark:hover:text-white'
                   }`}
                 >
-                  <Building2 className="w-4 h-4" />
-                  <span>Acesso Empresa (PDV)</span>
+                  <Building2 className="w-4 h-4 shrink-0" />
+                  <span>Empresa</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTab('reseller');
+                    setError('');
+                    setErrorMeta(null);
+                  }}
+                  className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-md text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                    tab === 'reseller'
+                      ? 'bg-white dark:bg-slate-900 text-[#0F172A] dark:text-slate-100 shadow-xs'
+                      : 'text-[#334155] dark:text-slate-300 hover:text-[#0F172A] dark:hover:text-white'
+                  }`}
+                >
+                  <Handshake className="w-4 h-4 shrink-0" />
+                  <span>Revendedor</span>
                 </button>
                 <button
                   type="button"
@@ -498,14 +551,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     setError('');
                     setErrorMeta(null);
                   }}
-                  className={`flex-1 flex items-center justify-center gap-2 py-2.5 px-3 rounded-md text-xs sm:text-sm font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-md text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
                     tab === 'master'
                       ? 'bg-white dark:bg-slate-900 text-[#0F172A] dark:text-slate-100 shadow-xs'
                       : 'text-[#334155] dark:text-slate-300 hover:text-[#0F172A] dark:hover:text-white'
                   }`}
                 >
-                  <KeyRound className="w-4 h-4" />
-                  <span>Painel Master</span>
+                  <KeyRound className="w-4 h-4 shrink-0" />
+                  <span>Master</span>
                 </button>
               </div>
 
@@ -599,6 +652,59 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       Escolher plano
                     </a>
                   </div>
+                </form>
+              ) : tab === 'reseller' ? (
+                <form onSubmit={handleResellerSubmit} className="space-y-4">
+                  <div>
+                    <h2 className="font-display text-xl font-bold text-[#0F172A] dark:text-slate-50">
+                      Portal do Revendedor
+                    </h2>
+                    <p className="mt-1 text-sm text-[#334155] dark:text-slate-300">
+                      Acompanhe sua carteira de lojas vinculadas, código de indicação e comissões.
+                    </p>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-semibold text-[#0F172A] dark:text-slate-200 mb-1.5">
+                      E-mail do revendedor
+                    </label>
+                    <div className="relative">
+                      <User className="w-4 h-4 text-slate-600 dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="email"
+                        required
+                        value={resellerEmail}
+                        onChange={(e) => setResellerEmail(e.target.value)}
+                        placeholder="voce@empresa.com"
+                        className="w-full pl-9 pr-3 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm font-medium text-[#0F172A] dark:text-slate-100 placeholder:text-slate-600 dark:placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-semibold text-[#0F172A] dark:text-slate-200 mb-1.5">
+                      Senha
+                    </label>
+                    <div className="relative">
+                      <Lock className="w-4 h-4 text-slate-600 dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="password"
+                        required
+                        value={resellerPassword}
+                        onChange={(e) => setResellerPassword(e.target.value)}
+                        placeholder="Sua senha de revendedor"
+                        className="w-full pl-9 pr-3 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm font-medium text-[#0F172A] dark:text-slate-100 placeholder:text-slate-600 dark:placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full py-2.5 px-4 rounded-lg bg-[#0F172A] dark:bg-emerald-600 hover:bg-slate-800 dark:hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-bold transition-colors cursor-pointer"
+                  >
+                    {loading ? 'Autenticando...' : 'Acessar Painel do Revendedor'}
+                  </button>
                 </form>
               ) : masterStatusLoading && !masterStatus ? (
                 <div className="space-y-3 py-4">

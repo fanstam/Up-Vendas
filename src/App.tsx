@@ -3,6 +3,7 @@ import { DemoPosScreen } from './components/DemoPosScreen';
 import { LoginScreen } from './components/LoginScreen';
 import { CompanyShell } from './components/company/CompanyShell';
 import { MasterDashboard } from './components/master/MasterDashboard';
+import { ResellerDashboard } from './components/reseller/ResellerDashboard';
 import { apiFetch, setAuthToken } from './lib/api';
 import type {
   AuthSession,
@@ -11,6 +12,7 @@ import type {
   MpReturnContext,
   PlatformTeamMember,
   PlatformTeamPermissions,
+  Reseller,
 } from './types/pos';
 
 function sanitizeMpQueryParam(raw: string | null): string | undefined {
@@ -134,6 +136,7 @@ export default function App() {
           masterPermissions?: PlatformTeamPermissions;
         }
       | { mode: 'company'; impersonating?: boolean; user: CompanyUser; company: Company }
+      | { mode: 'reseller'; reseller: Reseller }
     >('/api/auth/me')
       .then((res) => {
         if (cancelled) return;
@@ -145,6 +148,12 @@ export default function App() {
             isRootMaster: res.isRootMaster,
             teamMember: res.teamMember ?? null,
             masterPermissions: res.masterPermissions,
+          });
+        } else if (res.mode === 'reseller') {
+          setSession({
+            mode: 'reseller',
+            token: '',
+            reseller: res.reseller,
           });
         } else {
           setSession({
@@ -298,6 +307,17 @@ export default function App() {
         onToggleTheme={() => setDarkMode((d) => !d)}
         onLogout={handleLogout}
         onImpersonate={handleImpersonate}
+      />
+    );
+  }
+
+  if (session.mode === 'reseller') {
+    return (
+      <ResellerDashboard
+        session={session}
+        darkMode={darkMode}
+        onToggleTheme={() => setDarkMode((d) => !d)}
+        onLogout={handleLogout}
       />
     );
   }

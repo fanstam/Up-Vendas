@@ -9,6 +9,7 @@ import {
   CreditCard,
   Edit3,
   Eye,
+  Handshake,
   KeyRound,
   LayoutDashboard,
   LogIn,
@@ -57,6 +58,8 @@ import {
   type PlatformTeamMember,
   type PlatformTeamPermissions,
   type PlatformTeamRole,
+  type Reseller,
+  SEGMENT_GROUPS,
   SEGMENT_LABELS,
   type SubscriptionInvoice,
   type SubscriptionStatus,
@@ -64,6 +67,7 @@ import {
   defaultPermissionsForTeamRole,
 } from '../../types/pos';
 import { FullscreenButton } from '../FullscreenButton';
+import { MasterResellersTab } from './MasterResellersTab';
 
 interface MasterDashboardProps {
   session: AuthSession;
@@ -73,7 +77,7 @@ interface MasterDashboardProps {
   onImpersonate: (payload: { token: string; user: CompanyUser; company: Company }) => void;
 }
 
-type MasterTab = 'overview' | 'companies' | 'users' | 'plans' | 'team' | 'audit';
+type MasterTab = 'overview' | 'companies' | 'users' | 'plans' | 'resellers' | 'team' | 'audit';
 
 interface OverviewData {
   metrics: {
@@ -304,6 +308,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [masterInvoices, setMasterInvoices] = useState<MasterInvoiceRow[]>([]);
   const [teamMembers, setTeamMembers] = useState<PlatformTeamMember[]>([]);
+  const [resellers, setResellers] = useState<Reseller[]>([]);
 
   const [searchCompany, setSearchCompany] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | CompanyStatus>('all');
@@ -350,6 +355,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
   const [cSubStatus, setCSubStatus] = useState<'active' | 'trial' | 'pending'>('active');
   const [cExpiresAt, setCExpiresAt] = useState<string>(() => defaultExpiryDateInput(30));
   const [cInternalNotes, setCInternalNotes] = useState('');
+  const [cResellerId, setCResellerId] = useState('');
   const [cMaxUsers, setCMaxUsers] = useState(3);
   const [cMaxProducts, setCMaxProducts] = useState(1000);
   const [cThemeColor, setCThemeColor] = useState('#0f766e');
@@ -411,7 +417,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
       const canSync = isRootMaster || masterPermissions.billing_sync;
       const canBilling = isRootMaster || masterPermissions.billing_read;
 
-      const [ov, comps, pls, usrs, logs, syncQueue, invoicesList, teamList] = await Promise.all([
+      const [ov, comps, pls, usrs, logs, syncQueue, invoicesList, teamList, resellersList] = await Promise.all([
         canOverview ? apiFetch<OverviewData>('/api/master/overview') : Promise.resolve(null),
         canCompanies ? apiFetch<Company[]>('/api/master/companies') : Promise.resolve([]),
         canPlans ? apiFetch<Plan[]>('/api/master/plans') : Promise.resolve([]),
@@ -424,6 +430,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
           : Promise.resolve(null),
         canBilling ? apiFetch<MasterInvoiceRow[]>('/api/mercadopago/master/invoices').catch(() => []) : Promise.resolve([]),
         canTeam ? apiFetch<PlatformTeamMember[]>('/api/master/team').catch(() => []) : Promise.resolve([]),
+        canCompanies ? apiFetch<Reseller[]>('/api/master/resellers').catch(() => []) : Promise.resolve([]),
       ]);
       if (!Array.isArray(comps) || !Array.isArray(pls) || !Array.isArray(usrs) || !Array.isArray(logs)) {
         throw new Error('Resposta inesperada ao carregar dados da plataforma.');
@@ -446,6 +453,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
       setPendingSyncInvoices(syncQueue?.invoices?.length || 0);
       setMasterInvoices(Array.isArray(invoicesList) ? invoicesList : []);
       setTeamMembers(Array.isArray(teamList) ? teamList : []);
+      setResellers(Array.isArray(resellersList) ? resellersList : []);
     } catch (err) {
       setError(err instanceof ApiError || err instanceof Error ? err.message : 'Erro ao carregar dados da plataforma.');
     } finally {
@@ -614,6 +622,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
     setCSubStatus('active');
     setCExpiresAt(defaultExpiryDateInput(30));
     setCInternalNotes('');
+    setCResellerId('');
     setCMaxUsers(defaultPlan?.max_users || 3);
     setCMaxProducts(defaultPlan?.max_products || 1000);
     setCThemeColor('#0f766e');
@@ -654,6 +663,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
     setCSubStatus(currentSub === 'trial' || currentSub === 'pending' ? currentSub : 'active');
     setCExpiresAt(comp.subscription_expires_at ? comp.subscription_expires_at.slice(0, 10) : defaultExpiryDateInput(30));
     setCInternalNotes(comp.internal_notes || '');
+    setCResellerId(comp.reseller_id || '');
     setCMaxUsers(comp.max_users);
     setCMaxProducts(comp.max_products);
     setCThemeColor(comp.theme_color);
@@ -699,6 +709,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
             subscription_status: cSubStatus,
             subscription_expires_at: cExpiresAt || undefined,
             internal_notes: cInternalNotes,
+            reseller_id: cResellerId || null,
             max_users: Number(cMaxUsers),
             max_products: Number(cMaxProducts),
             theme_color: cThemeColor,
@@ -725,6 +736,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
             subscription_status: cSubStatus,
             subscription_expires_at: cExpiresAt || undefined,
             internal_notes: cInternalNotes,
+            reseller_id: cResellerId || null,
             max_users: Number(cMaxUsers),
             max_products: Number(cMaxProducts),
             theme_color: cThemeColor,
@@ -1152,6 +1164,12 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
         label: 'Planos e Limites',
         icon: <CreditCard className="w-4 h-4" />,
         visible: isRootMaster || masterPermissions.plans_read || masterPermissions.billing_read,
+      },
+      {
+        id: 'resellers',
+        label: 'Revendedores',
+        icon: <Handshake className="w-4 h-4" />,
+        visible: isRootMaster || masterPermissions.companies_read,
       },
       {
         id: 'team',
@@ -2483,6 +2501,17 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
             </div>
           )}
 
+          {/* RESELLERS TAB */}
+          {activeTab === 'resellers' && (isRootMaster || masterPermissions.companies_read) && (
+            <MasterResellersTab
+              companies={companies}
+              canWrite={isRootMaster || masterPermissions.companies_write}
+              canDelete={isRootMaster || masterPermissions.companies_delete}
+              onRefreshCompanies={() => void loadAll()}
+              onResellersChanged={setResellers}
+            />
+          )}
+
           {/* AUDIT TAB */}
           {activeTab === 'audit' && (
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
@@ -2599,9 +2628,30 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                     onChange={(e) => setCSegment(e.target.value as BusinessSegment)}
                     className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   >
-                    {Object.entries(SEGMENT_LABELS).map(([k, label]) => (
-                      <option key={k} value={k}>
-                        {label}
+                    {SEGMENT_GROUPS.map((group) => (
+                      <optgroup key={group.label} label={group.label}>
+                        {group.segments.map((segKey) => (
+                          <option key={segKey} value={segKey}>
+                            {SEGMENT_LABELS[segKey]}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
+                    Revendedor Vinculado (opcional)
+                  </label>
+                  <select
+                    value={cResellerId}
+                    onChange={(e) => setCResellerId(e.target.value)}
+                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  >
+                    <option value="">Sem revendedor (venda direta)</option>
+                    {resellers.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name} ({r.codigo_indicacao})
                       </option>
                     ))}
                   </select>

@@ -5,8 +5,9 @@ import {
   type PlatformTeamMember,
   type PlatformTeamPermissions,
   type PlatformTeamRole,
+  type Reseller,
 } from '../src/types/pos.js';
-import { db, mapPlatformTeamMemberRow } from './db.js';
+import { db, mapPlatformTeamMemberRow, mapResellerRow } from './db.js';
 
 const EPHEMERAL_SECRET = crypto.randomBytes(32).toString('hex');
 let persistedFallbackSecret = '';
@@ -36,9 +37,10 @@ function getSigningSecret(): string {
 
 export interface TokenPayload {
   sub: string;
-  mode: 'master' | 'company';
+  mode: 'master' | 'company' | 'reseller';
   companyId?: string;
   userId?: string;
+  resellerId?: string;
   role: string;
   impersonating?: boolean;
   email?: string;
@@ -205,6 +207,7 @@ export interface AuthenticatedRequest extends Request {
   auth?: TokenPayload;
   authSource?: 'bearer' | 'cookie';
   masterContext?: MasterSessionContext;
+  reseller?: Reseller;
 }
 
 export function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
@@ -313,4 +316,40 @@ export function requireMasterPermission(permission: keyof PlatformTeamPermission
       code: 'TEAM_PERMISSION_DENIED',
     });
   };
+}
+
+export async function requireReseller(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    if (!req.auth || req.auth.mode !== 'reseller' || !req.auth.resellerId) {
+      res.status(403).json({ error: 'Acesso restrito ao painel de revendedores.' });
+      return;
+    }
+
+    const row = await db.get<Record<string, unknown>>(
+      'SELECT * FROM resellers WHERE id = ?',
+      req.auth.resellerId
+    );
+    if (!row) {
+      res.status(401).json({ error: 'Conta de revendedor não encontrada.' });
+      return;
+    }
+
+    const reseller = mapResellerRow(row);
+    if (reseller.status === 'bloqueado') {
+      res.status(403).json({
+        error: 'Sua conta de revendedor está bloqueada. Fale com o suporte da Up Vendas.',
+        code: 'RESELLER_BLOCKED',
+      });
+      return;
+    }
+
+    req.reseller = reseller;
+    next();
+  } catch (err) {
+    next(err);
+  }
 }

@@ -5,6 +5,8 @@ import type {
   FeatureFlags,
   PlatformTeamPermissions,
   PlatformTeamRole,
+  ResellerCommissionStatus,
+  ResellerStatus,
   UserPermissions,
   UserRole,
 } from '../../src/types/pos.js';
@@ -30,10 +32,13 @@ import {
   defaultNicheForSegment,
   ensureCompanyInternalNotesColumn,
   ensureCompanyLogoColumn,
+  ensureCompanyResellerColumn,
   logAudit,
   mapCompanyRow,
   mapPlanRow,
   mapPlatformTeamMemberRow,
+  mapResellerCommissionRow,
+  mapResellerRow,
   mapUserRow,
 } from '../db.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -457,14 +462,16 @@ masterRouter.get(
   '/companies',
   requireMasterPermission('companies_read'),
   asyncHandler(async (_req, res) => {
+    await ensureCompanyResellerColumn();
     const rows = await db.all<Record<string, unknown>>(
-      `SELECT c.*, p.name as plan_name,
+      `SELECT c.*, p.name as plan_name, r.name as reseller_name,
         (SELECT COUNT(*) FROM users u WHERE u.company_id = c.id) as users_count,
         (SELECT COUNT(*) FROM products pr WHERE pr.company_id = c.id) as products_count,
         (SELECT COUNT(*) FROM sales s WHERE s.company_id = c.id AND s.status = 'completed') as sales_count,
         (SELECT COALESCE(SUM(s.total), 0) FROM sales s WHERE s.company_id = c.id AND s.status = 'completed') as total_revenue
        FROM companies c
        LEFT JOIN plans p ON c.plan_id = p.id
+       LEFT JOIN resellers r ON c.reseller_id = r.id
        ORDER BY c.created_at DESC`
     );
 
@@ -623,6 +630,21 @@ masterRouter.post(
 
     await ensureCompanyLogoColumn();
     await ensureCompanyInternalNotesColumn();
+    await ensureCompanyResellerColumn();
+
+    let reseller_id: string | null = null;
+    if (typeof req.body?.reseller_id === 'string' && req.body.reseller_id.trim()) {
+      const candidateResellerId = req.body.reseller_id.trim();
+      const foundReseller = await db.get<{ id: string }>(
+        'SELECT id FROM resellers WHERE id = ?',
+        candidateResellerId
+      );
+      if (!foundReseller) {
+        res.status(400).json({ error: 'Revendedor selecionado não encontrado.' });
+        return;
+      }
+      reseller_id = foundReseller.id;
+    }
 
     await db.transaction(async (tx) => {
       await tx.run(
@@ -630,8 +652,8 @@ masterRouter.post(
           id, name, trade_name, document, segment, email, phone, address, status, plan_id,
           subscription_status, subscription_expires_at,
           max_users, max_products, features_json, theme_color, logo_initials, logo_url,
-          payment_methods_json, receipt_footer, sidebar_order_json, niche_settings_json, internal_notes, last_access_at, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
+          payment_methods_json, receipt_footer, sidebar_order_json, niche_settings_json, internal_notes, reseller_id, last_access_at, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
         companyId,
         name,
         trade_name,
@@ -654,6 +676,7 @@ masterRouter.post(
         JSON.stringify(DEFAULT_SIDEBAR_ORDER),
         JSON.stringify(defaultNicheForSegment(segment)),
         internal_notes,
+        reseller_id,
         now
       );
 
@@ -696,8 +719,8 @@ masterRouter.post(
     );
 
     const createdRow = await db.get<Record<string, unknown>>(
-      `SELECT c.*, p.name as plan_name, 1 as users_count, 0 as products_count, 0 as sales_count, 0 as total_revenue
-       FROM companies c LEFT JOIN plans p ON c.plan_id = p.id WHERE c.id = ?`,
+      `SELECT c.*, p.name as plan_name, r.name as reseller_name, 1 as users_count, 0 as products_count, 0 as sales_count, 0 as total_revenue
+       FROM companies c LEFT JOIN plans p ON c.plan_id = p.id LEFT JOIN resellers r ON c.reseller_id = r.id WHERE c.id = ?`,
       companyId
     );
 
@@ -807,6 +830,25 @@ masterRouter.patch(
 
     await ensureCompanyLogoColumn();
     await ensureCompanyInternalNotesColumn();
+    await ensureCompanyResellerColumn();
+
+    let reseller_id: string | null = current.reseller_id || null;
+    if (req.body?.reseller_id !== undefined) {
+      const rawResellerId = typeof req.body.reseller_id === 'string' ? req.body.reseller_id.trim() : '';
+      if (!rawResellerId) {
+        reseller_id = null;
+      } else {
+        const foundReseller = await db.get<{ id: string }>(
+          'SELECT id FROM resellers WHERE id = ?',
+          rawResellerId
+        );
+        if (!foundReseller) {
+          res.status(400).json({ error: 'Revendedor selecionado não encontrado.' });
+          return;
+        }
+        reseller_id = foundReseller.id;
+      }
+    }
 
     const requestedSubStatus =
       typeof req.body?.subscription_status === 'string' && ALL_SUBSCRIPTION_STATUSES.has(req.body.subscription_status)
@@ -850,7 +892,7 @@ masterRouter.patch(
            status = ?, plan_id = ?, subscription_status = ?, subscription_expires_at = ?,
            subscription_synced_at = CASE WHEN ? = 1 THEN NULL ELSE subscription_synced_at END,
            max_users = ?, max_products = ?, features_json = ?, theme_color = ?, logo_url = ?,
-           internal_notes = ?
+           internal_notes = ?, reseller_id = ?
        WHERE id = ?`,
       name,
       trade_name,
@@ -870,6 +912,7 @@ masterRouter.patch(
       theme_color,
       logo_url,
       internal_notes,
+      reseller_id,
       id
     );
 
@@ -883,12 +926,12 @@ masterRouter.patch(
     );
 
     const updatedRow = await db.get<Record<string, unknown>>(
-      `SELECT c.*, p.name as plan_name,
+      `SELECT c.*, p.name as plan_name, r.name as reseller_name,
         (SELECT COUNT(*) FROM users u WHERE u.company_id = c.id) as users_count,
         (SELECT COUNT(*) FROM products pr WHERE pr.company_id = c.id) as products_count,
         (SELECT COUNT(*) FROM sales s WHERE s.company_id = c.id AND s.status = 'completed') as sales_count,
         (SELECT COALESCE(SUM(s.total), 0) FROM sales s WHERE s.company_id = c.id AND s.status = 'completed') as total_revenue
-       FROM companies c LEFT JOIN plans p ON c.plan_id = p.id WHERE c.id = ?`,
+       FROM companies c LEFT JOIN plans p ON c.plan_id = p.id LEFT JOIN resellers r ON c.reseller_id = r.id WHERE c.id = ?`,
       id
     );
 
@@ -1487,5 +1530,540 @@ masterRouter.get(
        LIMIT 60`
     );
     res.json(rows);
+  })
+);
+
+// ---------------------------------------------------------------------------
+// Revendedores & Comissões (Master only)
+// ---------------------------------------------------------------------------
+
+const VALID_RESELLER_STATUSES = new Set<ResellerStatus>(['ativo', 'pendente', 'bloqueado']);
+const VALID_COMMISSION_STATUSES = new Set<ResellerCommissionStatus>(['pendente', 'pago']);
+
+function normalizeReferralCode(raw: string, fallbackName: string): string {
+  const cleaned = raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9_-]/g, '')
+    .toUpperCase()
+    .slice(0, 24);
+  if (cleaned.length >= 3) return cleaned;
+  const base = fallbackName
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9]/g, '')
+    .toUpperCase()
+    .slice(0, 6) || 'REV';
+  return `${base}${crypto.randomInt(100, 999)}`;
+}
+
+masterRouter.get(
+  '/resellers',
+  requireMasterPermission('companies_read'),
+  asyncHandler(async (_req, res) => {
+    await ensureCompanyResellerColumn();
+    const rows = await db.all<Record<string, unknown>>(
+      `SELECT r.*,
+        (SELECT COUNT(*) FROM companies c WHERE c.reseller_id = r.id) as companies_count,
+        (SELECT COUNT(*) FROM companies c WHERE c.reseller_id = r.id AND c.status = 'active') as active_companies_count,
+        (SELECT COALESCE(SUM(rc.valor_comissao), 0) FROM reseller_commissions rc WHERE rc.reseller_id = r.id AND rc.status = 'pendente') as pending_commission_total,
+        (SELECT COALESCE(SUM(rc.valor_comissao), 0) FROM reseller_commissions rc WHERE rc.reseller_id = r.id AND rc.status = 'pago') as paid_commission_total
+       FROM resellers r
+       ORDER BY r.created_at DESC`
+    );
+    res.json(rows.map(mapResellerRow));
+  })
+);
+
+masterRouter.post(
+  '/resellers',
+  requireMasterPermission('companies_write'),
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 120) : '';
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim().slice(0, 40) : '';
+    const rawCode = typeof req.body?.codigo_indicacao === 'string' ? req.body.codigo_indicacao.trim() : '';
+    const rawPercent = Number(req.body?.percentual_comissao ?? 15);
+    const percentual_comissao = Number.isFinite(rawPercent)
+      ? Math.min(100, Math.max(0, Number(rawPercent.toFixed(2))))
+      : 15;
+    const rawStatus = typeof req.body?.status === 'string' ? req.body.status.trim() : 'ativo';
+    const status: ResellerStatus = VALID_RESELLER_STATUSES.has(rawStatus as ResellerStatus)
+      ? (rawStatus as ResellerStatus)
+      : 'ativo';
+    const pix_key = typeof req.body?.pix_key === 'string' ? req.body.pix_key.trim().slice(0, 160) : '';
+    const pix_holder_name =
+      typeof req.body?.pix_holder_name === 'string' ? req.body.pix_holder_name.trim().slice(0, 120) : '';
+    const notes = typeof req.body?.notes === 'string' ? req.body.notes.trim().slice(0, 600) : '';
+    const suppliedPassword = typeof req.body?.password === 'string' ? req.body.password.trim() : '';
+
+    if (!name || name.length < 2) {
+      res.status(400).json({ error: 'Informe o nome do revendedor.' });
+      return;
+    }
+    if (!email || !isValidEmail(email)) {
+      res.status(400).json({ error: 'Informe um e-mail válido para o revendedor.' });
+      return;
+    }
+    if (suppliedPassword && suppliedPassword.length < 6) {
+      res.status(400).json({ error: 'A senha do revendedor deve ter pelo menos 6 caracteres.' });
+      return;
+    }
+
+    const existingEmail = await db.get<{ id: string }>(
+      'SELECT id FROM resellers WHERE lower(email) = ?',
+      email
+    );
+    if (existingEmail) {
+      res.status(409).json({ error: 'Já existe um revendedor cadastrado com este e-mail.' });
+      return;
+    }
+
+    const codigo_indicacao = normalizeReferralCode(rawCode, name);
+    const existingCode = await db.get<{ id: string }>(
+      'SELECT id FROM resellers WHERE upper(codigo_indicacao) = ?',
+      codigo_indicacao
+    );
+    if (existingCode) {
+      res.status(409).json({ error: 'Este código de indicação já está em uso por outro revendedor.' });
+      return;
+    }
+
+    const generatedPassword = suppliedPassword || generateReadablePassword(10);
+    const { hash, salt } = hashPassword(generatedPassword);
+    const id = `res_${crypto.randomUUID().slice(0, 10)}`;
+    const now = new Date().toISOString();
+
+    await db.run(
+      `INSERT INTO resellers (
+        id, name, email, phone, password_hash, password_salt, codigo_indicacao,
+        percentual_comissao, status, pix_key, pix_holder_name, notes, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id,
+      name,
+      email,
+      phone,
+      hash,
+      salt,
+      codigo_indicacao,
+      percentual_comissao,
+      status,
+      pix_key,
+      pix_holder_name,
+      notes,
+      now,
+      now
+    );
+
+    const actor = getActorMeta(req);
+    await logAudit(
+      null,
+      actor.name,
+      actor.role,
+      'Revendedor Cadastrado',
+      `Revendedor "${name}" (${codigo_indicacao}) cadastrado com comissão de ${percentual_comissao}%.`
+    );
+
+    const created = await db.get<Record<string, unknown>>(
+      `SELECT r.*, 0 as companies_count, 0 as active_companies_count,
+              0 as pending_commission_total, 0 as paid_commission_total
+       FROM resellers r WHERE r.id = ?`,
+      id
+    );
+    res.status(201).json({
+      reseller: mapResellerRow(created!),
+      generatedPassword,
+    });
+  })
+);
+
+masterRouter.patch(
+  '/resellers/:id',
+  requireMasterPermission('companies_write'),
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const { id } = req.params;
+    const existingRow = await db.get<Record<string, unknown>>('SELECT * FROM resellers WHERE id = ?', id);
+    if (!existingRow) {
+      res.status(404).json({ error: 'Revendedor não encontrado.' });
+      return;
+    }
+
+    const current = mapResellerRow(existingRow);
+    const name =
+      typeof req.body?.name === 'string' && req.body.name.trim()
+        ? req.body.name.trim().slice(0, 120)
+        : current.name;
+    const email =
+      typeof req.body?.email === 'string' && req.body.email.trim()
+        ? req.body.email.trim().toLowerCase()
+        : current.email;
+    if (!isValidEmail(email)) {
+      res.status(400).json({ error: 'Informe um e-mail válido.' });
+      return;
+    }
+    if (email !== current.email) {
+      const dupEmail = await db.get<{ id: string }>(
+        'SELECT id FROM resellers WHERE lower(email) = ? AND id <> ?',
+        email,
+        id
+      );
+      if (dupEmail) {
+        res.status(409).json({ error: 'Já existe outro revendedor com este e-mail.' });
+        return;
+      }
+    }
+
+    const phone =
+      typeof req.body?.phone === 'string' ? req.body.phone.trim().slice(0, 40) : current.phone;
+    const codigo_indicacao =
+      typeof req.body?.codigo_indicacao === 'string' && req.body.codigo_indicacao.trim()
+        ? normalizeReferralCode(req.body.codigo_indicacao, name)
+        : current.codigo_indicacao;
+    if (codigo_indicacao !== current.codigo_indicacao) {
+      const dupCode = await db.get<{ id: string }>(
+        'SELECT id FROM resellers WHERE upper(codigo_indicacao) = ? AND id <> ?',
+        codigo_indicacao,
+        id
+      );
+      if (dupCode) {
+        res.status(409).json({ error: 'Este código de indicação já está em uso.' });
+        return;
+      }
+    }
+
+    const rawPercent =
+      req.body?.percentual_comissao !== undefined
+        ? Number(req.body.percentual_comissao)
+        : current.percentual_comissao;
+    const percentual_comissao = Number.isFinite(rawPercent)
+      ? Math.min(100, Math.max(0, Number(rawPercent.toFixed(2))))
+      : current.percentual_comissao;
+
+    const rawStatus = typeof req.body?.status === 'string' ? req.body.status.trim() : current.status;
+    if (!VALID_RESELLER_STATUSES.has(rawStatus as ResellerStatus)) {
+      res.status(400).json({ error: 'Status de revendedor inválido.' });
+      return;
+    }
+    const status = rawStatus as ResellerStatus;
+
+    const pix_key =
+      typeof req.body?.pix_key === 'string' ? req.body.pix_key.trim().slice(0, 160) : current.pix_key;
+    const pix_holder_name =
+      typeof req.body?.pix_holder_name === 'string'
+        ? req.body.pix_holder_name.trim().slice(0, 120)
+        : current.pix_holder_name;
+    const notes =
+      typeof req.body?.notes === 'string' ? req.body.notes.trim().slice(0, 600) : current.notes;
+
+    const suppliedPassword = typeof req.body?.password === 'string' ? req.body.password.trim() : '';
+    const shouldReset = req.body?.resetPassword === true || Boolean(suppliedPassword);
+    let generatedPassword: string | undefined;
+    let passwordHash = String(existingRow.password_hash);
+    let passwordSalt = String(existingRow.password_salt);
+    if (shouldReset) {
+      if (suppliedPassword && suppliedPassword.length < 6) {
+        res.status(400).json({ error: 'A nova senha deve ter pelo menos 6 caracteres.' });
+        return;
+      }
+      const nextPassword = suppliedPassword || generateReadablePassword(10);
+      generatedPassword = nextPassword;
+      const hashed = hashPassword(nextPassword);
+      passwordHash = hashed.hash;
+      passwordSalt = hashed.salt;
+    }
+
+    const now = new Date().toISOString();
+    await db.run(
+      `UPDATE resellers
+       SET name = ?, email = ?, phone = ?, password_hash = ?, password_salt = ?,
+           codigo_indicacao = ?, percentual_comissao = ?, status = ?,
+           pix_key = ?, pix_holder_name = ?, notes = ?, updated_at = ?
+       WHERE id = ?`,
+      name,
+      email,
+      phone,
+      passwordHash,
+      passwordSalt,
+      codigo_indicacao,
+      percentual_comissao,
+      status,
+      pix_key,
+      pix_holder_name,
+      notes,
+      now,
+      id
+    );
+
+    const actor = getActorMeta(req);
+    await logAudit(
+      null,
+      actor.name,
+      actor.role,
+      'Revendedor Atualizado',
+      `Dados de "${name}" (${status}) atualizados.`
+    );
+
+    const updated = await db.get<Record<string, unknown>>(
+      `SELECT r.*,
+        (SELECT COUNT(*) FROM companies c WHERE c.reseller_id = r.id) as companies_count,
+        (SELECT COUNT(*) FROM companies c WHERE c.reseller_id = r.id AND c.status = 'active') as active_companies_count,
+        (SELECT COALESCE(SUM(rc.valor_comissao), 0) FROM reseller_commissions rc WHERE rc.reseller_id = r.id AND rc.status = 'pendente') as pending_commission_total,
+        (SELECT COALESCE(SUM(rc.valor_comissao), 0) FROM reseller_commissions rc WHERE rc.reseller_id = r.id AND rc.status = 'pago') as paid_commission_total
+       FROM resellers r WHERE r.id = ?`,
+      id
+    );
+    res.json({
+      reseller: mapResellerRow(updated!),
+      ...(generatedPassword ? { generatedPassword } : {}),
+    });
+  })
+);
+
+masterRouter.delete(
+  '/resellers/:id',
+  requireMasterPermission('companies_delete'),
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const { id } = req.params;
+    const existing = await db.get<{ name: string }>('SELECT name FROM resellers WHERE id = ?', id);
+    if (!existing) {
+      res.status(404).json({ error: 'Revendedor não encontrado.' });
+      return;
+    }
+
+    await ensureCompanyResellerColumn();
+    await db.transaction(async (tx) => {
+      await tx.run('UPDATE companies SET reseller_id = NULL WHERE reseller_id = ?', id);
+      await tx.run('DELETE FROM resellers WHERE id = ?', id);
+    });
+
+    const actor = getActorMeta(req);
+    await logAudit(
+      null,
+      actor.name,
+      actor.role,
+      'Revendedor Removido',
+      `Revendedor "${existing.name}" removido e lojas vinculadas liberadas.`
+    );
+    res.json({ deleted: true });
+  })
+);
+
+masterRouter.get(
+  '/resellers/commissions',
+  requireMasterPermission('companies_read'),
+  asyncHandler(async (req, res) => {
+    const resellerFilter =
+      typeof req.query?.reseller_id === 'string' ? req.query.reseller_id.trim() : '';
+    const statusFilter =
+      typeof req.query?.status === 'string' ? req.query.status.trim() : '';
+
+    const where: string[] = [];
+    const params: unknown[] = [];
+    if (resellerFilter) {
+      where.push('rc.reseller_id = ?');
+      params.push(resellerFilter);
+    }
+    if (VALID_COMMISSION_STATUSES.has(statusFilter as ResellerCommissionStatus)) {
+      where.push('rc.status = ?');
+      params.push(statusFilter);
+    }
+
+    const sql = `SELECT rc.*, r.name as reseller_name, c.trade_name as company_name
+       FROM reseller_commissions rc
+       LEFT JOIN resellers r ON rc.reseller_id = r.id
+       LEFT JOIN companies c ON rc.company_id = c.id
+       ${where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''}
+       ORDER BY rc.status ASC, rc.competencia DESC, rc.created_at DESC`;
+
+    const rows = await db.all<Record<string, unknown>>(sql, ...params);
+    res.json(rows.map(mapResellerCommissionRow));
+  })
+);
+
+masterRouter.post(
+  '/resellers/commissions',
+  requireMasterPermission('companies_write'),
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const reseller_id = typeof req.body?.reseller_id === 'string' ? req.body.reseller_id.trim() : '';
+    const company_id = typeof req.body?.company_id === 'string' ? req.body.company_id.trim() : '';
+    const competencia =
+      typeof req.body?.competencia === 'string' ? req.body.competencia.trim().slice(0, 20) : '';
+    const valor_base = Number(req.body?.valor_base ?? 0);
+    const obs = typeof req.body?.obs === 'string' ? req.body.obs.trim().slice(0, 400) : '';
+
+    if (!reseller_id || !company_id) {
+      res.status(400).json({ error: 'Selecione o revendedor e a loja.' });
+      return;
+    }
+    if (!competencia || !/^\d{4}-\d{2}$/.test(competencia)) {
+      res.status(400).json({ error: 'Informe a competência no formato AAAA-MM (ex.: 2026-12).' });
+      return;
+    }
+    if (!Number.isFinite(valor_base) || valor_base <= 0) {
+      res.status(400).json({ error: 'O valor base deve ser maior que zero.' });
+      return;
+    }
+
+    const resellerRow = await db.get<Record<string, unknown>>(
+      'SELECT * FROM resellers WHERE id = ?',
+      reseller_id
+    );
+    if (!resellerRow) {
+      res.status(404).json({ error: 'Revendedor não encontrado.' });
+      return;
+    }
+    const companyRow = await db.get<{ id: string; trade_name: string }>(
+      'SELECT id, trade_name FROM companies WHERE id = ?',
+      company_id
+    );
+    if (!companyRow) {
+      res.status(404).json({ error: 'Loja não encontrada.' });
+      return;
+    }
+
+    const rawPercent =
+      req.body?.percentual !== undefined && req.body.percentual !== ''
+        ? Number(req.body.percentual)
+        : Number(resellerRow.percentual_comissao ?? 0);
+    if (!Number.isFinite(rawPercent) || rawPercent < 0 || rawPercent > 100) {
+      res.status(400).json({ error: 'Percentual de comissão deve ficar entre 0% e 100%.' });
+      return;
+    }
+
+    const percentual = Number(rawPercent.toFixed(2));
+    const valor_comissao = Number(((valor_base * percentual) / 100).toFixed(2));
+    const id = `rcom_${crypto.randomUUID().slice(0, 10)}`;
+    const now = new Date().toISOString();
+
+    await db.run(
+      `INSERT INTO reseller_commissions (
+        id, reseller_id, company_id, competencia, valor_base, percentual,
+        valor_comissao, status, paid_at, obs, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'pendente', NULL, ?, ?, ?)`,
+      id,
+      reseller_id,
+      company_id,
+      competencia,
+      Number(valor_base.toFixed(2)),
+      percentual,
+      valor_comissao,
+      obs,
+      now,
+      now
+    );
+
+    const actor = getActorMeta(req);
+    await logAudit(
+      company_id,
+      actor.name,
+      actor.role,
+      'Comissão de Revendedor Lançada',
+      `Comissão de ${valor_comissao.toFixed(2)} (${competencia}) registrada para "${String(resellerRow.name)}" (${companyRow.trade_name}).`
+    );
+
+    const created = await db.get<Record<string, unknown>>(
+      `SELECT rc.*, r.name as reseller_name, c.trade_name as company_name
+       FROM reseller_commissions rc
+       LEFT JOIN resellers r ON rc.reseller_id = r.id
+       LEFT JOIN companies c ON rc.company_id = c.id
+       WHERE rc.id = ?`,
+      id
+    );
+    res.status(201).json(mapResellerCommissionRow(created!));
+  })
+);
+
+masterRouter.patch(
+  '/resellers/commissions/:id',
+  requireMasterPermission('companies_write'),
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const { id } = req.params;
+    const existingRow = await db.get<Record<string, unknown>>(
+      'SELECT * FROM reseller_commissions WHERE id = ?',
+      id
+    );
+    if (!existingRow) {
+      res.status(404).json({ error: 'Registro de comissão não encontrado.' });
+      return;
+    }
+
+    const current = mapResellerCommissionRow(existingRow);
+    const rawStatus = typeof req.body?.status === 'string' ? req.body.status.trim() : current.status;
+    if (!VALID_COMMISSION_STATUSES.has(rawStatus as ResellerCommissionStatus)) {
+      res.status(400).json({ error: 'Status de comissão inválido.' });
+      return;
+    }
+    const status = rawStatus as ResellerCommissionStatus;
+    const obs =
+      typeof req.body?.obs === 'string' ? req.body.obs.trim().slice(0, 400) : current.obs;
+
+    let paid_at: string | null = current.paid_at;
+    if (status === 'pago') {
+      if (typeof req.body?.paid_at === 'string' && req.body.paid_at.trim()) {
+        const parsed = new Date(req.body.paid_at.trim());
+        paid_at = Number.isNaN(parsed.getTime()) ? new Date().toISOString() : parsed.toISOString();
+      } else {
+        paid_at = paid_at || new Date().toISOString();
+      }
+    } else {
+      paid_at = null;
+    }
+
+    const now = new Date().toISOString();
+    await db.run(
+      `UPDATE reseller_commissions
+       SET status = ?, paid_at = ?, obs = ?, updated_at = ?
+       WHERE id = ?`,
+      status,
+      paid_at,
+      obs,
+      now,
+      id
+    );
+
+    const actor = getActorMeta(req);
+    await logAudit(
+      current.company_id,
+      actor.name,
+      actor.role,
+      status === 'pago' ? 'Comissão Marcada como Paga' : 'Comissão Reaberta',
+      `Comissão ${id} (${current.competencia}) atualizada para status "${status}".${obs ? ` Obs: ${obs}` : ''}`
+    );
+
+    const updated = await db.get<Record<string, unknown>>(
+      `SELECT rc.*, r.name as reseller_name, c.trade_name as company_name
+       FROM reseller_commissions rc
+       LEFT JOIN resellers r ON rc.reseller_id = r.id
+       LEFT JOIN companies c ON rc.company_id = c.id
+       WHERE rc.id = ?`,
+      id
+    );
+    res.json(mapResellerCommissionRow(updated!));
+  })
+);
+
+masterRouter.delete(
+  '/resellers/commissions/:id',
+  requireMasterPermission('companies_delete'),
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const { id } = req.params;
+    const existing = await db.get<{ id: string; competencia: string }>(
+      'SELECT id, competencia FROM reseller_commissions WHERE id = ?',
+      id
+    );
+    if (!existing) {
+      res.status(404).json({ error: 'Registro de comissão não encontrado.' });
+      return;
+    }
+    await db.run('DELETE FROM reseller_commissions WHERE id = ?', id);
+    const actor = getActorMeta(req);
+    await logAudit(
+      null,
+      actor.name,
+      actor.role,
+      'Comissão Removida',
+      `Registro de comissão ${existing.id} (${existing.competencia}) removido.`
+    );
+    res.json({ deleted: true });
   })
 );

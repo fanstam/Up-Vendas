@@ -12,6 +12,8 @@ import type {
   PlatformTeamMember,
   PlatformTeamPermissions,
   PlatformTeamRole,
+  Reseller,
+  ResellerCommission,
   SidebarConfigItem,
   UserPermissions,
 } from '../src/types/pos.js';
@@ -23,9 +25,10 @@ import { UNLIMITED_PLAN_LIMIT } from '../src/lib/planLimits.js';
 import { hashPassword, hasEnvSessionSecret, setPersistedSessionSecret } from './auth.js';
 import { safeLogInfo, safeLogWarn } from './utils/safeLog.js';
 
-const CURRENT_SCHEMA_VERSION = 7;
+const CURRENT_SCHEMA_VERSION = 8;
 let companyLogoColumnReady = false;
 let companyInternalNotesColumnReady = false;
+let companyResellerColumnReady = false;
 
 export class DatabaseConfigError extends Error {
   status: number;
@@ -965,6 +968,40 @@ export async function initSchema(): Promise<void> {
         updated_at TEXT NOT NULL
       );
 
+      CREATE TABLE IF NOT EXISTS resellers (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        email TEXT NOT NULL UNIQUE,
+        phone TEXT NOT NULL DEFAULT '',
+        password_hash TEXT NOT NULL,
+        password_salt TEXT NOT NULL,
+        codigo_indicacao TEXT NOT NULL UNIQUE,
+        percentual_comissao REAL NOT NULL DEFAULT 15,
+        status TEXT NOT NULL DEFAULT 'ativo',
+        pix_key TEXT NOT NULL DEFAULT '',
+        pix_holder_name TEXT NOT NULL DEFAULT '',
+        notes TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS reseller_commissions (
+        id TEXT PRIMARY KEY,
+        reseller_id TEXT NOT NULL,
+        company_id TEXT NOT NULL,
+        competencia TEXT NOT NULL,
+        valor_base REAL NOT NULL DEFAULT 0,
+        percentual REAL NOT NULL DEFAULT 0,
+        valor_comissao REAL NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'pendente',
+        paid_at TEXT,
+        obs TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (reseller_id) REFERENCES resellers(id) ON DELETE CASCADE,
+        FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
+      );
+
       CREATE INDEX IF NOT EXISTS idx_users_company ON users(company_id);
       CREATE INDEX IF NOT EXISTS idx_categories_company ON categories(company_id);
       CREATE INDEX IF NOT EXISTS idx_products_company ON products(company_id);
@@ -978,11 +1015,16 @@ export async function initSchema(): Promise<void> {
       CREATE INDEX IF NOT EXISTS idx_sub_invoices_company ON subscription_invoices(company_id);
       CREATE INDEX IF NOT EXISTS idx_sub_invoices_extref ON subscription_invoices(external_reference);
       CREATE UNIQUE INDEX IF NOT EXISTS idx_platform_team_email_lower ON platform_team_members(lower(email));
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_resellers_email_lower ON resellers(lower(email));
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_resellers_code_upper ON resellers(upper(codigo_indicacao));
+      CREATE INDEX IF NOT EXISTS idx_reseller_comm_reseller ON reseller_commissions(reseller_id);
+      CREATE INDEX IF NOT EXISTS idx_reseller_comm_company ON reseller_commissions(company_id);
     `);
 
     await ensurePlatformColumns();
     await ensureSubscriptionColumns();
     await ensureOperationalColumns();
+    await ensureCompanyResellerColumn();
     await seedInitialData();
     await ensurePlanCatalogV4();
     await ensurePersistedSessionSecret();
@@ -1009,6 +1051,17 @@ async function ensurePlatformColumns(): Promise<void> {
   if (!existing.has('schema_version')) {
     await db.exec('ALTER TABLE platform_config ADD COLUMN schema_version INTEGER NOT NULL DEFAULT 0');
   }
+}
+
+export async function ensureCompanyResellerColumn(): Promise<void> {
+  if (companyResellerColumnReady) return;
+  const cols = await db.all<{ name: string }>("PRAGMA table_info('companies')");
+  const existing = new Set(cols.map((c) => c.name));
+  if (!existing.has('reseller_id')) {
+    await db.exec('ALTER TABLE companies ADD COLUMN reseller_id TEXT');
+  }
+  await db.exec('CREATE INDEX IF NOT EXISTS idx_companies_reseller ON companies(reseller_id)');
+  companyResellerColumnReady = true;
 }
 
 async function ensureOperationalColumns(): Promise<void> {
@@ -1714,6 +1767,8 @@ export function mapCompanyRow(row: Record<string, unknown>): Company {
     sidebar_order: sidebarOrder,
     niche_settings: nicheSettings,
     internal_notes: typeof row.internal_notes === 'string' ? row.internal_notes : '',
+    reseller_id: row.reseller_id ? String(row.reseller_id) : null,
+    reseller_name: row.reseller_name ? String(row.reseller_name) : null,
     last_access_at: row.last_access_at ? String(row.last_access_at) : null,
     created_at: String(row.created_at),
     users_count: row.users_count !== undefined ? Number(row.users_count) : undefined,
@@ -1803,6 +1858,54 @@ export function mapPlatformTeamMemberRow(row: Record<string, unknown>): Platform
     permissions,
     active: Boolean(row.active),
     last_login_at: row.last_login_at ? String(row.last_login_at) : null,
+    created_at: String(row.created_at),
+    updated_at: String(row.updated_at || row.created_at),
+  };
+}
+
+export function mapResellerRow(row: Record<string, unknown>): Reseller {
+  const rawStatus = String(row.status || 'ativo');
+  const status: Reseller['status'] =
+    rawStatus === 'pendente' || rawStatus === 'bloqueado' ? rawStatus : 'ativo';
+  return {
+    id: String(row.id),
+    name: String(row.name),
+    email: String(row.email).toLowerCase(),
+    phone: String(row.phone || ''),
+    codigo_indicacao: String(row.codigo_indicacao || '').toUpperCase(),
+    percentual_comissao: Number(row.percentual_comissao ?? 0),
+    status,
+    pix_key: String(row.pix_key || ''),
+    pix_holder_name: String(row.pix_holder_name || ''),
+    notes: String(row.notes || ''),
+    created_at: String(row.created_at),
+    updated_at: String(row.updated_at || row.created_at),
+    companies_count: row.companies_count !== undefined ? Number(row.companies_count) : undefined,
+    active_companies_count:
+      row.active_companies_count !== undefined ? Number(row.active_companies_count) : undefined,
+    pending_commission_total:
+      row.pending_commission_total !== undefined ? Number(row.pending_commission_total) : undefined,
+    paid_commission_total:
+      row.paid_commission_total !== undefined ? Number(row.paid_commission_total) : undefined,
+  };
+}
+
+export function mapResellerCommissionRow(row: Record<string, unknown>): ResellerCommission {
+  const rawStatus = String(row.status || 'pendente');
+  const status: ResellerCommission['status'] = rawStatus === 'pago' ? 'pago' : 'pendente';
+  return {
+    id: String(row.id),
+    reseller_id: String(row.reseller_id),
+    reseller_name: row.reseller_name ? String(row.reseller_name) : undefined,
+    company_id: String(row.company_id),
+    company_name: row.company_name ? String(row.company_name) : undefined,
+    competencia: String(row.competencia || ''),
+    valor_base: Number(row.valor_base ?? 0),
+    percentual: Number(row.percentual ?? 0),
+    valor_comissao: Number(row.valor_comissao ?? 0),
+    status,
+    paid_at: row.paid_at ? String(row.paid_at) : null,
+    obs: String(row.obs || ''),
     created_at: String(row.created_at),
     updated_at: String(row.updated_at || row.created_at),
   };

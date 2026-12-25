@@ -17,6 +17,7 @@ import {
   logAudit,
   mapCompanyRow,
   mapPlatformTeamMemberRow,
+  mapResellerRow,
   mapUserRow,
 } from '../db.js';
 import { createRateLimiter } from '../middleware/security.js';
@@ -530,6 +531,75 @@ authRouter.post('/logout', (_req, res) => {
   res.json({ ok: true });
 });
 
+authRouter.post(
+  '/reseller-login',
+  authRateLimiter,
+  asyncHandler(async (req, res) => {
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+
+    if (!email || !password) {
+      res.status(400).json({ error: 'Informe e-mail e senha do revendedor.' });
+      return;
+    }
+    if (!isValidEmail(email)) {
+      res.status(400).json({ error: 'Informe um e-mail válido.' });
+      return;
+    }
+
+    const row = await db.get<Record<string, unknown>>(
+      'SELECT * FROM resellers WHERE lower(email) = ?',
+      email
+    );
+    if (!row) {
+      res.status(401).json({ error: 'E-mail ou senha de revendedor inválidos.' });
+      return;
+    }
+
+    const valid = verifyPassword(
+      password,
+      String(row.password_hash || ''),
+      String(row.password_salt || '')
+    );
+    if (!valid) {
+      res.status(401).json({ error: 'E-mail ou senha de revendedor inválidos.' });
+      return;
+    }
+
+    const reseller = mapResellerRow(row);
+    if (reseller.status === 'bloqueado') {
+      res.status(403).json({
+        error: 'Sua conta de revendedor está bloqueada. Fale com a equipe Up Vendas.',
+        code: 'RESELLER_BLOCKED',
+      });
+      return;
+    }
+
+    const token = signToken({
+      sub: reseller.id,
+      mode: 'reseller',
+      resellerId: reseller.id,
+      role: 'reseller',
+      email: reseller.email,
+    });
+    setSessionCookie(res, token);
+
+    await logAudit(
+      null,
+      `${reseller.name} (${reseller.email})`,
+      'reseller',
+      'Login Revendedor',
+      `Acesso ao painel de revendedores por "${reseller.name}".`
+    );
+
+    res.json({
+      mode: 'reseller',
+      token,
+      reseller,
+    });
+  })
+);
+
 authRouter.get(
   '/me',
   requireAuth,
@@ -562,6 +632,34 @@ authRouter.get(
         isRootMaster: true,
         teamMember: null,
         masterPermissions: { ...FULL_PLATFORM_TEAM_PERMISSIONS },
+      });
+      return;
+    }
+
+    if (auth.mode === 'reseller') {
+      if (!auth.resellerId) {
+        res.status(401).json({ error: 'Sessão de revendedor inválida.' });
+        return;
+      }
+      const resellerRow = await db.get<Record<string, unknown>>(
+        'SELECT * FROM resellers WHERE id = ?',
+        auth.resellerId
+      );
+      if (!resellerRow) {
+        res.status(401).json({ error: 'Conta de revendedor não encontrada.' });
+        return;
+      }
+      const reseller = mapResellerRow(resellerRow);
+      if (reseller.status === 'bloqueado') {
+        res.status(403).json({
+          error: 'Sua conta de revendedor está bloqueada.',
+          code: 'RESELLER_BLOCKED',
+        });
+        return;
+      }
+      res.json({
+        mode: 'reseller',
+        reseller,
       });
       return;
     }

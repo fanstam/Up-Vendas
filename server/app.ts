@@ -5,6 +5,7 @@ import { authRouter } from './routes/authRoutes.js';
 import { companyRouter } from './routes/companyRoutes.js';
 import { masterRouter } from './routes/masterRoutes.js';
 import { mercadoPagoRouter } from './routes/mercadoPagoRoutes.js';
+import { resellerRouter } from './routes/resellerRoutes.js';
 import { asyncHandler } from './utils/asyncHandler.js';
 import { safeLogError } from './utils/safeLog.js';
 
@@ -74,6 +75,7 @@ export function createApiApp(): Express {
   app.use('/api/master', masterRouter);
   app.use('/api/company', companyRouter);
   app.use('/api/mercadopago', mercadoPagoRouter);
+  app.use('/api/reseller', resellerRouter);
 
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'Rota de API não encontrada.', code: 'API_NOT_FOUND' });

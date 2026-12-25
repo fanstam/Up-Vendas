@@ -128,6 +128,8 @@ export interface Company {
   sidebar_order: SidebarConfigItem[];
   niche_settings: NicheSettings;
   internal_notes?: string;
+  reseller_id?: string | null;
+  reseller_name?: string | null;
   last_access_at: string | null;
   created_at: string;
   // Computed stats in Master view
@@ -460,8 +462,59 @@ export const PLATFORM_TEAM_ROLE_LABELS: Record<PlatformTeamRole, string> = {
   admin_equipe: 'Admin da Equipe',
 };
 
+export type ResellerStatus = 'ativo' | 'pendente' | 'bloqueado';
+
+export type ResellerCommissionStatus = 'pendente' | 'pago';
+
+export interface Reseller {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  codigo_indicacao: string;
+  percentual_comissao: number;
+  status: ResellerStatus;
+  pix_key: string;
+  pix_holder_name: string;
+  notes: string;
+  created_at: string;
+  updated_at: string;
+  companies_count?: number;
+  active_companies_count?: number;
+  pending_commission_total?: number;
+  paid_commission_total?: number;
+}
+
+export interface ResellerCommission {
+  id: string;
+  reseller_id: string;
+  reseller_name?: string;
+  company_id: string;
+  company_name?: string;
+  competencia: string;
+  valor_base: number;
+  percentual: number;
+  valor_comissao: number;
+  status: ResellerCommissionStatus;
+  paid_at: string | null;
+  obs: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export const RESELLER_STATUS_LABELS: Record<ResellerStatus, string> = {
+  ativo: 'Ativo',
+  pendente: 'Pendente',
+  bloqueado: 'Bloqueado',
+};
+
+export const RESELLER_COMMISSION_STATUS_LABELS: Record<ResellerCommissionStatus, string> = {
+  pendente: 'Pendente',
+  pago: 'Pago',
+};
+
 export interface AuthSession {
-  mode: 'master' | 'company';
+  mode: 'master' | 'company' | 'reseller';
   token: string;
   impersonating?: boolean;
   masterTokenBackup?: string;
@@ -471,6 +524,7 @@ export interface AuthSession {
   masterPermissions?: PlatformTeamPermissions;
   user?: CompanyUser;
   company?: Company;
+  reseller?: Reseller;
 }
 
 export interface MpReturnContext {
@@ -483,21 +537,51 @@ export interface MpReturnContext {
 export const SEGMENT_LABELS: Record<BusinessSegment, string> = {
   supermercado: 'Supermercado',
   mercadinho: 'Mercadinho',
-  variedades: 'Loja de Variedades',
   acougue: 'Açougue',
   casa_de_carnes: 'Casa de Carnes',
+  padaria: 'Padaria',
+  confeitaria: 'Confeitaria',
+  restaurante: 'Restaurante',
+  lanchonete: 'Lanchonete',
   farmacia: 'Farmácia',
   drogaria: 'Drogaria',
   vestuario: 'Loja de Roupas',
   calcados: 'Loja de Calçados',
-  restaurante: 'Restaurante',
-  lanchonete: 'Lanchonete',
-  padaria: 'Padaria',
-  confeitaria: 'Confeitaria',
   eletronicos: 'Eletrônicos',
   assistencia_tecnica: 'Assistência Técnica',
+  variedades: 'Loja de Variedades',
   servicos: 'Prestação de Serviços',
 };
+
+export const SEGMENT_GROUPS: ReadonlyArray<{
+  label: string;
+  segments: ReadonlyArray<BusinessSegment>;
+}> = [
+  {
+    label: 'Mercado e Açougue',
+    segments: ['supermercado', 'mercadinho', 'acougue', 'casa_de_carnes'],
+  },
+  {
+    label: 'Padaria e Alimentação',
+    segments: ['padaria', 'confeitaria', 'restaurante', 'lanchonete'],
+  },
+  {
+    label: 'Saúde',
+    segments: ['farmacia', 'drogaria'],
+  },
+  {
+    label: 'Moda e Calçados',
+    segments: ['vestuario', 'calcados'],
+  },
+  {
+    label: 'Tecnologia',
+    segments: ['eletronicos', 'assistencia_tecnica'],
+  },
+  {
+    label: 'Variedades e Serviços',
+    segments: ['variedades', 'servicos'],
+  },
+];
 
 export const CLASSIC_POS_SEGMENTS: readonly BusinessSegment[] = [
   'supermercado',
