@@ -11,6 +11,7 @@ import {
   Package,
   Plus,
   RefreshCw,
+  Store,
   Trash2,
   Wallet,
 } from 'lucide-react';
@@ -29,6 +30,8 @@ import {
   type ResellerCreditTransaction,
   type ResellerCreditTxType,
   type ResellerStatus,
+  SEGMENT_LABELS,
+  resolveResellerCreditPlan,
 } from '../../types/pos';
 import { ModalDialog } from '../ui/ModalDialog';
 
@@ -232,6 +235,12 @@ export const MasterResellersTab: React.FC<MasterResellersTabProps> = ({
       return true;
     });
   }, [creditTxs, txTypeFilter, txResellerFilter]);
+
+  const linkedCompanies = useMemo(() => {
+    return companies
+      .filter((c) => Boolean(c.reseller_id))
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  }, [companies]);
 
   function openCreateReseller() {
     setEditingReseller(null);
@@ -841,6 +850,94 @@ export const MasterResellersTab: React.FC<MasterResellersTabProps> = ({
                     </td>
                   </tr>
                 ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Linked Stores & Origin Tracking Table */}
+      <div className="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
+        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-700/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 className="font-display text-base font-extrabold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <Store className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+              <span>Lojas Vinculadas e Origem</span>
+            </h2>
+            <p className="text-xs font-medium text-slate-700 dark:text-slate-300 mt-0.5">
+              Rastreie quais estabelecimentos foram cadastrados pelo próprio revendedor ou vinculados pelo painel Master.
+            </p>
+          </div>
+          <span className="text-xs font-mono font-bold text-slate-700 dark:text-slate-300">
+            {linkedCompanies.length} loja{linkedCompanies.length === 1 ? '' : 's'}
+          </span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-slate-100 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-700/80 text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-300">
+                <th className="py-3 px-4">Loja</th>
+                <th className="py-3 px-4">Revendedor</th>
+                <th className="py-3 px-4">Origem</th>
+                <th className="py-3 px-4">Plano</th>
+                <th className="py-3 px-4">Assinatura</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200 dark:divide-slate-700/80 text-sm">
+              {linkedCompanies.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-8 px-4 text-center font-medium text-slate-700 dark:text-slate-300">
+                    Nenhuma loja vinculada a revendedores ainda.
+                  </td>
+                </tr>
+              ) : (
+                linkedCompanies.map((comp) => {
+                  const createdByReseller = Boolean(comp.created_by_reseller_id);
+                  const planDef = resolveResellerCreditPlan(comp.credit_plan);
+                  const subLabel =
+                    comp.subscription_status === 'active'
+                      ? 'Ativa'
+                      : comp.subscription_status === 'pending'
+                        ? 'Pendente'
+                        : comp.subscription_status === 'trial'
+                          ? 'Teste'
+                          : comp.subscription_status === 'past_due'
+                            ? 'Em atraso'
+                            : comp.subscription_status === 'cancelled'
+                              ? 'Cancelada'
+                              : comp.subscription_status || 'Pendente';
+                  return (
+                    <tr key={comp.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                      <td className="py-3 px-4">
+                        <div className="font-bold text-slate-900 dark:text-slate-100">{comp.trade_name}</div>
+                        <div className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                          {SEGMENT_LABELS[comp.segment] || comp.segment}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 font-semibold text-slate-800 dark:text-slate-200">
+                        {comp.reseller_name || resellers.find((r) => r.id === comp.reseller_id)?.name || '—'}
+                      </td>
+                      <td className="py-3 px-4">
+                        <span
+                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold border ${
+                            createdByReseller
+                              ? 'bg-teal-50 text-teal-800 border-teal-200 dark:bg-teal-950/50 dark:text-teal-300 dark:border-teal-800'
+                              : 'bg-slate-100 text-slate-800 border-slate-300 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700'
+                          }`}
+                        >
+                          {createdByReseller ? 'Cadastrada pelo revendedor' : 'Vinculada pelo Master'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-xs font-bold text-slate-900 dark:text-slate-100">
+                        {planDef.label} ({planDef.credit_cost} cr)
+                      </td>
+                      <td className="py-3 px-4 text-xs font-medium text-slate-700 dark:text-slate-300">
+                        <span className="font-bold text-slate-900 dark:text-slate-100">{subLabel}</span>
+                        {comp.subscription_expires_at ? ` · até ${formatDate(comp.subscription_expires_at)}` : ''}
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>

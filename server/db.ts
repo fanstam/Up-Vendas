@@ -33,7 +33,7 @@ import { UNLIMITED_PLAN_LIMIT } from '../src/lib/planLimits.js';
 import { hashPassword, hasEnvSessionSecret, setPersistedSessionSecret } from './auth.js';
 import { safeLogInfo, safeLogWarn } from './utils/safeLog.js';
 
-const CURRENT_SCHEMA_VERSION = 11;
+const CURRENT_SCHEMA_VERSION = 12;
 let companyLogoColumnReady = false;
 let companyInternalNotesColumnReady = false;
 let companyPlanOrdersSchemaReady = false;
@@ -556,19 +556,40 @@ export function defaultNicheForSegment(segment: BusinessSegment): NicheSettings 
       segment === 'casa_de_carnes' ||
       segment === 'supermercado' ||
       segment === 'mercadinho' ||
+      segment === 'hortifruti' ||
+      segment === 'peixaria' ||
       segment === 'padaria' ||
       segment === 'confeitaria' ||
+      segment === 'doceria' ||
+      segment === 'acaiteria' ||
+      segment === 'sorveteria' ||
       segment === 'restaurante' ||
-      segment === 'lanchonete',
+      segment === 'lanchonete' ||
+      segment === 'marmitaria',
     require_open_register: true,
     track_expiry_batch:
       segment === 'farmacia' ||
       segment === 'drogaria' ||
       segment === 'supermercado' ||
-      segment === 'mercadinho',
+      segment === 'mercadinho' ||
+      segment === 'suplementos' ||
+      segment === 'pet_shop' ||
+      segment === 'agropecuaria',
     track_size_color: segment === 'vestuario' || segment === 'calcados',
-    track_warranty_serial: segment === 'eletronicos' || segment === 'assistencia_tecnica',
-    enable_table_reference: segment === 'restaurante' || segment === 'lanchonete',
+    track_warranty_serial:
+      segment === 'eletronicos' ||
+      segment === 'loja_celulares' ||
+      segment === 'informatica' ||
+      segment === 'assistencia_tecnica',
+    enable_table_reference:
+      segment === 'restaurante' ||
+      segment === 'lanchonete' ||
+      segment === 'acaiteria' ||
+      segment === 'sorveteria' ||
+      segment === 'cafeteria' ||
+      segment === 'hamburgueria' ||
+      segment === 'pizzaria' ||
+      segment === 'bar',
     default_tax_note: 'Documento sem valor fiscal · Controle interno PDV',
   };
 }
@@ -1071,6 +1092,9 @@ export async function ensureCompanyResellerColumn(): Promise<void> {
   const existing = new Set(cols.map((c) => c.name));
   if (!existing.has('reseller_id')) {
     await db.exec('ALTER TABLE companies ADD COLUMN reseller_id TEXT');
+  }
+  if (!existing.has('created_by_reseller_id')) {
+    await db.exec('ALTER TABLE companies ADD COLUMN created_by_reseller_id TEXT');
   }
   await db.exec('CREATE INDEX IF NOT EXISTS idx_companies_reseller ON companies(reseller_id)');
   companyResellerColumnReady = true;
@@ -1899,6 +1923,7 @@ export function mapCompanyRow(row: Record<string, unknown>): Company {
     internal_notes: typeof row.internal_notes === 'string' ? row.internal_notes : '',
     reseller_id: row.reseller_id ? String(row.reseller_id) : null,
     reseller_name: row.reseller_name ? String(row.reseller_name) : null,
+    created_by_reseller_id: row.created_by_reseller_id ? String(row.created_by_reseller_id) : null,
     credit_plan: row.credit_plan ? (resolveResellerCreditPlan(String(row.credit_plan)).slug as ResellerCreditPlanSlug) : null,
     last_access_at: row.last_access_at ? String(row.last_access_at) : null,
     created_at: String(row.created_at),

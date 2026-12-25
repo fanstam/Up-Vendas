@@ -116,18 +116,39 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         seg === 'casa_de_carnes' ||
         seg === 'supermercado' ||
         seg === 'mercadinho' ||
+        seg === 'hortifruti' ||
+        seg === 'peixaria' ||
         seg === 'padaria' ||
         seg === 'confeitaria' ||
+        seg === 'doceria' ||
+        seg === 'acaiteria' ||
+        seg === 'sorveteria' ||
         seg === 'restaurante' ||
-        seg === 'lanchonete',
+        seg === 'lanchonete' ||
+        seg === 'marmitaria',
       track_expiry_batch:
         seg === 'farmacia' ||
         seg === 'drogaria' ||
         seg === 'supermercado' ||
-        seg === 'mercadinho',
+        seg === 'mercadinho' ||
+        seg === 'suplementos' ||
+        seg === 'pet_shop' ||
+        seg === 'agropecuaria',
       track_size_color: seg === 'vestuario' || seg === 'calcados',
-      track_warranty_serial: seg === 'eletronicos' || seg === 'assistencia_tecnica',
-      enable_table_reference: seg === 'restaurante' || seg === 'lanchonete',
+      track_warranty_serial:
+        seg === 'eletronicos' ||
+        seg === 'loja_celulares' ||
+        seg === 'informatica' ||
+        seg === 'assistencia_tecnica',
+      enable_table_reference:
+        seg === 'restaurante' ||
+        seg === 'lanchonete' ||
+        seg === 'acaiteria' ||
+        seg === 'sorveteria' ||
+        seg === 'cafeteria' ||
+        seg === 'hamburgueria' ||
+        seg === 'pizzaria' ||
+        seg === 'bar',
     });
   }
 

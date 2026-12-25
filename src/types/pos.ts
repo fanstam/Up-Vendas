@@ -1,19 +1,54 @@
 export type BusinessSegment =
   | 'supermercado'
   | 'mercadinho'
-  | 'variedades'
+  | 'hortifruti'
   | 'acougue'
   | 'casa_de_carnes'
-  | 'farmacia'
-  | 'drogaria'
-  | 'vestuario'
-  | 'calcados'
-  | 'restaurante'
-  | 'lanchonete'
+  | 'peixaria'
   | 'padaria'
   | 'confeitaria'
+  | 'doceria'
+  | 'cafeteria'
+  | 'acaiteria'
+  | 'sorveteria'
+  | 'restaurante'
+  | 'lanchonete'
+  | 'hamburgueria'
+  | 'pizzaria'
+  | 'marmitaria'
+  | 'bar'
+  | 'adega'
+  | 'distribuidora_bebidas'
+  | 'farmacia'
+  | 'drogaria'
+  | 'otica'
+  | 'suplementos'
+  | 'barbearia'
+  | 'salao_beleza'
+  | 'cosmeticos'
+  | 'perfumaria'
+  | 'vestuario'
+  | 'calcados'
+  | 'bijuterias'
+  | 'lava_jato'
+  | 'oficina_mecanica'
+  | 'autopecas'
+  | 'borracharia'
+  | 'estetica_automotiva'
   | 'eletronicos'
+  | 'loja_celulares'
+  | 'informatica'
   | 'assistencia_tecnica'
+  | 'pet_shop'
+  | 'agropecuaria'
+  | 'material_construcao'
+  | 'ferragens'
+  | 'floricultura'
+  | 'variedades'
+  | 'papelaria'
+  | 'grafica'
+  | 'tabacaria'
+  | 'lavanderia'
   | 'servicos';
 
 export type CompanyStatus = 'active' | 'suspended' | 'blocked';
@@ -130,6 +165,7 @@ export interface Company {
   internal_notes?: string;
   reseller_id?: string | null;
   reseller_name?: string | null;
+  created_by_reseller_id?: string | null;
   credit_plan?: ResellerCreditPlanSlug | null;
   last_access_at: string | null;
   created_at: string;
@@ -684,19 +720,54 @@ export interface MpReturnContext {
 export const SEGMENT_LABELS: Record<BusinessSegment, string> = {
   supermercado: 'Supermercado',
   mercadinho: 'Mercadinho',
+  hortifruti: 'Hortifruti',
   acougue: 'Açougue',
   casa_de_carnes: 'Casa de Carnes',
+  peixaria: 'Peixaria',
   padaria: 'Padaria',
   confeitaria: 'Confeitaria',
+  doceria: 'Doceria',
+  cafeteria: 'Cafeteria',
+  acaiteria: 'Açaiteria',
+  sorveteria: 'Sorveteria',
   restaurante: 'Restaurante',
   lanchonete: 'Lanchonete',
+  hamburgueria: 'Hamburgueria',
+  pizzaria: 'Pizzaria',
+  marmitaria: 'Marmitaria',
+  bar: 'Bar',
+  adega: 'Adega',
+  distribuidora_bebidas: 'Distribuidora de Bebidas',
   farmacia: 'Farmácia',
   drogaria: 'Drogaria',
+  otica: 'Ótica',
+  suplementos: 'Loja de Suplementos',
+  barbearia: 'Barbearia',
+  salao_beleza: 'Salão de Beleza',
+  cosmeticos: 'Loja de Cosméticos',
+  perfumaria: 'Perfumaria',
   vestuario: 'Loja de Roupas',
   calcados: 'Loja de Calçados',
+  bijuterias: 'Loja de Bijuterias',
+  lava_jato: 'Lava Jato',
+  oficina_mecanica: 'Oficina Mecânica',
+  autopecas: 'Loja de Autopeças',
+  borracharia: 'Borracharia',
+  estetica_automotiva: 'Estética Automotiva',
   eletronicos: 'Eletrônicos',
+  loja_celulares: 'Loja de Celulares',
+  informatica: 'Loja de Informática',
   assistencia_tecnica: 'Assistência Técnica',
+  pet_shop: 'Pet Shop',
+  agropecuaria: 'Agropecuária',
+  material_construcao: 'Material de Construção',
+  ferragens: 'Loja de Ferragens',
+  floricultura: 'Floricultura',
   variedades: 'Loja de Variedades',
+  papelaria: 'Papelaria',
+  grafica: 'Gráfica',
+  tabacaria: 'Tabacaria',
+  lavanderia: 'Lavanderia',
   servicos: 'Prestação de Serviços',
 };
 
@@ -706,56 +777,119 @@ export const SEGMENT_GROUPS: ReadonlyArray<{
 }> = [
   {
     label: 'Mercado e Açougue',
-    segments: ['supermercado', 'mercadinho', 'acougue', 'casa_de_carnes'],
+    segments: ['supermercado', 'mercadinho', 'hortifruti', 'acougue', 'casa_de_carnes', 'peixaria'],
   },
   {
     label: 'Padaria e Alimentação',
-    segments: ['padaria', 'confeitaria', 'restaurante', 'lanchonete'],
+    segments: [
+      'padaria',
+      'confeitaria',
+      'doceria',
+      'cafeteria',
+      'acaiteria',
+      'sorveteria',
+      'restaurante',
+      'lanchonete',
+      'hamburgueria',
+      'pizzaria',
+      'marmitaria',
+      'bar',
+      'adega',
+      'distribuidora_bebidas',
+    ],
   },
   {
     label: 'Saúde',
-    segments: ['farmacia', 'drogaria'],
+    segments: ['farmacia', 'drogaria', 'otica', 'suplementos'],
+  },
+  {
+    label: 'Beleza',
+    segments: ['barbearia', 'salao_beleza', 'cosmeticos', 'perfumaria'],
   },
   {
     label: 'Moda e Calçados',
-    segments: ['vestuario', 'calcados'],
+    segments: ['vestuario', 'calcados', 'bijuterias'],
+  },
+  {
+    label: 'Automotivo',
+    segments: ['lava_jato', 'oficina_mecanica', 'autopecas', 'borracharia', 'estetica_automotiva'],
   },
   {
     label: 'Tecnologia',
-    segments: ['eletronicos', 'assistencia_tecnica'],
+    segments: ['eletronicos', 'loja_celulares', 'informatica', 'assistencia_tecnica'],
+  },
+  {
+    label: 'Pet e Agro',
+    segments: ['pet_shop', 'agropecuaria'],
+  },
+  {
+    label: 'Casa e Construção',
+    segments: ['material_construcao', 'ferragens', 'floricultura'],
   },
   {
     label: 'Variedades e Serviços',
-    segments: ['variedades', 'servicos'],
+    segments: ['variedades', 'papelaria', 'grafica', 'tabacaria', 'lavanderia', 'servicos'],
   },
 ];
 
 export const CLASSIC_POS_SEGMENTS: readonly BusinessSegment[] = [
   'supermercado',
   'mercadinho',
+  'hortifruti',
+  'peixaria',
   'farmacia',
   'drogaria',
+  'suplementos',
   'acougue',
   'casa_de_carnes',
   'variedades',
+  'papelaria',
+  'tabacaria',
+  'pet_shop',
   'restaurante',
   'lanchonete',
+  'hamburgueria',
+  'pizzaria',
+  'marmitaria',
+  'bar',
+  'adega',
+  'distribuidora_bebidas',
   'padaria',
   'confeitaria',
+  'doceria',
+  'cafeteria',
+  'acaiteria',
+  'sorveteria',
 ];
 
 export const DEFAULT_CATEGORIES_BY_SEGMENT: Partial<Record<BusinessSegment, readonly string[]>> = {
   supermercado: ['Bebidas', 'Hortifruti', 'Mercearia', 'Limpeza', 'Higiene', 'Diversos'],
   mercadinho: ['Bebidas', 'Hortifruti', 'Mercearia', 'Limpeza', 'Higiene', 'Diversos'],
+  hortifruti: ['Frutas', 'Verduras', 'Legumes', 'Temperos', 'Orgânicos', 'Diversos'],
+  peixaria: ['Peixes', 'Frutos do Mar', 'Congelados', 'Temperos', 'Acompanhamentos', 'Diversos'],
   farmacia: ['Medicamentos', 'Genéricos', 'Higiene', 'Perfumaria', 'Vitaminas', 'Diversos'],
   drogaria: ['Medicamentos', 'Genéricos', 'Higiene', 'Perfumaria', 'Vitaminas', 'Diversos'],
+  suplementos: ['Proteínas', 'Creatina', 'Pré-treino', 'Vitaminas', 'Acessórios', 'Diversos'],
   acougue: ['Bovinos', 'Suínos', 'Aves', 'Embutidos', 'Churrasco', 'Temperos'],
   casa_de_carnes: ['Bovinos', 'Suínos', 'Aves', 'Embutidos', 'Churrasco', 'Temperos'],
   variedades: ['Utilidades', 'Papelaria', 'Brinquedos', 'Acessórios', 'Presentes', 'Diversos'],
+  papelaria: ['Escolar', 'Escritório', 'Cadernos', 'Artes', 'Presentes', 'Diversos'],
+  tabacaria: ['Cigarros', 'Essências', 'Acessórios', 'Bebidas', 'Isqueiros', 'Diversos'],
+  pet_shop: ['Rações', 'Petiscos', 'Higiene', 'Brinquedos', 'Medicamentos', 'Serviços'],
   restaurante: ['Lanches', 'Pratos', 'Bebidas', 'Sobremesas', 'Combos', 'Diversos'],
   lanchonete: ['Lanches', 'Pratos', 'Bebidas', 'Sobremesas', 'Combos', 'Diversos'],
+  hamburgueria: ['Hambúrgueres', 'Combos', 'Porções', 'Bebidas', 'Sobremesas', 'Adicionais'],
+  pizzaria: ['Pizzas', 'Bordas', 'Esfihas', 'Bebidas', 'Sobremesas', 'Combos'],
+  marmitaria: ['Marmitas', 'Executivos', 'Bebidas', 'Sobremesas', 'Adicionais', 'Diversos'],
+  bar: ['Cervejas', 'Drinks', 'Destilados', 'Porções', 'Refrigerantes', 'Diversos'],
+  adega: ['Cervejas', 'Vinhos', 'Destilados', 'Refrigerantes', 'Gelo', 'Conveniência'],
+  distribuidora_bebidas: ['Cervejas', 'Refrigerantes', 'Águas', 'Energéticos', 'Destilados', 'Gelo'],
   padaria: ['Pães', 'Bolos', 'Salgados', 'Confeitaria', 'Bebidas', 'Diversos'],
   confeitaria: ['Bolos', 'Doces', 'Tortas', 'Salgados', 'Bebidas', 'Diversos'],
+  doceria: ['Doces', 'Bolos', 'Sobremesas', 'Salgados', 'Bebidas', 'Presentes'],
+  cafeteria: ['Cafés', 'Bebidas Geladas', 'Salgados', 'Doces', 'Bolos', 'Combos'],
+  acaiteria: ['Açaí', 'Copos', 'Barcas', 'Adicionais', 'Sorvetes', 'Bebidas'],
+  sorveteria: ['Sorvetes', 'Picolés', 'Açaí', 'Milk-shakes', 'Coberturas', 'Bebidas'],
 };
 
 export const DEFAULT_SIDEBAR_ORDER: SidebarConfigItem[] = [

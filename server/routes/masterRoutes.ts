@@ -190,6 +190,18 @@ function defaultCategoriesForSegment(segment: BusinessSegment): Array<{ name: st
         { name: 'Bebidas', type: 'product', color: '#0284c7' },
         { name: 'Hortifruti', type: 'product', color: '#16a34a' },
       ];
+    case 'hortifruti':
+      return [
+        { name: 'Frutas', type: 'product', color: '#16a34a' },
+        { name: 'Verduras e Legumes', type: 'product', color: '#15803d' },
+        { name: 'Temperos', type: 'product', color: '#d97706' },
+      ];
+    case 'peixaria':
+      return [
+        { name: 'Peixes', type: 'product', color: '#0284c7' },
+        { name: 'Frutos do Mar', type: 'product', color: '#0369a1' },
+        { name: 'Congelados', type: 'product', color: '#475569' },
+      ];
     case 'acougue':
     case 'casa_de_carnes':
       return [
@@ -204,6 +216,32 @@ function defaultCategoriesForSegment(segment: BusinessSegment): Array<{ name: st
         { name: 'Higiene e Beleza', type: 'product', color: '#0d9488' },
         { name: 'Serviços Farmacêuticos', type: 'service', color: '#7c3aed' },
       ];
+    case 'otica':
+      return [
+        { name: 'Armações e Óculos', type: 'product', color: '#0f766e' },
+        { name: 'Lentes', type: 'product', color: '#0284c7' },
+        { name: 'Ajustes e Manutenção', type: 'service', color: '#7c3aed' },
+      ];
+    case 'suplementos':
+      return [
+        { name: 'Proteínas e Creatina', type: 'product', color: '#dc2626' },
+        { name: 'Vitaminas', type: 'product', color: '#0d9488' },
+        { name: 'Acessórios', type: 'product', color: '#475569' },
+      ];
+    case 'barbearia':
+    case 'salao_beleza':
+      return [
+        { name: 'Cortes e Serviços', type: 'service', color: '#0f766e' },
+        { name: 'Produtos de Beleza', type: 'product', color: '#db2777' },
+        { name: 'Pacotes', type: 'service', color: '#7c3aed' },
+      ];
+    case 'cosmeticos':
+    case 'perfumaria':
+      return [
+        { name: 'Maquiagem', type: 'product', color: '#db2777' },
+        { name: 'Perfumes', type: 'product', color: '#7c3aed' },
+        { name: 'Cuidados Pessoais', type: 'product', color: '#0d9488' },
+      ];
     case 'vestuario':
       return [
         { name: 'Moda Feminina', type: 'product', color: '#db2777' },
@@ -216,12 +254,43 @@ function defaultCategoriesForSegment(segment: BusinessSegment): Array<{ name: st
         { name: 'Calçados Masculinos', type: 'product', color: '#1d4ed8' },
         { name: 'Calçados Infantis', type: 'product', color: '#0f766e' },
       ];
+    case 'bijuterias':
+      return [
+        { name: 'Brincos e Colares', type: 'product', color: '#db2777' },
+        { name: 'Pulseiras e Anéis', type: 'product', color: '#d97706' },
+        { name: 'Acessórios', type: 'product', color: '#0f766e' },
+      ];
+    case 'acaiteria':
+      return [
+        { name: 'Açaí', type: 'product', color: '#7c3aed' },
+        { name: 'Adicionais', type: 'product', color: '#db2777' },
+        { name: 'Sorvetes', type: 'product', color: '#0284c7' },
+        { name: 'Bebidas', type: 'product', color: '#0f766e' },
+      ];
+    case 'sorveteria':
+      return [
+        { name: 'Sorvetes e Picolés', type: 'product', color: '#0284c7' },
+        { name: 'Açaí', type: 'product', color: '#7c3aed' },
+        { name: 'Milk-shakes', type: 'product', color: '#db2777' },
+        { name: 'Bebidas', type: 'product', color: '#0f766e' },
+      ];
     case 'restaurante':
     case 'lanchonete':
+    case 'hamburgueria':
+    case 'pizzaria':
+    case 'marmitaria':
       return [
         { name: 'Pratos e Lanches', type: 'product', color: '#d97706' },
         { name: 'Bebidas', type: 'product', color: '#0284c7' },
         { name: 'Taxas e Serviços', type: 'service', color: '#475569' },
+      ];
+    case 'bar':
+    case 'adega':
+    case 'distribuidora_bebidas':
+      return [
+        { name: 'Cervejas e Bebidas', type: 'product', color: '#d97706' },
+        { name: 'Destilados e Vinhos', type: 'product', color: '#7c3aed' },
+        { name: 'Gelo e Conveniência', type: 'product', color: '#0284c7' },
       ];
     case 'padaria':
       return [
@@ -231,13 +300,42 @@ function defaultCategoriesForSegment(segment: BusinessSegment): Array<{ name: st
         { name: 'Bebidas', type: 'product', color: '#0284c7' },
       ];
     case 'confeitaria':
+    case 'doceria':
       return [
         { name: 'Bolos', type: 'product', color: '#db2777' },
         { name: 'Doces', type: 'product', color: '#d97706' },
         { name: 'Tortas', type: 'product', color: '#ea580c' },
         { name: 'Bebidas', type: 'product', color: '#0284c7' },
       ];
+    case 'cafeteria':
+      return [
+        { name: 'Cafés e Bebidas', type: 'product', color: '#92400e' },
+        { name: 'Salgados', type: 'product', color: '#ea580c' },
+        { name: 'Doces e Bolos', type: 'product', color: '#db2777' },
+      ];
+    case 'lava_jato':
+    case 'estetica_automotiva':
+      return [
+        { name: 'Lavagens', type: 'service', color: '#0284c7' },
+        { name: 'Higienização e Polimento', type: 'service', color: '#0f766e' },
+        { name: 'Produtos Automotivos', type: 'product', color: '#475569' },
+      ];
+    case 'oficina_mecanica':
+    case 'borracharia':
+      return [
+        { name: 'Serviços Mecânicos', type: 'service', color: '#0f766e' },
+        { name: 'Peças', type: 'product', color: '#475569' },
+        { name: 'Óleos e Pneus', type: 'product', color: '#d97706' },
+      ];
+    case 'autopecas':
+      return [
+        { name: 'Peças', type: 'product', color: '#475569' },
+        { name: 'Óleos e Fluidos', type: 'product', color: '#d97706' },
+        { name: 'Acessórios Automotivos', type: 'product', color: '#0284c7' },
+      ];
     case 'eletronicos':
+    case 'loja_celulares':
+    case 'informatica':
       return [
         { name: 'Smartphones e Tablets', type: 'product', color: '#2563eb' },
         { name: 'Acessórios e Cabos', type: 'product', color: '#0f766e' },
@@ -248,6 +346,50 @@ function defaultCategoriesForSegment(segment: BusinessSegment): Array<{ name: st
         { name: 'Assistência Técnica', type: 'service', color: '#7c3aed' },
         { name: 'Peças e Componentes', type: 'product', color: '#2563eb' },
         { name: 'Acessórios', type: 'product', color: '#0f766e' },
+      ];
+    case 'pet_shop':
+    case 'agropecuaria':
+      return [
+        { name: 'Rações e Nutrição', type: 'product', color: '#d97706' },
+        { name: 'Higiene e Acessórios', type: 'product', color: '#0d9488' },
+        { name: 'Banho e Tosa', type: 'service', color: '#7c3aed' },
+      ];
+    case 'material_construcao':
+    case 'ferragens':
+      return [
+        { name: 'Materiais Básicos', type: 'product', color: '#475569' },
+        { name: 'Ferramentas', type: 'product', color: '#d97706' },
+        { name: 'Elétrica e Hidráulica', type: 'product', color: '#0284c7' },
+      ];
+    case 'floricultura':
+      return [
+        { name: 'Flores e Plantas', type: 'product', color: '#16a34a' },
+        { name: 'Arranjos e Buquês', type: 'product', color: '#db2777' },
+        { name: 'Vasos e Presentes', type: 'product', color: '#d97706' },
+      ];
+    case 'papelaria':
+      return [
+        { name: 'Material Escolar', type: 'product', color: '#0284c7' },
+        { name: 'Escritório', type: 'product', color: '#475569' },
+        { name: 'Impressões e Serviços', type: 'service', color: '#7c3aed' },
+      ];
+    case 'grafica':
+      return [
+        { name: 'Impressões e Banners', type: 'service', color: '#0284c7' },
+        { name: 'Brindes e Papelaria', type: 'product', color: '#db2777' },
+        { name: 'Artes Gráficas', type: 'service', color: '#7c3aed' },
+      ];
+    case 'tabacaria':
+      return [
+        { name: 'Essências e Cigarros', type: 'product', color: '#475569' },
+        { name: 'Acessórios', type: 'product', color: '#d97706' },
+        { name: 'Bebidas', type: 'product', color: '#0284c7' },
+      ];
+    case 'lavanderia':
+      return [
+        { name: 'Lavagem de Roupas', type: 'service', color: '#0284c7' },
+        { name: 'Passadoria', type: 'service', color: '#0f766e' },
+        { name: 'Produtos', type: 'product', color: '#475569' },
       ];
     case 'servicos':
       return [

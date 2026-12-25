@@ -151,10 +151,17 @@ service cloud.firestore {
         data.razaoSocial is string && data.razaoSocial.size() <= 160 &&
         data.documento is string && data.documento.size() <= 32 &&
         data.segmento in [
-          'variedades', 'supermercado', 'mercadinho', 'acougue', 'casa_de_carnes',
-          'farmacia', 'drogaria', 'vestuario', 'calcados', 'restaurante',
-          'lanchonete', 'padaria', 'confeitaria', 'eletronicos',
-          'assistencia_tecnica', 'servicos'
+          'variedades', 'supermercado', 'mercadinho', 'hortifruti', 'acougue',
+          'casa_de_carnes', 'peixaria', 'padaria', 'confeitaria', 'doceria',
+          'cafeteria', 'acaiteria', 'sorveteria', 'restaurante', 'lanchonete',
+          'hamburgueria', 'pizzaria', 'marmitaria', 'bar', 'adega',
+          'distribuidora_bebidas', 'farmacia', 'drogaria', 'otica', 'suplementos',
+          'barbearia', 'salao_beleza', 'cosmeticos', 'perfumaria', 'vestuario',
+          'calcados', 'bijuterias', 'lava_jato', 'oficina_mecanica', 'autopecas',
+          'borracharia', 'estetica_automotiva', 'eletronicos', 'loja_celulares',
+          'informatica', 'assistencia_tecnica', 'pet_shop', 'agropecuaria',
+          'material_construcao', 'ferragens', 'floricultura', 'papelaria',
+          'grafica', 'tabacaria', 'lavanderia', 'servicos'
         ] &&
         data.status in ['active', 'suspended', 'blocked'] &&
         isValidId(data.planoId) &&
