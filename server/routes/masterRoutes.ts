@@ -5,7 +5,10 @@ import type {
   FeatureFlags,
   PlatformTeamPermissions,
   PlatformTeamRole,
+  ResellerBillingMode,
   ResellerCommissionStatus,
+  ResellerCreditPlanSlug,
+  ResellerCreditTxType,
   ResellerStatus,
   UserPermissions,
   UserRole,
@@ -33,11 +36,14 @@ import {
   ensureCompanyInternalNotesColumn,
   ensureCompanyLogoColumn,
   ensureCompanyResellerColumn,
+  ensureResellerCreditsSchema,
   logAudit,
   mapCompanyRow,
   mapPlanRow,
   mapPlatformTeamMemberRow,
   mapResellerCommissionRow,
+  mapResellerCreditPackageRow,
+  mapResellerCreditTransactionRow,
   mapResellerRow,
   mapUserRow,
 } from '../db.js';
@@ -631,6 +637,7 @@ masterRouter.post(
     await ensureCompanyLogoColumn();
     await ensureCompanyInternalNotesColumn();
     await ensureCompanyResellerColumn();
+    await ensureResellerCreditsSchema();
 
     let reseller_id: string | null = null;
     if (typeof req.body?.reseller_id === 'string' && req.body.reseller_id.trim()) {
@@ -646,14 +653,20 @@ masterRouter.post(
       reseller_id = foundReseller.id;
     }
 
+    const rawCreditPlan = typeof req.body?.credit_plan === 'string' ? req.body.credit_plan.trim().toLowerCase() : '';
+    const credit_plan: ResellerCreditPlanSlug | null =
+      rawCreditPlan === 'essencial' || rawCreditPlan === 'pro' || rawCreditPlan === 'completo'
+        ? rawCreditPlan
+        : null;
+
     await db.transaction(async (tx) => {
       await tx.run(
         `INSERT INTO companies (
           id, name, trade_name, document, segment, email, phone, address, status, plan_id,
           subscription_status, subscription_expires_at,
           max_users, max_products, features_json, theme_color, logo_initials, logo_url,
-          payment_methods_json, receipt_footer, sidebar_order_json, niche_settings_json, internal_notes, reseller_id, last_access_at, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
+          payment_methods_json, receipt_footer, sidebar_order_json, niche_settings_json, internal_notes, reseller_id, credit_plan, last_access_at, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
         companyId,
         name,
         trade_name,
@@ -677,6 +690,7 @@ masterRouter.post(
         JSON.stringify(defaultNicheForSegment(segment)),
         internal_notes,
         reseller_id,
+        credit_plan,
         now
       );
 
@@ -831,6 +845,7 @@ masterRouter.patch(
     await ensureCompanyLogoColumn();
     await ensureCompanyInternalNotesColumn();
     await ensureCompanyResellerColumn();
+    await ensureResellerCreditsSchema();
 
     let reseller_id: string | null = current.reseller_id || null;
     if (req.body?.reseller_id !== undefined) {
@@ -847,6 +862,20 @@ masterRouter.patch(
           return;
         }
         reseller_id = foundReseller.id;
+      }
+    }
+
+    let credit_plan: ResellerCreditPlanSlug | null = current.credit_plan || null;
+    if (req.body?.credit_plan !== undefined) {
+      const rawCreditPlan =
+        typeof req.body.credit_plan === 'string' ? req.body.credit_plan.trim().toLowerCase() : '';
+      if (!rawCreditPlan) {
+        credit_plan = null;
+      } else if (rawCreditPlan === 'essencial' || rawCreditPlan === 'pro' || rawCreditPlan === 'completo') {
+        credit_plan = rawCreditPlan;
+      } else {
+        res.status(400).json({ error: 'Plano de créditos inválido. Use: essencial, pro ou completo.' });
+        return;
       }
     }
 
@@ -892,7 +921,7 @@ masterRouter.patch(
            status = ?, plan_id = ?, subscription_status = ?, subscription_expires_at = ?,
            subscription_synced_at = CASE WHEN ? = 1 THEN NULL ELSE subscription_synced_at END,
            max_users = ?, max_products = ?, features_json = ?, theme_color = ?, logo_url = ?,
-           internal_notes = ?, reseller_id = ?
+           internal_notes = ?, reseller_id = ?, credit_plan = ?
        WHERE id = ?`,
       name,
       trade_name,
@@ -913,6 +942,7 @@ masterRouter.patch(
       logo_url,
       internal_notes,
       reseller_id,
+      credit_plan,
       id
     );
 
@@ -1629,6 +1659,12 @@ masterRouter.post(
       return;
     }
 
+    await ensureResellerCreditsSchema();
+
+    const rawBillingMode =
+      typeof req.body?.billing_mode === 'string' ? req.body.billing_mode.trim().toLowerCase() : 'commission';
+    const billing_mode: ResellerBillingMode = rawBillingMode === 'credits' ? 'credits' : 'commission';
+
     const generatedPassword = suppliedPassword || generateReadablePassword(10);
     const { hash, salt } = hashPassword(generatedPassword);
     const id = `res_${crypto.randomUUID().slice(0, 10)}`;
@@ -1637,8 +1673,8 @@ masterRouter.post(
     await db.run(
       `INSERT INTO resellers (
         id, name, email, phone, password_hash, password_salt, codigo_indicacao,
-        percentual_comissao, status, pix_key, pix_holder_name, notes, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        percentual_comissao, billing_mode, credit_balance, status, pix_key, pix_holder_name, notes, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)`,
       id,
       name,
       email,
@@ -1647,6 +1683,7 @@ masterRouter.post(
       salt,
       codigo_indicacao,
       percentual_comissao,
+      billing_mode,
       status,
       pix_key,
       pix_holder_name,
@@ -1661,7 +1698,7 @@ masterRouter.post(
       actor.name,
       actor.role,
       'Revendedor Cadastrado',
-      `Revendedor "${name}" (${codigo_indicacao}) cadastrado com comissão de ${percentual_comissao}%.`
+      `Revendedor "${name}" (${codigo_indicacao}) cadastrado · modelo: ${billing_mode}, comissão: ${percentual_comissao}%.`
     );
 
     const created = await db.get<Record<string, unknown>>(
@@ -1772,11 +1809,21 @@ masterRouter.patch(
       passwordSalt = hashed.salt;
     }
 
+    const rawBillingMode =
+      typeof req.body?.billing_mode === 'string'
+        ? req.body.billing_mode.trim().toLowerCase()
+        : current.billing_mode;
+    if (rawBillingMode !== 'commission' && rawBillingMode !== 'credits') {
+      res.status(400).json({ error: 'Modelo de cobrança inválido. Use commission ou credits.' });
+      return;
+    }
+    const billing_mode: ResellerBillingMode = rawBillingMode;
+
     const now = new Date().toISOString();
     await db.run(
       `UPDATE resellers
        SET name = ?, email = ?, phone = ?, password_hash = ?, password_salt = ?,
-           codigo_indicacao = ?, percentual_comissao = ?, status = ?,
+           codigo_indicacao = ?, percentual_comissao = ?, billing_mode = ?, status = ?,
            pix_key = ?, pix_holder_name = ?, notes = ?, updated_at = ?
        WHERE id = ?`,
       name,
@@ -1786,6 +1833,7 @@ masterRouter.patch(
       passwordSalt,
       codigo_indicacao,
       percentual_comissao,
+      billing_mode,
       status,
       pix_key,
       pix_holder_name,
@@ -2067,3 +2115,363 @@ masterRouter.delete(
     res.json({ deleted: true });
   })
 );
+
+// ---------------------------------------------------------------------------
+// Pacotes de Créditos & Carteira de Revendedores (Master only)
+// ---------------------------------------------------------------------------
+
+const VALID_CREDIT_TX_TYPES = new Set<ResellerCreditTxType>(['recarga', 'consumo', 'ajuste']);
+
+class CreditOpError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+masterRouter.get(
+  '/resellers/packages',
+  requireMasterPermission('companies_read'),
+  asyncHandler(async (_req, res) => {
+    await ensureResellerCreditsSchema();
+    const rows = await db.all<Record<string, unknown>>(
+      'SELECT * FROM reseller_credit_packages ORDER BY sort_order ASC, credits ASC, created_at ASC'
+    );
+    res.json(rows.map(mapResellerCreditPackageRow));
+  })
+);
+
+masterRouter.post(
+  '/resellers/packages',
+  requireMasterPermission('companies_write'),
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    await ensureResellerCreditsSchema();
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 80) : '';
+    const creditsRaw = Number(req.body?.credits);
+    const priceRaw = Number(req.body?.price_brl);
+    const active = req.body?.active === undefined ? true : Boolean(req.body.active);
+    const sortOrderRaw = Number(req.body?.sort_order ?? 10);
+
+    if (!name || name.length < 2) {
+      res.status(400).json({ error: 'Informe o nome do pacote de créditos.' });
+      return;
+    }
+    if (!Number.isInteger(creditsRaw) || creditsRaw < 1 || creditsRaw > 100000) {
+      res.status(400).json({ error: 'A quantidade de créditos deve ser um número inteiro positivo.' });
+      return;
+    }
+    if (!Number.isFinite(priceRaw) || priceRaw < 0 || priceRaw > 1000000) {
+      res.status(400).json({ error: 'Informe um valor em R$ válido (maior ou igual a zero).' });
+      return;
+    }
+
+    const id = `pkg_${crypto.randomUUID().slice(0, 10)}`;
+    const now = new Date().toISOString();
+    const price_brl = Number(priceRaw.toFixed(2));
+    const sort_order = Number.isFinite(sortOrderRaw) ? Math.trunc(sortOrderRaw) : 10;
+
+    await db.run(
+      `INSERT INTO reseller_credit_packages (id, name, credits, price_brl, active, sort_order, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      id,
+      name,
+      creditsRaw,
+      price_brl,
+      active ? 1 : 0,
+      sort_order,
+      now,
+      now
+    );
+
+    const actor = getActorMeta(req);
+    await logAudit(
+      null,
+      actor.name,
+      actor.role,
+      'Pacote de Créditos Criado',
+      `Pacote "${name}" (${creditsRaw} créditos · R$ ${price_brl.toFixed(2)}) cadastrado.`
+    );
+
+    const created = await db.get<Record<string, unknown>>(
+      'SELECT * FROM reseller_credit_packages WHERE id = ?',
+      id
+    );
+    res.status(201).json(mapResellerCreditPackageRow(created!));
+  })
+);
+
+masterRouter.patch(
+  '/resellers/packages/:id',
+  requireMasterPermission('companies_write'),
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    await ensureResellerCreditsSchema();
+    const id = typeof req.params?.id === 'string' ? req.params.id.trim() : '';
+    const existingRow = await db.get<Record<string, unknown>>(
+      'SELECT * FROM reseller_credit_packages WHERE id = ?',
+      id
+    );
+    if (!existingRow) {
+      res.status(404).json({ error: 'Pacote de créditos não encontrado.' });
+      return;
+    }
+
+    const current = mapResellerCreditPackageRow(existingRow);
+    const name =
+      typeof req.body?.name === 'string' && req.body.name.trim()
+        ? req.body.name.trim().slice(0, 80)
+        : current.name;
+    const credits =
+      req.body?.credits !== undefined ? Number(req.body.credits) : current.credits;
+    const price_brl_raw =
+      req.body?.price_brl !== undefined ? Number(req.body.price_brl) : current.price_brl;
+    const active = req.body?.active !== undefined ? Boolean(req.body.active) : current.active;
+    const sort_order =
+      req.body?.sort_order !== undefined && Number.isFinite(Number(req.body.sort_order))
+        ? Math.trunc(Number(req.body.sort_order))
+        : current.sort_order;
+
+    if (!name || name.length < 2) {
+      res.status(400).json({ error: 'Informe um nome válido para o pacote.' });
+      return;
+    }
+    if (!Number.isInteger(credits) || credits < 1 || credits > 100000) {
+      res.status(400).json({ error: 'A quantidade de créditos deve ser um número inteiro positivo.' });
+      return;
+    }
+    if (!Number.isFinite(price_brl_raw) || price_brl_raw < 0 || price_brl_raw > 1000000) {
+      res.status(400).json({ error: 'Informe um valor em R$ válido (maior ou igual a zero).' });
+      return;
+    }
+
+    const price_brl = Number(price_brl_raw.toFixed(2));
+    const now = new Date().toISOString();
+
+    await db.run(
+      `UPDATE reseller_credit_packages
+       SET name = ?, credits = ?, price_brl = ?, active = ?, sort_order = ?, updated_at = ?
+       WHERE id = ?`,
+      name,
+      credits,
+      price_brl,
+      active ? 1 : 0,
+      sort_order,
+      now,
+      id
+    );
+
+    const actor = getActorMeta(req);
+    await logAudit(
+      null,
+      actor.name,
+      actor.role,
+      'Pacote de Créditos Atualizado',
+      `Pacote "${name}" (${credits} créditos · R$ ${price_brl.toFixed(2)} · ${active ? 'ativo' : 'inativo'}) atualizado.`
+    );
+
+    const updated = await db.get<Record<string, unknown>>(
+      'SELECT * FROM reseller_credit_packages WHERE id = ?',
+      id
+    );
+    res.json(mapResellerCreditPackageRow(updated!));
+  })
+);
+
+masterRouter.get(
+  '/resellers/credit-transactions',
+  requireMasterPermission('companies_read'),
+  asyncHandler(async (req, res) => {
+    await ensureResellerCreditsSchema();
+    const resellerFilter =
+      typeof req.query?.reseller_id === 'string' ? req.query.reseller_id.trim() : '';
+    const typeFilter =
+      typeof req.query?.type === 'string' ? req.query.type.trim() : '';
+
+    const where: string[] = [];
+    const params: unknown[] = [];
+    if (resellerFilter) {
+      where.push('t.reseller_id = ?');
+      params.push(resellerFilter);
+    }
+    if (VALID_CREDIT_TX_TYPES.has(typeFilter as ResellerCreditTxType)) {
+      where.push('t.type = ?');
+      params.push(typeFilter);
+    }
+
+    const sql = `SELECT t.*, r.name as reseller_name, c.trade_name as company_name, p.name as package_name
+       FROM reseller_credit_transactions t
+       LEFT JOIN resellers r ON t.reseller_id = r.id
+       LEFT JOIN companies c ON t.company_id = c.id
+       LEFT JOIN reseller_credit_packages p ON t.package_id = p.id
+       ${where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''}
+       ORDER BY t.created_at DESC
+       LIMIT 200`;
+
+    const rows = await db.all<Record<string, unknown>>(sql, ...params);
+    res.json(rows.map(mapResellerCreditTransactionRow));
+  })
+);
+
+masterRouter.post(
+  '/resellers/:id/credits/recharge',
+  requireMasterPermission('companies_write'),
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    await ensureResellerCreditsSchema();
+    const resellerId = typeof req.params?.id === 'string' ? req.params.id.trim() : '';
+    const packageId = typeof req.body?.package_id === 'string' ? req.body.package_id.trim() : '';
+    const rawType = typeof req.body?.type === 'string' ? req.body.type.trim().toLowerCase() : '';
+    const rawDescription =
+      typeof req.body?.description === 'string' ? req.body.description.trim().slice(0, 300) : '';
+    const rawAmountPaid = req.body?.amount_paid;
+    const suppliedAmountPaid =
+      rawAmountPaid !== undefined && rawAmountPaid !== null && rawAmountPaid !== ''
+        ? Number(rawAmountPaid)
+        : null;
+
+    if (suppliedAmountPaid !== null && (!Number.isFinite(suppliedAmountPaid) || suppliedAmountPaid < 0)) {
+      res.status(400).json({ error: 'Valor pago inválido.' });
+      return;
+    }
+
+    const actor = getActorMeta(req);
+
+    try {
+      const result = await db.transaction(async (tx) => {
+        const resellerRow = await tx.get<Record<string, unknown>>(
+          'SELECT * FROM resellers WHERE id = ?',
+          resellerId
+        );
+        if (!resellerRow) {
+          throw new CreditOpError(404, 'Revendedor não encontrado.');
+        }
+
+        let txType: ResellerCreditTxType = 'recarga';
+        let delta = 0;
+        let amountPaid: number | null = null;
+        let usedPackageId: string | null = null;
+        let description = rawDescription;
+
+        if (packageId) {
+          const pkgRow = await tx.get<Record<string, unknown>>(
+            'SELECT * FROM reseller_credit_packages WHERE id = ?',
+            packageId
+          );
+          if (!pkgRow) {
+            throw new CreditOpError(404, 'Pacote de créditos não encontrado.');
+          }
+          const pkg = mapResellerCreditPackageRow(pkgRow);
+          if (!pkg.active) {
+            throw new CreditOpError(400, 'Este pacote de créditos está inativo.');
+          }
+          txType = 'recarga';
+          delta = pkg.credits;
+          amountPaid = suppliedAmountPaid !== null ? Number(suppliedAmountPaid.toFixed(2)) : pkg.price_brl;
+          usedPackageId = pkg.id;
+          description =
+            description || `Recarga via ${pkg.name} (+${pkg.credits} créditos · R$ ${amountPaid.toFixed(2)})`;
+        } else {
+          const manualAmount = Number(req.body?.amount);
+          if (!Number.isInteger(manualAmount) || manualAmount === 0 || Math.abs(manualAmount) > 100000) {
+            throw new CreditOpError(
+              400,
+              'Informe uma quantidade inteira de créditos diferente de zero (entre -100000 e 100000).'
+            );
+          }
+          txType = rawType === 'ajuste' || manualAmount < 0 ? 'ajuste' : 'recarga';
+          delta = manualAmount;
+          amountPaid = suppliedAmountPaid !== null ? Number(suppliedAmountPaid.toFixed(2)) : null;
+          description =
+            description ||
+            (txType === 'recarga'
+              ? `Recarga avulsa (+${delta} créditos)`
+              : `Ajuste manual (${delta > 0 ? `+${delta}` : delta} créditos)`);
+        }
+
+        const nowIso = new Date().toISOString();
+        const upd =
+          delta < 0
+            ? await tx.run(
+                `UPDATE resellers
+                 SET credit_balance = credit_balance + ?, updated_at = ?
+                 WHERE id = ? AND credit_balance + ? >= 0`,
+                delta,
+                nowIso,
+                resellerId,
+                delta
+              )
+            : await tx.run(
+                `UPDATE resellers
+                 SET credit_balance = credit_balance + ?, updated_at = ?
+                 WHERE id = ?`,
+                delta,
+                nowIso,
+                resellerId
+              );
+
+        if (!upd.changes) {
+          throw new CreditOpError(
+            400,
+            'Saldo insuficiente para aplicar ajuste negativo. O saldo não pode ficar menor que zero.'
+          );
+        }
+
+        const txId = `rctx_${crypto.randomUUID().slice(0, 12)}`;
+        await tx.run(
+          `INSERT INTO reseller_credit_transactions (
+             id, reseller_id, company_id, package_id, type, amount, amount_paid, description, created_at
+           ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?)`,
+          txId,
+          resellerId,
+          usedPackageId,
+          txType,
+          delta,
+          amountPaid,
+          description,
+          nowIso
+        );
+
+        await logAudit(
+          null,
+          actor.name,
+          actor.role,
+          txType === 'recarga' ? 'Recarga de Créditos (Revendedor)' : 'Ajuste de Créditos (Revendedor)',
+          `Revendedor "${String(resellerRow.name)}": ${delta > 0 ? `+${delta}` : delta} créditos. ${description}`,
+          tx
+        );
+
+        const updatedReseller = await tx.get<Record<string, unknown>>(
+          `SELECT r.*,
+            (SELECT COUNT(*) FROM companies c WHERE c.reseller_id = r.id) as companies_count,
+            (SELECT COUNT(*) FROM companies c WHERE c.reseller_id = r.id AND c.status = 'active') as active_companies_count,
+            (SELECT COALESCE(SUM(rc.valor_comissao), 0) FROM reseller_commissions rc WHERE rc.reseller_id = r.id AND rc.status = 'pendente') as pending_commission_total,
+            (SELECT COALESCE(SUM(rc.valor_comissao), 0) FROM reseller_commissions rc WHERE rc.reseller_id = r.id AND rc.status = 'pago') as paid_commission_total
+           FROM resellers r WHERE r.id = ?`,
+          resellerId
+        );
+        const createdTx = await tx.get<Record<string, unknown>>(
+          `SELECT t.*, r.name as reseller_name, c.trade_name as company_name, p.name as package_name
+           FROM reseller_credit_transactions t
+           LEFT JOIN resellers r ON t.reseller_id = r.id
+           LEFT JOIN companies c ON t.company_id = c.id
+           LEFT JOIN reseller_credit_packages p ON t.package_id = p.id
+           WHERE t.id = ?`,
+          txId
+        );
+
+        return {
+          reseller: mapResellerRow(updatedReseller!),
+          transaction: mapResellerCreditTransactionRow(createdTx!),
+        };
+      });
+
+      res.status(201).json(result);
+    } catch (err) {
+      if (err instanceof CreditOpError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      throw err;
+    }
+  })
+);
+

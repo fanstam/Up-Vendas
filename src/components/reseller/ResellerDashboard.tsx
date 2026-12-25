@@ -1,26 +1,40 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  CalendarPlus,
   Check,
+  Coins,
   Copy,
   Handshake,
   LogOut,
   Moon,
+  Package,
   RefreshCw,
   Save,
+  Sparkles,
   Store,
   Sun,
   Wallet,
 } from 'lucide-react';
-import { apiFetch, ApiError, formatBRL, formatDate } from '../../lib/api';
+import { apiFetch, ApiError, formatBRL, formatDate, formatDateTime } from '../../lib/api';
 import {
   type AuthSession,
   type BusinessSegment,
+  RESELLER_BILLING_MODE_LABELS,
   RESELLER_COMMISSION_STATUS_LABELS,
+  RESELLER_CREDIT_PLANS,
+  RESELLER_CREDIT_TX_TYPE_LABELS,
   RESELLER_STATUS_LABELS,
   type Reseller,
   type ResellerCommission,
+  type ResellerCreditPackage,
+  type ResellerCreditPlanDef,
+  type ResellerCreditPlanSlug,
+  type ResellerCreditTransaction,
+  type ResellerCreditTxType,
   SEGMENT_LABELS,
+  resolveResellerCreditPlan,
 } from '../../types/pos';
+import { ModalDialog } from '../ui/ModalDialog';
 
 interface ResellerDashboardProps {
   session: AuthSession;
@@ -36,6 +50,8 @@ interface ResellerCompanySummary {
   segment: string;
   status: string;
   plan_name: string;
+  credit_plan?: ResellerCreditPlanSlug;
+  credit_cost?: number;
   subscription_status: string;
   subscription_expires_at: string | null;
   created_at: string;
@@ -48,9 +64,13 @@ interface ResellerDashboardData {
     active_companies: number;
     pending_commission_total: number;
     paid_commission_total: number;
+    credit_balance: number;
   };
   companies: ResellerCompanySummary[];
   commissions: ResellerCommission[];
+  credit_plans: ResellerCreditPlanDef[];
+  credit_packages: ResellerCreditPackage[];
+  credit_transactions: ResellerCreditTransaction[];
 }
 
 const COMPANY_STATUS_META: Record<string, { label: string; className: string }> = {
@@ -79,6 +99,21 @@ const SUB_STATUS_LABELS: Record<string, string> = {
   pending: 'Pendente',
 };
 
+const TX_TYPE_BADGE: Record<ResellerCreditTxType, string> = {
+  recarga:
+    'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800',
+  consumo:
+    'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800',
+  ajuste:
+    'bg-sky-50 text-sky-800 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800',
+};
+
+function estimateNextExpiry(currentIso: string | null): string {
+  const parsed = currentIso ? Date.parse(currentIso) : NaN;
+  const baseMs = Number.isFinite(parsed) && parsed > Date.now() ? parsed : Date.now();
+  return new Date(baseMs + 30 * 86400_000).toISOString();
+}
+
 export const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
   session,
   darkMode,
@@ -88,6 +123,7 @@ export const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
   const [data, setData] = useState<ResellerDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
 
   const [pixKey, setPixKey] = useState(session.reseller?.pix_key || '');
   const [pixHolder, setPixHolder] = useState(session.reseller?.pix_holder_name || '');
@@ -98,6 +134,10 @@ export const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
 
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+
+  const [renewTarget, setRenewTarget] = useState<ResellerCompanySummary | null>(null);
+  const [renewing, setRenewing] = useState(false);
+  const [renewError, setRenewError] = useState('');
 
   const loadDashboard = useCallback(async () => {
     setLoading(true);
@@ -124,6 +164,11 @@ export const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
   }, [loadDashboard]);
 
   const reseller = data?.reseller || session.reseller;
+  const creditBalance = data?.summary.credit_balance ?? reseller?.credit_balance ?? 0;
+  const creditPlans = data?.credit_plans?.length ? data.credit_plans : RESELLER_CREDIT_PLANS;
+  const creditPackages = data?.credit_packages ?? [];
+  const creditTransactions = data?.credit_transactions ?? [];
+
   const referralCode = reseller?.codigo_indicacao || '';
   const referralOrigin =
     typeof window !== 'undefined' && window.location.origin
@@ -166,12 +211,56 @@ export const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
       setTimeout(() => setPixSaved(false), 2500);
     } catch (err) {
       setPixError(
-        err instanceof ApiError || err instanceof Error
-          ? err.message
-          : 'Erro ao salvar dados PIX.'
+        err instanceof ApiError || err instanceof Error ? err.message : 'Erro ao salvar dados PIX.'
       );
     } finally {
       setSavingPix(false);
+    }
+  }
+
+  async function handleConfirmRenew() {
+    if (!renewTarget) return;
+    setRenewing(true);
+    setRenewError('');
+    setNotice('');
+    try {
+      const res = await apiFetch<{
+        reseller: Reseller;
+        company: ResellerCompanySummary;
+        transaction: ResellerCreditTransaction;
+        plan: ResellerCreditPlanDef;
+        cost: number;
+      }>(`/api/reseller/companies/${renewTarget.id}/renew`, {
+        method: 'POST',
+      });
+      setData((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          reseller: res.reseller,
+          summary: {
+            ...prev.summary,
+            credit_balance: res.reseller.credit_balance,
+            active_companies: prev.companies
+              .map((c) => (c.id === res.company.id ? res.company : c))
+              .filter((c) => c.status === 'active').length,
+          },
+          companies: prev.companies.map((c) => (c.id === res.company.id ? res.company : c)),
+          credit_transactions: [res.transaction, ...prev.credit_transactions],
+        };
+      });
+      setNotice(
+        `Loja "${res.company.trade_name}" ativada/renovada por +30 dias (-${res.cost} crédito${res.cost > 1 ? 's' : ''} · Plano ${res.plan.label}). Nova validade: ${formatDate(res.company.subscription_expires_at || '')}.`
+      );
+      setRenewTarget(null);
+    } catch (err) {
+      setRenewError(
+        err instanceof ApiError || err instanceof Error
+          ? err.message
+          : 'Não foi possível renovar esta loja.'
+      );
+    } finally {
+      setRenewing(false);
     }
   }
 
@@ -181,6 +270,9 @@ export const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
       : reseller?.status === 'pendente'
         ? 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800'
         : 'bg-red-50 text-red-800 border-red-200 dark:bg-red-950/50 dark:text-red-300 dark:border-red-800';
+
+  const renewPlan = renewTarget ? resolveResellerCreditPlan(renewTarget.credit_plan) : null;
+  const renewCanAfford = renewPlan ? creditBalance >= renewPlan.credit_cost : false;
 
   return (
     <div className="min-h-screen bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
@@ -202,6 +294,11 @@ export const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
                     className={`hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold border ${statusStyle}`}
                   >
                     {RESELLER_STATUS_LABELS[reseller.status]}
+                  </span>
+                )}
+                {reseller && (
+                  <span className="hidden md:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold border bg-slate-100 text-slate-800 border-slate-300 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700">
+                    {RESELLER_BILLING_MODE_LABELS[reseller.billing_mode || 'commission']}
                   </span>
                 )}
               </div>
@@ -251,9 +348,29 @@ export const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
             {error}
           </div>
         )}
+        {notice && (
+          <div className="p-4 rounded-xl border border-emerald-300 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/30 text-sm font-bold text-emerald-900 dark:text-emerald-200">
+            {notice}
+          </div>
+        )}
 
         {/* KPI Cards */}
-        <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-teal-200 dark:border-teal-800/80 shadow-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-300">
+                Saldo de Créditos
+              </span>
+              <Coins className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+            </div>
+            <div className="mt-2 font-mono text-2xl font-extrabold text-teal-800 dark:text-teal-300 tabular-nums">
+              {creditBalance} <span className="text-sm font-bold">crédito{creditBalance === 1 ? '' : 's'}</span>
+            </div>
+            <p className="mt-1 text-xs font-medium text-slate-700 dark:text-slate-300">
+              Use para ativar ou renovar lojas por +30 dias
+            </p>
+          </div>
+
           <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 shadow-xs">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-300">
@@ -289,7 +406,7 @@ export const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
               <span className="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-300">
                 Total de lojas ativas
               </span>
-              <Store className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+              <Store className="w-4 h-4 text-slate-700 dark:text-slate-300" />
             </div>
             <div className="mt-2 font-mono text-2xl font-extrabold text-slate-900 dark:text-slate-100 tabular-nums">
               {data?.summary.active_companies ?? 0}
@@ -298,6 +415,94 @@ export const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
               {data?.summary.total_companies ?? 0} loja(s) vinculada(s) · Comissão{' '}
               {Number(reseller?.percentual_comissao ?? 0).toFixed(1)}%
             </p>
+          </div>
+        </section>
+
+        {/* Plans & Credit Packages */}
+        <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 shadow-xs space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-extrabold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+                  <span>Planos e Custo em Créditos</span>
+                </h2>
+                <p className="text-xs font-medium text-slate-700 dark:text-slate-300 mt-0.5">
+                  Cada ativação ou renovação concede +30 dias de acesso à loja.
+                </p>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {creditPlans.map((plan) => (
+                <div
+                  key={plan.slug}
+                  className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 flex flex-col justify-between gap-2"
+                >
+                  <div>
+                    <div className="text-sm font-extrabold text-slate-900 dark:text-slate-100">
+                      {plan.label}
+                    </div>
+                    <p className="mt-1 text-xs font-medium text-slate-700 dark:text-slate-300 leading-snug">
+                      {plan.description}
+                    </p>
+                  </div>
+                  <div className="pt-2 border-t border-slate-200 dark:border-slate-700 flex items-baseline justify-between gap-1">
+                    <span className="font-mono text-lg font-extrabold text-teal-800 dark:text-teal-300">
+                      {plan.credit_cost} cr
+                    </span>
+                    <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                      / {plan.days} dias
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 shadow-xs space-y-4">
+            <div>
+              <h2 className="text-sm font-extrabold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <Package className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                <span>Pacotes de Recarga (Referência)</span>
+              </h2>
+              <p className="text-xs font-medium text-slate-700 dark:text-slate-300 mt-0.5">
+                Solicite a recarga do pacote desejado ao administrador Master.
+              </p>
+            </div>
+            {creditPackages.length === 0 ? (
+              <div className="p-4 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 text-center">
+                Nenhum pacote de créditos ativo no momento.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {creditPackages.map((pkg) => {
+                  const unitCost = pkg.credits > 0 ? pkg.price_brl / pkg.credits : 0;
+                  return (
+                    <div
+                      key={pkg.id}
+                      className="p-3.5 rounded-xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/50 dark:bg-emerald-950/20 flex flex-col justify-between gap-2"
+                    >
+                      <div>
+                        <div className="text-xs font-extrabold text-slate-900 dark:text-slate-100">
+                          {pkg.name}
+                        </div>
+                        <div className="mt-1 font-mono text-lg font-extrabold text-emerald-800 dark:text-emerald-300">
+                          {pkg.credits} cr
+                        </div>
+                      </div>
+                      <div className="pt-2 border-t border-emerald-200/80 dark:border-emerald-800/60">
+                        <div className="font-mono text-sm font-extrabold text-slate-900 dark:text-slate-100">
+                          {formatBRL(pkg.price_brl)}
+                        </div>
+                        <div className="text-[11px] font-medium text-slate-700 dark:text-slate-300">
+                          {formatBRL(unitCost)} / crédito
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </section>
 
@@ -433,13 +638,19 @@ export const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
 
         {/* Linked Stores Table */}
         <section className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 shadow-xs overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-700/80">
-            <h2 className="text-sm font-extrabold text-slate-900 dark:text-slate-100">
-              Lojas da Sua Carteira
-            </h2>
-            <p className="text-xs font-medium text-slate-700 dark:text-slate-300 mt-0.5">
-              Apenas estabelecimentos vinculados ao seu código de revendedor.
-            </p>
+          <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-700/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-extrabold text-slate-900 dark:text-slate-100">
+                Lojas da Sua Carteira
+              </h2>
+              <p className="text-xs font-medium text-slate-700 dark:text-slate-300 mt-0.5">
+                Ative ou renove estabelecimentos vinculados por +30 dias usando seus créditos.
+              </p>
+            </div>
+            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 text-xs font-bold text-teal-900 dark:text-teal-200 self-start sm:self-auto">
+              <Coins className="w-3.5 h-3.5" />
+              <span>Saldo: {creditBalance} cr</span>
+            </div>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
@@ -452,7 +663,7 @@ export const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
                     Segmento
                   </th>
                   <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-300">
-                    Plano
+                    Plano (Créditos)
                   </th>
                   <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-300">
                     Assinatura
@@ -460,8 +671,8 @@ export const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
                   <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-300">
                     Status
                   </th>
-                  <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-300">
-                    Cadastro
+                  <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-300 text-right">
+                    Renovação
                   </th>
                 </tr>
               </thead>
@@ -481,6 +692,9 @@ export const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
                 ) : (
                   data.companies.map((c) => {
                     const meta = COMPANY_STATUS_META[c.status] || COMPANY_STATUS_META.active;
+                    const planDef = resolveResellerCreditPlan(c.credit_plan);
+                    const cost = c.credit_cost ?? planDef.credit_cost;
+                    const canAfford = creditBalance >= cost;
                     return (
                       <tr key={c.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                         <td className="px-4 py-3">
@@ -492,8 +706,13 @@ export const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
                         <td className="px-4 py-3 text-slate-700 dark:text-slate-300 font-medium">
                           {SEGMENT_LABELS[c.segment as BusinessSegment] || c.segment}
                         </td>
-                        <td className="px-4 py-3 text-slate-900 dark:text-slate-100 font-semibold">
-                          {c.plan_name || '—'}
+                        <td className="px-4 py-3">
+                          <div className="font-bold text-slate-900 dark:text-slate-100">
+                            {planDef.label}
+                          </div>
+                          <div className="text-xs font-mono font-bold text-teal-800 dark:text-teal-300">
+                            {cost} crédito{cost > 1 ? 's' : ''} / 30d
+                          </div>
                         </td>
                         <td className="px-4 py-3 text-slate-700 dark:text-slate-300 font-medium">
                           {SUB_STATUS_LABELS[c.subscription_status] || c.subscription_status}
@@ -510,8 +729,22 @@ export const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
                             {meta.label}
                           </span>
                         </td>
-                        <td className="px-4 py-3 text-slate-700 dark:text-slate-300 font-medium whitespace-nowrap">
-                          {formatDate(c.created_at)}
+                        <td className="px-4 py-3 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRenewError('');
+                              setRenewTarget(c);
+                            }}
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                              canAfford
+                                ? 'bg-teal-700 hover:bg-teal-800 text-white'
+                                : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 hover:bg-slate-300 dark:hover:bg-slate-700'
+                            }`}
+                          >
+                            <CalendarPlus className="w-3.5 h-3.5" />
+                            <span>+30 dias ({cost} cr)</span>
+                          </button>
                         </td>
                       </tr>
                     );
@@ -522,7 +755,93 @@ export const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
           </div>
         </section>
 
-        {/* Commissions Table */}
+        {/* Credit Transactions Statement */}
+        <section className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 shadow-xs overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-700/80">
+            <h2 className="text-sm font-extrabold text-slate-900 dark:text-slate-100">
+              Extrato de Movimentação de Créditos
+            </h2>
+            <p className="text-xs font-medium text-slate-700 dark:text-slate-300 mt-0.5">
+              Histórico completo de recargas, consumos de renovação e ajustes manuais.
+            </p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-slate-100 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-700/80">
+                  <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-300">
+                    Data
+                  </th>
+                  <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-300">
+                    Tipo
+                  </th>
+                  <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-300">
+                    Loja / Pacote
+                  </th>
+                  <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-300 text-right">
+                    Créditos
+                  </th>
+                  <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-300 text-right">
+                    Valor Pago
+                  </th>
+                  <th className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-300">
+                    Descrição
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 dark:divide-slate-700/80 text-sm">
+                {loading && !data ? (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-8 text-center text-slate-700 dark:text-slate-300 font-medium">
+                      Carregando extrato de créditos...
+                    </td>
+                  </tr>
+                ) : creditTransactions.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-8 text-center text-slate-700 dark:text-slate-300 font-medium">
+                      Nenhuma movimentação de créditos registrada até o momento.
+                    </td>
+                  </tr>
+                ) : (
+                  creditTransactions.map((tx) => (
+                    <tr key={tx.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                      <td className="px-4 py-3 text-xs font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                        {formatDateTime(tx.created_at)}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold border ${TX_TYPE_BADGE[tx.type]}`}
+                        >
+                          {RESELLER_CREDIT_TX_TYPE_LABELS[tx.type]}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 font-semibold text-slate-900 dark:text-slate-100">
+                        {tx.company_name || tx.package_name || '—'}
+                      </td>
+                      <td
+                        className={`px-4 py-3 text-right font-mono font-extrabold whitespace-nowrap ${
+                          tx.amount >= 0
+                            ? 'text-emerald-700 dark:text-emerald-300'
+                            : 'text-amber-700 dark:text-amber-300'
+                        }`}
+                      >
+                        {tx.amount > 0 ? `+${tx.amount}` : tx.amount}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                        {tx.amount_paid !== null ? formatBRL(tx.amount_paid) : '—'}
+                      </td>
+                      <td className="px-4 py-3 text-xs font-medium text-slate-700 dark:text-slate-300">
+                        {tx.description || '—'}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        {/* Commissions Table (V1 kept intact) */}
         <section className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 shadow-xs overflow-hidden">
           <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-700/80">
             <h2 className="text-sm font-extrabold text-slate-900 dark:text-slate-100">
@@ -617,6 +936,94 @@ export const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
           </div>
         </section>
       </main>
+
+      {/* Renew +30 days confirmation modal */}
+      <ModalDialog
+        open={Boolean(renewTarget)}
+        onClose={() => {
+          if (!renewing) setRenewTarget(null);
+        }}
+        title="Ativar / Renovar Loja (+30 dias)"
+        subtitle={renewTarget ? renewTarget.trade_name : ''}
+        size="sm"
+      >
+        {renewTarget && renewPlan && (
+          <div className="space-y-4">
+            {renewError && (
+              <div
+                role="alert"
+                className="p-3 rounded-lg border border-red-300 dark:border-red-900 bg-red-50 dark:bg-red-950/30 text-xs font-medium text-red-800 dark:text-red-200"
+              >
+                {renewError}
+              </div>
+            )}
+
+            <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 p-3.5 space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-slate-700 dark:text-slate-300">Plano aplicado</span>
+                <span className="font-extrabold text-slate-900 dark:text-slate-100">{renewPlan.label}</span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-slate-700 dark:text-slate-300">Custo da renovação</span>
+                <span className="font-mono font-extrabold text-teal-800 dark:text-teal-300">
+                  {renewPlan.credit_cost} crédito{renewPlan.credit_cost > 1 ? 's' : ''}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-slate-700 dark:text-slate-300">Seu saldo atual</span>
+                <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                  {creditBalance} crédito{creditBalance === 1 ? '' : 's'}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-slate-700">
+                <span className="font-semibold text-slate-700 dark:text-slate-300">Saldo após operação</span>
+                <span
+                  className={`font-mono font-extrabold ${
+                    renewCanAfford
+                      ? 'text-emerald-700 dark:text-emerald-300'
+                      : 'text-red-700 dark:text-red-300'
+                  }`}
+                >
+                  {creditBalance - renewPlan.credit_cost} crédito
+                  {Math.abs(creditBalance - renewPlan.credit_cost) === 1 ? '' : 's'}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-slate-700 dark:text-slate-300">Nova validade estimada</span>
+                <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                  {formatDate(estimateNextExpiry(renewTarget.subscription_expires_at))}
+                </span>
+              </div>
+            </div>
+
+            {!renewCanAfford && (
+              <div className="p-3 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 text-xs font-medium text-amber-900 dark:text-amber-200">
+                Saldo insuficiente para esta renovação. Solicite uma recarga de créditos ao administrador Master.
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-700/80">
+              <button
+                type="button"
+                disabled={renewing}
+                onClick={() => setRenewTarget(null)}
+                className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-slate-200 cursor-pointer disabled:opacity-60"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={renewing || !renewCanAfford}
+                onClick={() => void handleConfirmRenew()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+              >
+                <CalendarPlus className="w-3.5 h-3.5" />
+                <span>{renewing ? 'Renovando...' : 'Confirmar +30 dias'}</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </ModalDialog>
     </div>
   );
 };

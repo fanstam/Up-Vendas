@@ -58,7 +58,9 @@ import {
   type PlatformTeamMember,
   type PlatformTeamPermissions,
   type PlatformTeamRole,
+  RESELLER_CREDIT_PLANS,
   type Reseller,
+  type ResellerCreditPlanSlug,
   SEGMENT_GROUPS,
   SEGMENT_LABELS,
   type SubscriptionInvoice,
@@ -356,6 +358,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
   const [cExpiresAt, setCExpiresAt] = useState<string>(() => defaultExpiryDateInput(30));
   const [cInternalNotes, setCInternalNotes] = useState('');
   const [cResellerId, setCResellerId] = useState('');
+  const [cCreditPlan, setCCreditPlan] = useState<'' | ResellerCreditPlanSlug>('');
   const [cMaxUsers, setCMaxUsers] = useState(3);
   const [cMaxProducts, setCMaxProducts] = useState(1000);
   const [cThemeColor, setCThemeColor] = useState('#0f766e');
@@ -623,6 +626,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
     setCExpiresAt(defaultExpiryDateInput(30));
     setCInternalNotes('');
     setCResellerId('');
+    setCCreditPlan('');
     setCMaxUsers(defaultPlan?.max_users || 3);
     setCMaxProducts(defaultPlan?.max_products || 1000);
     setCThemeColor('#0f766e');
@@ -664,6 +668,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
     setCExpiresAt(comp.subscription_expires_at ? comp.subscription_expires_at.slice(0, 10) : defaultExpiryDateInput(30));
     setCInternalNotes(comp.internal_notes || '');
     setCResellerId(comp.reseller_id || '');
+    setCCreditPlan(comp.credit_plan || '');
     setCMaxUsers(comp.max_users);
     setCMaxProducts(comp.max_products);
     setCThemeColor(comp.theme_color);
@@ -710,6 +715,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
             subscription_expires_at: cExpiresAt || undefined,
             internal_notes: cInternalNotes,
             reseller_id: cResellerId || null,
+            credit_plan: cCreditPlan || null,
             max_users: Number(cMaxUsers),
             max_products: Number(cMaxProducts),
             theme_color: cThemeColor,
@@ -737,6 +743,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
             subscription_expires_at: cExpiresAt || undefined,
             internal_notes: cInternalNotes,
             reseller_id: cResellerId || null,
+            credit_plan: cCreditPlan || null,
             max_users: Number(cMaxUsers),
             max_products: Number(cMaxProducts),
             theme_color: cThemeColor,
@@ -2652,6 +2659,23 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                     {resellers.map((r) => (
                       <option key={r.id} value={r.id}>
                         {r.name} ({r.codigo_indicacao})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
+                    Plano de Créditos (Revendedor)
+                  </label>
+                  <select
+                    value={cCreditPlan}
+                    onChange={(e) => setCCreditPlan(e.target.value as '' | ResellerCreditPlanSlug)}
+                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  >
+                    <option value="">Padrão (Essencial · 1 cr / 30d)</option>
+                    {RESELLER_CREDIT_PLANS.map((plan) => (
+                      <option key={plan.slug} value={plan.slug}>
+                        {plan.label} ({plan.credit_cost} cr / {plan.days}d)
                       </option>
                     ))}
                   </select>

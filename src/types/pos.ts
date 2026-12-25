@@ -130,6 +130,7 @@ export interface Company {
   internal_notes?: string;
   reseller_id?: string | null;
   reseller_name?: string | null;
+  credit_plan?: ResellerCreditPlanSlug | null;
   last_access_at: string | null;
   created_at: string;
   // Computed stats in Master view
@@ -466,6 +467,87 @@ export type ResellerStatus = 'ativo' | 'pendente' | 'bloqueado';
 
 export type ResellerCommissionStatus = 'pendente' | 'pago';
 
+export type ResellerBillingMode = 'commission' | 'credits';
+
+export type ResellerCreditPlanSlug = 'essencial' | 'pro' | 'completo';
+
+export type ResellerCreditTxType = 'recarga' | 'consumo' | 'ajuste';
+
+export interface ResellerCreditPlanDef {
+  slug: ResellerCreditPlanSlug;
+  label: string;
+  credit_cost: number;
+  days: number;
+  description: string;
+}
+
+export const RESELLER_CREDIT_PLANS: readonly ResellerCreditPlanDef[] = [
+  {
+    slug: 'essencial',
+    label: 'Essencial',
+    credit_cost: 1,
+    days: 30,
+    description: 'Ideal para pequenos comércios · 1 crédito / 30 dias',
+  },
+  {
+    slug: 'pro',
+    label: 'Pro',
+    credit_cost: 2,
+    days: 30,
+    description: 'Operação completa e relatórios · 2 créditos / 30 dias',
+  },
+  {
+    slug: 'completo',
+    label: 'Completo',
+    credit_cost: 3,
+    days: 30,
+    description: 'Escala total e multi-turnos · 3 créditos / 30 dias',
+  },
+];
+
+export const RESELLER_CREDIT_PLAN_MAP: Record<ResellerCreditPlanSlug, ResellerCreditPlanDef> = {
+  essencial: RESELLER_CREDIT_PLANS[0],
+  pro: RESELLER_CREDIT_PLANS[1],
+  completo: RESELLER_CREDIT_PLANS[2],
+};
+
+export function resolveResellerCreditPlan(value?: string | null): ResellerCreditPlanDef {
+  const normalized = (value || '').trim().toLowerCase();
+  if (normalized === 'completo' || normalized === 'enterprise' || normalized === 'plan_enterprise') {
+    return RESELLER_CREDIT_PLAN_MAP.completo;
+  }
+  if (normalized === 'pro' || normalized === 'profissional' || normalized === 'plan_profissional') {
+    return RESELLER_CREDIT_PLAN_MAP.pro;
+  }
+  return RESELLER_CREDIT_PLAN_MAP.essencial;
+}
+
+export interface ResellerCreditPackage {
+  id: string;
+  name: string;
+  credits: number;
+  price_brl: number;
+  active: boolean;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ResellerCreditTransaction {
+  id: string;
+  reseller_id: string;
+  reseller_name?: string;
+  company_id: string | null;
+  company_name?: string | null;
+  package_id: string | null;
+  package_name?: string | null;
+  type: ResellerCreditTxType;
+  amount: number;
+  amount_paid: number | null;
+  description: string;
+  created_at: string;
+}
+
 export interface Reseller {
   id: string;
   name: string;
@@ -473,6 +555,8 @@ export interface Reseller {
   phone: string;
   codigo_indicacao: string;
   percentual_comissao: number;
+  billing_mode: ResellerBillingMode;
+  credit_balance: number;
   status: ResellerStatus;
   pix_key: string;
   pix_holder_name: string;
@@ -506,6 +590,17 @@ export const RESELLER_STATUS_LABELS: Record<ResellerStatus, string> = {
   ativo: 'Ativo',
   pendente: 'Pendente',
   bloqueado: 'Bloqueado',
+};
+
+export const RESELLER_BILLING_MODE_LABELS: Record<ResellerBillingMode, string> = {
+  commission: 'Comissão',
+  credits: 'Créditos Pré-pagos',
+};
+
+export const RESELLER_CREDIT_TX_TYPE_LABELS: Record<ResellerCreditTxType, string> = {
+  recarga: 'Recarga',
+  consumo: 'Consumo',
+  ajuste: 'Ajuste',
 };
 
 export const RESELLER_COMMISSION_STATUS_LABELS: Record<ResellerCommissionStatus, string> = {

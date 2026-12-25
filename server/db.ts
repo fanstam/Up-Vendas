@@ -13,22 +13,29 @@ import type {
   PlatformTeamPermissions,
   PlatformTeamRole,
   Reseller,
+  ResellerBillingMode,
   ResellerCommission,
+  ResellerCreditPackage,
+  ResellerCreditPlanSlug,
+  ResellerCreditTransaction,
+  ResellerCreditTxType,
   SidebarConfigItem,
   UserPermissions,
 } from '../src/types/pos.js';
 import {
   DEFAULT_SIDEBAR_ORDER,
   defaultPermissionsForTeamRole,
+  resolveResellerCreditPlan,
 } from '../src/types/pos.js';
 import { UNLIMITED_PLAN_LIMIT } from '../src/lib/planLimits.js';
 import { hashPassword, hasEnvSessionSecret, setPersistedSessionSecret } from './auth.js';
 import { safeLogInfo, safeLogWarn } from './utils/safeLog.js';
 
-const CURRENT_SCHEMA_VERSION = 8;
+const CURRENT_SCHEMA_VERSION = 9;
 let companyLogoColumnReady = false;
 let companyInternalNotesColumnReady = false;
 let companyResellerColumnReady = false;
+let resellerCreditsSchemaReady = false;
 
 export class DatabaseConfigError extends Error {
   status: number;
@@ -1025,6 +1032,7 @@ export async function initSchema(): Promise<void> {
     await ensureSubscriptionColumns();
     await ensureOperationalColumns();
     await ensureCompanyResellerColumn();
+    await ensureResellerCreditsSchema();
     await seedInitialData();
     await ensurePlanCatalogV4();
     await ensurePersistedSessionSecret();
@@ -1062,6 +1070,81 @@ export async function ensureCompanyResellerColumn(): Promise<void> {
   }
   await db.exec('CREATE INDEX IF NOT EXISTS idx_companies_reseller ON companies(reseller_id)');
   companyResellerColumnReady = true;
+}
+
+export async function ensureResellerCreditsSchema(): Promise<void> {
+  if (resellerCreditsSchemaReady) return;
+
+  const compCols = await db.all<{ name: string }>("PRAGMA table_info('companies')");
+  const compSet = new Set(compCols.map((c) => c.name));
+  if (!compSet.has('credit_plan')) {
+    await db.exec('ALTER TABLE companies ADD COLUMN credit_plan TEXT');
+  }
+
+  const resCols = await db.all<{ name: string }>("PRAGMA table_info('resellers')");
+  const resSet = new Set(resCols.map((c) => c.name));
+  if (!resSet.has('credit_balance')) {
+    await db.exec('ALTER TABLE resellers ADD COLUMN credit_balance INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!resSet.has('billing_mode')) {
+    await db.exec("ALTER TABLE resellers ADD COLUMN billing_mode TEXT NOT NULL DEFAULT 'commission'");
+  }
+
+  await db.exec(`
+    CREATE TABLE IF NOT EXISTS reseller_credit_packages (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      credits INTEGER NOT NULL,
+      price_brl REAL NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS reseller_credit_transactions (
+      id TEXT PRIMARY KEY,
+      reseller_id TEXT NOT NULL,
+      company_id TEXT,
+      package_id TEXT,
+      type TEXT NOT NULL,
+      amount INTEGER NOT NULL,
+      amount_paid REAL,
+      description TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (reseller_id) REFERENCES resellers(id) ON DELETE CASCADE,
+      FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE SET NULL,
+      FOREIGN KEY (package_id) REFERENCES reseller_credit_packages(id) ON DELETE SET NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_reseller_credit_tx_reseller ON reseller_credit_transactions(reseller_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_reseller_credit_tx_company ON reseller_credit_transactions(company_id);
+  `);
+
+  const pkgCountRow = await db.get<{ c: number }>('SELECT COUNT(*) as c FROM reseller_credit_packages');
+  if (Number(pkgCountRow?.c || 0) === 0) {
+    const now = new Date().toISOString();
+    const defaults = [
+      { id: 'pkg_teste', name: 'Pacote Teste', credits: 20, price_brl: 9.9, sort_order: 1 },
+      { id: 'pkg_parceiro', name: 'Pacote Parceiro', credits: 50, price_brl: 21.9, sort_order: 2 },
+      { id: 'pkg_atacado', name: 'Pacote Atacado', credits: 100, price_brl: 39.9, sort_order: 3 },
+    ];
+    for (const pkg of defaults) {
+      await db.run(
+        `INSERT OR IGNORE INTO reseller_credit_packages (id, name, credits, price_brl, active, sort_order, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 1, ?, ?, ?)`,
+        pkg.id,
+        pkg.name,
+        pkg.credits,
+        pkg.price_brl,
+        pkg.sort_order,
+        now,
+        now
+      );
+    }
+  }
+
+  resellerCreditsSchemaReady = true;
 }
 
 async function ensureOperationalColumns(): Promise<void> {
@@ -1769,6 +1852,7 @@ export function mapCompanyRow(row: Record<string, unknown>): Company {
     internal_notes: typeof row.internal_notes === 'string' ? row.internal_notes : '',
     reseller_id: row.reseller_id ? String(row.reseller_id) : null,
     reseller_name: row.reseller_name ? String(row.reseller_name) : null,
+    credit_plan: row.credit_plan ? (resolveResellerCreditPlan(String(row.credit_plan)).slug as ResellerCreditPlanSlug) : null,
     last_access_at: row.last_access_at ? String(row.last_access_at) : null,
     created_at: String(row.created_at),
     users_count: row.users_count !== undefined ? Number(row.users_count) : undefined,
@@ -1867,6 +1951,9 @@ export function mapResellerRow(row: Record<string, unknown>): Reseller {
   const rawStatus = String(row.status || 'ativo');
   const status: Reseller['status'] =
     rawStatus === 'pendente' || rawStatus === 'bloqueado' ? rawStatus : 'ativo';
+  const rawBilling = String(row.billing_mode || 'commission');
+  const billing_mode: ResellerBillingMode = rawBilling === 'credits' ? 'credits' : 'commission';
+  const rawBalance = Number(row.credit_balance ?? 0);
   return {
     id: String(row.id),
     name: String(row.name),
@@ -1874,6 +1961,8 @@ export function mapResellerRow(row: Record<string, unknown>): Reseller {
     phone: String(row.phone || ''),
     codigo_indicacao: String(row.codigo_indicacao || '').toUpperCase(),
     percentual_comissao: Number(row.percentual_comissao ?? 0),
+    billing_mode,
+    credit_balance: Number.isFinite(rawBalance) ? Math.max(0, Math.trunc(rawBalance)) : 0,
     status,
     pix_key: String(row.pix_key || ''),
     pix_holder_name: String(row.pix_holder_name || ''),
@@ -1887,6 +1976,43 @@ export function mapResellerRow(row: Record<string, unknown>): Reseller {
       row.pending_commission_total !== undefined ? Number(row.pending_commission_total) : undefined,
     paid_commission_total:
       row.paid_commission_total !== undefined ? Number(row.paid_commission_total) : undefined,
+  };
+}
+
+export function mapResellerCreditPackageRow(row: Record<string, unknown>): ResellerCreditPackage {
+  return {
+    id: String(row.id),
+    name: String(row.name || ''),
+    credits: Math.max(0, Math.trunc(Number(row.credits ?? 0))),
+    price_brl: Number(Number(row.price_brl ?? 0).toFixed(2)),
+    active: Boolean(row.active),
+    sort_order: Math.trunc(Number(row.sort_order ?? 0)),
+    created_at: String(row.created_at),
+    updated_at: String(row.updated_at || row.created_at),
+  };
+}
+
+export function mapResellerCreditTransactionRow(row: Record<string, unknown>): ResellerCreditTransaction {
+  const rawType = String(row.type || 'ajuste');
+  const type: ResellerCreditTxType =
+    rawType === 'recarga' || rawType === 'consumo' ? rawType : 'ajuste';
+  const rawPaid = row.amount_paid;
+  return {
+    id: String(row.id),
+    reseller_id: String(row.reseller_id),
+    reseller_name: row.reseller_name ? String(row.reseller_name) : undefined,
+    company_id: row.company_id ? String(row.company_id) : null,
+    company_name: row.company_name ? String(row.company_name) : null,
+    package_id: row.package_id ? String(row.package_id) : null,
+    package_name: row.package_name ? String(row.package_name) : null,
+    type,
+    amount: Math.trunc(Number(row.amount ?? 0)),
+    amount_paid:
+      rawPaid !== null && rawPaid !== undefined && Number.isFinite(Number(rawPaid))
+        ? Number(Number(rawPaid).toFixed(2))
+        : null,
+    description: String(row.description || ''),
+    created_at: String(row.created_at),
   };
 }
 
