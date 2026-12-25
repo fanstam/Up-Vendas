@@ -15,6 +15,8 @@ import type {
   Reseller,
   ResellerBillingMode,
   ResellerCommission,
+  ResellerCreditOrder,
+  ResellerCreditOrderStatus,
   ResellerCreditPackage,
   ResellerCreditPlanSlug,
   ResellerCreditTransaction,
@@ -31,7 +33,7 @@ import { UNLIMITED_PLAN_LIMIT } from '../src/lib/planLimits.js';
 import { hashPassword, hasEnvSessionSecret, setPersistedSessionSecret } from './auth.js';
 import { safeLogInfo, safeLogWarn } from './utils/safeLog.js';
 
-const CURRENT_SCHEMA_VERSION = 9;
+const CURRENT_SCHEMA_VERSION = 10;
 let companyLogoColumnReady = false;
 let companyInternalNotesColumnReady = false;
 let companyResellerColumnReady = false;
@@ -1117,8 +1119,26 @@ export async function ensureResellerCreditsSchema(): Promise<void> {
       FOREIGN KEY (package_id) REFERENCES reseller_credit_packages(id) ON DELETE SET NULL
     );
 
+    CREATE TABLE IF NOT EXISTS reseller_credit_orders (
+      id TEXT PRIMARY KEY,
+      reseller_id TEXT NOT NULL,
+      package_id TEXT NOT NULL,
+      credits_amount INTEGER NOT NULL,
+      amount_brl REAL NOT NULL,
+      mp_payment_id TEXT,
+      status TEXT NOT NULL DEFAULT 'pending',
+      qr_code TEXT NOT NULL DEFAULT '',
+      qr_code_base64 TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      approved_at TEXT,
+      FOREIGN KEY (reseller_id) REFERENCES resellers(id) ON DELETE CASCADE,
+      FOREIGN KEY (package_id) REFERENCES reseller_credit_packages(id) ON DELETE RESTRICT
+    );
+
     CREATE INDEX IF NOT EXISTS idx_reseller_credit_tx_reseller ON reseller_credit_transactions(reseller_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_reseller_credit_tx_company ON reseller_credit_transactions(company_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_reseller_credit_orders_mp_payment ON reseller_credit_orders(mp_payment_id) WHERE mp_payment_id IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_reseller_credit_orders_reseller ON reseller_credit_orders(reseller_id, created_at DESC);
   `);
 
   const pkgCountRow = await db.get<{ c: number }>('SELECT COUNT(*) as c FROM reseller_credit_packages');
@@ -1989,6 +2009,31 @@ export function mapResellerCreditPackageRow(row: Record<string, unknown>): Resel
     sort_order: Math.trunc(Number(row.sort_order ?? 0)),
     created_at: String(row.created_at),
     updated_at: String(row.updated_at || row.created_at),
+  };
+}
+
+export function mapResellerCreditOrderRow(row: Record<string, unknown>): ResellerCreditOrder {
+  const rawStatus = String(row.status || 'pending');
+  const status: ResellerCreditOrderStatus =
+    rawStatus === 'approved' ||
+    rawStatus === 'rejected' ||
+    rawStatus === 'cancelled' ||
+    rawStatus === 'expired'
+      ? rawStatus
+      : 'pending';
+  return {
+    id: String(row.id),
+    reseller_id: String(row.reseller_id),
+    package_id: String(row.package_id),
+    package_name: row.package_name ? String(row.package_name) : null,
+    credits_amount: Math.max(0, Math.trunc(Number(row.credits_amount ?? 0))),
+    amount_brl: Number(Number(row.amount_brl ?? 0).toFixed(2)),
+    mp_payment_id: row.mp_payment_id ? String(row.mp_payment_id) : null,
+    status,
+    qr_code: String(row.qr_code || ''),
+    qr_code_base64: String(row.qr_code_base64 || ''),
+    created_at: String(row.created_at),
+    approved_at: row.approved_at ? String(row.approved_at) : null,
   };
 }
 

@@ -13,6 +13,7 @@ import {
   verifyInvoiceByExternalReference,
   verifyMercadoPagoWebhookSignature,
 } from '../services/mercadoPagoService.js';
+import { settleResellerCreditPayment } from '../services/resellerCreditOrders.js';
 import { subscriptionStore } from '../services/subscriptionStore.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { isValidEntityId, isValidMpResourceId, safeLogError, safeLogInfo, safeLogWarn } from '../utils/safeLog.js';
@@ -533,6 +534,26 @@ mercadoPagoRouter.post(
     }
 
     try {
+      if (topic.toLowerCase() === 'payment') {
+        const resellerResult = await settleResellerCreditPayment(resourceId);
+        if (resellerResult.handled) {
+          safeLogInfo('MP_RESELLER_WEBHOOK_ACK', 'Webhook PIX de revendedor processado (rota legado).', {
+            paymentId: resourceId,
+            orderId: resellerResult.order.id,
+            status: resellerResult.order.status,
+            newlyApproved: resellerResult.newlyApproved,
+          });
+          res.status(200).json({
+            ok: true,
+            type: 'reseller_credit',
+            order_id: resellerResult.order.id,
+            status: resellerResult.order.status,
+            newlyApproved: resellerResult.newlyApproved,
+          });
+          return;
+        }
+      }
+
       const result = await processMercadoPagoResource({ topic, resourceId, action });
       safeLogInfo('MP_WEBHOOK_ACK', 'Webhook Mercado Pago processado.', {
         topic,

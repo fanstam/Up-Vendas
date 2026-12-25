@@ -1,13 +1,17 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  AlertCircle,
   CalendarPlus,
   Check,
+  CheckCircle2,
+  Clock,
   Coins,
   Copy,
   Handshake,
   LogOut,
   Moon,
   Package,
+  QrCode,
   RefreshCw,
   Save,
   Sparkles,
@@ -21,11 +25,13 @@ import {
   type BusinessSegment,
   RESELLER_BILLING_MODE_LABELS,
   RESELLER_COMMISSION_STATUS_LABELS,
+  RESELLER_CREDIT_ORDER_STATUS_LABELS,
   RESELLER_CREDIT_PLANS,
   RESELLER_CREDIT_TX_TYPE_LABELS,
   RESELLER_STATUS_LABELS,
   type Reseller,
   type ResellerCommission,
+  type ResellerCreditOrder,
   type ResellerCreditPackage,
   type ResellerCreditPlanDef,
   type ResellerCreditPlanSlug,
@@ -139,6 +145,14 @@ export const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
   const [renewing, setRenewing] = useState(false);
   const [renewError, setRenewError] = useState('');
 
+  // PIX Checkout Modal & Polling
+  const [pixModalOpen, setPixModalOpen] = useState(false);
+  const [pixCreatingPkgId, setPixCreatingPkgId] = useState<string | null>(null);
+  const [pixOrder, setPixOrder] = useState<ResellerCreditOrder | null>(null);
+  const [pixCheckoutError, setPixCheckoutError] = useState('');
+  const [copiedPixPayload, setCopiedPixPayload] = useState(false);
+  const [checkingPixStatus, setCheckingPixStatus] = useState(false);
+
   const loadDashboard = useCallback(async () => {
     setLoading(true);
     setError('');
@@ -215,6 +229,94 @@ export const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
       );
     } finally {
       setSavingPix(false);
+    }
+  }
+
+  const checkPixOrderStatus = useCallback(
+    async (orderId: string, silent = false) => {
+      if (!silent) setCheckingPixStatus(true);
+      try {
+        const res = await apiFetch<{
+          order: ResellerCreditOrder;
+          credit_balance: number;
+          newly_approved: boolean;
+          transaction?: ResellerCreditTransaction;
+        }>(`/api/reseller/credits/orders/${encodeURIComponent(orderId)}`);
+
+        setPixOrder(res.order);
+
+        if (res.order.status === 'approved') {
+          setData((prev) => {
+            if (!prev) return prev;
+            const nextTxs =
+              res.transaction && !prev.credit_transactions.some((t) => t.id === res.transaction!.id)
+                ? [res.transaction, ...prev.credit_transactions]
+                : prev.credit_transactions;
+            return {
+              ...prev,
+              reseller: { ...prev.reseller, credit_balance: res.credit_balance },
+              summary: { ...prev.summary, credit_balance: res.credit_balance },
+              credit_transactions: nextTxs,
+            };
+          });
+          if (res.newly_approved || !res.transaction) {
+            void loadDashboard();
+          }
+          setNotice(
+            `Pagamento PIX aprovado! +${res.order.credits_amount} créditos adicionados à sua carteira.`
+          );
+        }
+      } catch {
+        // Non-fatal during background polling
+      } finally {
+        if (!silent) setCheckingPixStatus(false);
+      }
+    },
+    [loadDashboard]
+  );
+
+  useEffect(() => {
+    if (!pixModalOpen || !pixOrder?.id || pixOrder.status !== 'pending') return;
+    const interval = window.setInterval(() => {
+      void checkPixOrderStatus(pixOrder.id, true);
+    }, 4000);
+    return () => window.clearInterval(interval);
+  }, [pixModalOpen, pixOrder?.id, pixOrder?.status, checkPixOrderStatus]);
+
+  async function handleBuyWithPix(pkg: ResellerCreditPackage) {
+    setPixModalOpen(true);
+    setPixCreatingPkgId(pkg.id);
+    setPixCheckoutError('');
+    setPixOrder(null);
+    setCopiedPixPayload(false);
+    try {
+      const res = await apiFetch<{
+        order_id: string;
+        order: ResellerCreditOrder;
+      }>('/api/reseller/credits/checkout', {
+        method: 'POST',
+        body: JSON.stringify({ package_id: pkg.id }),
+      });
+      setPixOrder(res.order);
+    } catch (err) {
+      setPixCheckoutError(
+        err instanceof ApiError || err instanceof Error
+          ? err.message
+          : 'Não foi possível gerar a cobrança PIX agora.'
+      );
+    } finally {
+      setPixCreatingPkgId(null);
+    }
+  }
+
+  async function handleCopyPixPayload(code: string) {
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedPixPayload(true);
+      setTimeout(() => setCopiedPixPayload(false), 2000);
+    } catch {
+      // Clipboard blocked in restricted browser contexts
     }
   }
 
@@ -463,10 +565,10 @@ export const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
             <div>
               <h2 className="text-sm font-extrabold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                 <Package className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
-                <span>Pacotes de Recarga (Referência)</span>
+                <span>Pacotes de Recarga</span>
               </h2>
               <p className="text-xs font-medium text-slate-700 dark:text-slate-300 mt-0.5">
-                Solicite a recarga do pacote desejado ao administrador Master.
+                Recarregue automaticamente via PIX (Mercado Pago) ou solicite recarga manual ao Master.
               </p>
             </div>
             {creditPackages.length === 0 ? (
@@ -477,10 +579,11 @@ export const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 {creditPackages.map((pkg) => {
                   const unitCost = pkg.credits > 0 ? pkg.price_brl / pkg.credits : 0;
+                  const isBusy = pixCreatingPkgId === pkg.id;
                   return (
                     <div
                       key={pkg.id}
-                      className="p-3.5 rounded-xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/50 dark:bg-emerald-950/20 flex flex-col justify-between gap-2"
+                      className="p-3.5 rounded-xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/50 dark:bg-emerald-950/20 flex flex-col justify-between gap-2.5"
                     >
                       <div>
                         <div className="text-xs font-extrabold text-slate-900 dark:text-slate-100">
@@ -490,13 +593,24 @@ export const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
                           {pkg.credits} cr
                         </div>
                       </div>
-                      <div className="pt-2 border-t border-emerald-200/80 dark:border-emerald-800/60">
-                        <div className="font-mono text-sm font-extrabold text-slate-900 dark:text-slate-100">
-                          {formatBRL(pkg.price_brl)}
+                      <div className="pt-2 border-t border-emerald-200/80 dark:border-emerald-800/60 space-y-2">
+                        <div>
+                          <div className="font-mono text-sm font-extrabold text-slate-900 dark:text-slate-100">
+                            {formatBRL(pkg.price_brl)}
+                          </div>
+                          <div className="text-[11px] font-medium text-slate-700 dark:text-slate-300">
+                            {formatBRL(unitCost)} / crédito
+                          </div>
                         </div>
-                        <div className="text-[11px] font-medium text-slate-700 dark:text-slate-300">
-                          {formatBRL(unitCost)} / crédito
-                        </div>
+                        <button
+                          type="button"
+                          disabled={Boolean(pixCreatingPkgId)}
+                          onClick={() => void handleBuyWithPix(pkg)}
+                          className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold cursor-pointer transition-colors"
+                        >
+                          <QrCode className="w-3.5 h-3.5 shrink-0" />
+                          <span>{isBusy ? 'Gerando...' : 'Comprar com PIX'}</span>
+                        </button>
                       </div>
                     </div>
                   );
@@ -1023,6 +1137,145 @@ export const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
             </div>
           </div>
         )}
+      </ModalDialog>
+
+      {/* PIX Recharge Payment Modal */}
+      <ModalDialog
+        open={pixModalOpen}
+        onClose={() => {
+          setPixModalOpen(false);
+          setPixCheckoutError('');
+        }}
+        title="Recarga de Créditos via PIX"
+        subtitle={
+          pixOrder
+            ? `${pixOrder.package_name || 'Pacote'} · +${pixOrder.credits_amount} créditos · ${formatBRL(pixOrder.amount_brl)}`
+            : 'Gerando cobrança segura no Mercado Pago'
+        }
+        size="md"
+      >
+        <div className="space-y-4">
+          {pixCreatingPkgId && !pixOrder && !pixCheckoutError && (
+            <div className="py-10 flex flex-col items-center justify-center gap-3 text-slate-700 dark:text-slate-300">
+              <RefreshCw className="w-7 h-7 animate-spin text-emerald-600 dark:text-emerald-400" />
+              <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                Gerando QR Code PIX...
+              </p>
+              <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                Aguarde alguns instantes enquanto criamos sua cobrança.
+              </p>
+            </div>
+          )}
+
+          {pixCheckoutError && (
+            <div
+              role="alert"
+              className="p-3.5 rounded-xl border border-red-300 dark:border-red-900 bg-red-50 dark:bg-red-950/30 text-sm font-medium text-red-800 dark:text-red-200 flex items-start gap-2.5"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{pixCheckoutError}</span>
+            </div>
+          )}
+
+          {pixOrder && pixOrder.status === 'approved' && (
+            <div className="py-4 px-4 rounded-xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30 text-center space-y-2.5">
+              <div className="w-12 h-12 rounded-full bg-emerald-600 text-white flex items-center justify-center mx-auto">
+                <CheckCircle2 className="w-7 h-7" />
+              </div>
+              <h3 className="text-base font-extrabold text-emerald-900 dark:text-emerald-200">
+                Pagamento aprovado!
+              </h3>
+              <p className="text-sm font-medium text-slate-800 dark:text-emerald-100">
+                +{pixOrder.credits_amount} créditos foram adicionados à sua carteira automaticamente.
+              </p>
+              <div className="pt-1 font-mono text-xs font-bold text-slate-700 dark:text-slate-300">
+                Saldo atual: {creditBalance} crédito{creditBalance === 1 ? '' : 's'}
+              </div>
+            </div>
+          )}
+
+          {pixOrder &&
+            pixOrder.status !== 'pending' &&
+            pixOrder.status !== 'approved' && (
+              <div className="p-4 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 text-center space-y-1.5">
+                <AlertCircle className="w-6 h-6 text-amber-700 dark:text-amber-400 mx-auto" />
+                <div className="text-sm font-extrabold text-amber-900 dark:text-amber-200">
+                  Pedido {RESELLER_CREDIT_ORDER_STATUS_LABELS[pixOrder.status].toLowerCase()}
+                </div>
+                <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Feche esta janela e gere um novo PIX para tentar novamente.
+                </p>
+              </div>
+            )}
+
+          {pixOrder && pixOrder.status === 'pending' && (
+            <>
+              <div className="flex items-center justify-center gap-2 py-2 px-3 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/70 text-xs font-bold text-amber-900 dark:text-amber-200">
+                <Clock className="w-3.5 h-3.5 animate-pulse shrink-0" />
+                <span>Aguardando confirmação automática do pagamento PIX...</span>
+              </div>
+
+              {pixOrder.qr_code_base64 && (
+                <div className="flex justify-center">
+                  <div className="p-3 rounded-xl bg-white border border-slate-300 shadow-xs">
+                    <img
+                      src={`data:image/png;base64,${pixOrder.qr_code_base64}`}
+                      alt="QR Code PIX para recarga de créditos"
+                      className="w-52 h-52 object-contain"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  Código PIX Copia e Cola
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    readOnly
+                    value={pixOrder.qr_code}
+                    className="flex-1 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-950 font-mono text-xs text-slate-900 dark:text-slate-100"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyPixPayload(pixOrder.qr_code)}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+                  >
+                    {copiedPixPayload ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copiedPixPayload ? 'Copiado!' : 'Copiar código PIX'}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between text-[11px] font-medium text-slate-700 dark:text-slate-300 pt-1">
+                <span>Pedido: <span className="font-mono font-bold">{pixOrder.id}</span></span>
+                <button
+                  type="button"
+                  disabled={checkingPixStatus}
+                  onClick={() => void checkPixOrderStatus(pixOrder.id, false)}
+                  className="inline-flex items-center gap-1 font-bold text-teal-800 dark:text-teal-300 hover:underline cursor-pointer disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-3 h-3 ${checkingPixStatus ? 'animate-spin' : ''}`} />
+                  <span>{checkingPixStatus ? 'Verificando...' : 'Verificar agora'}</span>
+                </button>
+              </div>
+            </>
+          )}
+
+          <div className="flex justify-end pt-3 border-t border-slate-200 dark:border-slate-700/80">
+            <button
+              type="button"
+              onClick={() => {
+                setPixModalOpen(false);
+                setPixCheckoutError('');
+              }}
+              className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              {pixOrder?.status === 'approved' ? 'Concluir' : 'Fechar'}
+            </button>
+          </div>
+        </div>
       </ModalDialog>
     </div>
   );

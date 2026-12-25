@@ -7,12 +7,23 @@ import {
   ensureResellerCreditsSchema,
   logAudit,
   mapResellerCommissionRow,
+  mapResellerCreditOrderRow,
   mapResellerCreditPackageRow,
   mapResellerCreditTransactionRow,
   mapResellerRow,
 } from '../db.js';
+import { createRateLimiter } from '../middleware/security.js';
+import { createResellerPixPayment, MercadoPagoError } from '../services/mercadoPagoService.js';
+import { settleResellerCreditPayment } from '../services/resellerCreditOrders.js';
 import { RESELLER_CREDIT_PLANS, resolveResellerCreditPlan } from '../../src/types/pos.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { safeLogError, safeLogWarn } from '../utils/safeLog.js';
+
+const pixCheckoutLimiter = createRateLimiter({
+  name: 'reseller_pix_checkout',
+  windowMs: 60_000,
+  maxRequests: 15,
+});
 
 export const resellerRouter = Router();
 resellerRouter.use(requireAuth, requireReseller);
@@ -301,5 +312,173 @@ resellerRouter.post(
       }
       throw err;
     }
+  })
+);
+
+resellerRouter.post(
+  '/credits/checkout',
+  pixCheckoutLimiter,
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const reseller = req.reseller!;
+    const packageId = typeof req.body?.package_id === 'string' ? req.body.package_id.trim() : '';
+    if (!packageId) {
+      res.status(400).json({ error: 'Selecione um pacote de créditos válido.' });
+      return;
+    }
+
+    await ensureResellerCreditsSchema();
+
+    const pkgRow = await db.get<Record<string, unknown>>(
+      'SELECT * FROM reseller_credit_packages WHERE id = ? AND active = 1',
+      packageId
+    );
+    if (!pkgRow) {
+      res.status(404).json({ error: 'Pacote de créditos não encontrado ou inativo.' });
+      return;
+    }
+
+    const pkg = mapResellerCreditPackageRow(pkgRow);
+    if (pkg.credits < 1 || pkg.price_brl <= 0) {
+      res.status(400).json({ error: 'Este pacote não está disponível para compra automática via PIX.' });
+      return;
+    }
+
+    const orderId = `rcord_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+    const nowIso = new Date().toISOString();
+
+    await db.run(
+      `INSERT INTO reseller_credit_orders (
+         id, reseller_id, package_id, credits_amount, amount_brl,
+         mp_payment_id, status, qr_code, qr_code_base64, created_at, approved_at
+       ) VALUES (?, ?, ?, ?, ?, NULL, 'pending', '', '', ?, NULL)`,
+      orderId,
+      reseller.id,
+      pkg.id,
+      pkg.credits,
+      pkg.price_brl,
+      nowIso
+    );
+
+    try {
+      const mpPix = await createResellerPixPayment({
+        orderId,
+        resellerId: reseller.id,
+        resellerName: reseller.name,
+        resellerEmail: reseller.email,
+        packageId: pkg.id,
+        packageName: pkg.name,
+        creditsAmount: pkg.credits,
+        amountBrl: pkg.price_brl,
+        req,
+      });
+
+      await db.run(
+        `UPDATE reseller_credit_orders
+         SET mp_payment_id = ?, qr_code = ?, qr_code_base64 = ?
+         WHERE id = ?`,
+        mpPix.mpPaymentId,
+        mpPix.qrCode,
+        mpPix.qrCodeBase64,
+        orderId
+      );
+
+      const savedRow = await db.get<Record<string, unknown>>(
+        `SELECT o.*, p.name as package_name
+         FROM reseller_credit_orders o
+         LEFT JOIN reseller_credit_packages p ON o.package_id = p.id
+         WHERE o.id = ? AND o.reseller_id = ?`,
+        orderId,
+        reseller.id
+      );
+      const order = mapResellerCreditOrderRow(savedRow!);
+
+      res.status(201).json({
+        order_id: order.id,
+        status: order.status,
+        credits_amount: order.credits_amount,
+        amount_brl: order.amount_brl,
+        package_name: pkg.name,
+        mp_payment_id: order.mp_payment_id,
+        qr_code: order.qr_code,
+        qr_code_base64: order.qr_code_base64,
+        order,
+      });
+    } catch (err) {
+      await db.run(
+        `UPDATE reseller_credit_orders SET status = 'cancelled' WHERE id = ? AND status = 'pending'`,
+        orderId
+      );
+      if (err instanceof MercadoPagoError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      safeLogError('RESELLER_PIX_CHECKOUT_ERROR', err, { orderId, resellerId: reseller.id });
+      res.status(502).json({ error: 'Não foi possível gerar a cobrança PIX no Mercado Pago.' });
+    }
+  })
+);
+
+resellerRouter.get(
+  '/credits/orders/:id',
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const reseller = req.reseller!;
+    const orderId = typeof req.params?.id === 'string' ? req.params.id.trim() : '';
+    if (!orderId) {
+      res.status(400).json({ error: 'Identificador do pedido inválido.' });
+      return;
+    }
+
+    await ensureResellerCreditsSchema();
+
+    const row = await db.get<Record<string, unknown>>(
+      `SELECT o.*, p.name as package_name
+       FROM reseller_credit_orders o
+       LEFT JOIN reseller_credit_packages p ON o.package_id = p.id
+       WHERE o.id = ? AND o.reseller_id = ?`,
+      orderId,
+      reseller.id
+    );
+    if (!row) {
+      res.status(404).json({ error: 'Pedido de créditos não encontrado.' });
+      return;
+    }
+
+    let order = mapResellerCreditOrderRow(row);
+    let creditBalance = reseller.credit_balance;
+    let newlyApproved = false;
+    let transaction: ReturnType<typeof mapResellerCreditTransactionRow> | undefined;
+
+    // Best-effort sync with Mercado Pago while pending (helps when webhook is delayed or in local dev)
+    if (order.status === 'pending' && order.mp_payment_id) {
+      try {
+        const settled = await settleResellerCreditPayment(order.mp_payment_id);
+        if (settled.handled) {
+          order = settled.order;
+          creditBalance = settled.creditBalance;
+          newlyApproved = settled.newlyApproved;
+          transaction = settled.transaction;
+        }
+      } catch (err) {
+        safeLogWarn('RESELLER_ORDER_SYNC_WARN', 'Não foi possível sincronizar status PIX agora; mantendo status atual.', {
+          orderId: order.id,
+          reason: err instanceof Error ? err.message : String(err),
+        });
+      }
+    } else {
+      const fresh = await db.get<{ credit_balance: number }>(
+        'SELECT credit_balance FROM resellers WHERE id = ?',
+        reseller.id
+      );
+      if (fresh) {
+        creditBalance = Math.max(0, Math.trunc(Number(fresh.credit_balance ?? 0)));
+      }
+    }
+
+    res.json({
+      order,
+      credit_balance: creditBalance,
+      newly_approved: newlyApproved,
+      ...(transaction ? { transaction } : {}),
+    });
   })
 );

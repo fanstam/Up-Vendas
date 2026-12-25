@@ -6,6 +6,7 @@ import { companyRouter } from './routes/companyRoutes.js';
 import { masterRouter } from './routes/masterRoutes.js';
 import { mercadoPagoRouter } from './routes/mercadoPagoRoutes.js';
 import { resellerRouter } from './routes/resellerRoutes.js';
+import { webhooksRouter } from './routes/webhookRoutes.js';
 import { asyncHandler } from './utils/asyncHandler.js';
 import { safeLogError } from './utils/safeLog.js';
 
@@ -75,6 +76,7 @@ export function createApiApp(): Express {
   app.use('/api/master', masterRouter);
   app.use('/api/company', companyRouter);
   app.use('/api/mercadopago', mercadoPagoRouter);
+  app.use('/api/webhooks', webhooksRouter);
   app.use('/api/reseller', resellerRouter);
 
   app.use('/api', (_req, res) => {

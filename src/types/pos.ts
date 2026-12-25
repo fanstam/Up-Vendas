@@ -548,6 +548,31 @@ export interface ResellerCreditTransaction {
   created_at: string;
 }
 
+export type ResellerCreditOrderStatus = 'pending' | 'approved' | 'rejected' | 'cancelled' | 'expired';
+
+export interface ResellerCreditOrder {
+  id: string;
+  reseller_id: string;
+  package_id: string;
+  package_name?: string | null;
+  credits_amount: number;
+  amount_brl: number;
+  mp_payment_id: string | null;
+  status: ResellerCreditOrderStatus;
+  qr_code: string;
+  qr_code_base64: string;
+  created_at: string;
+  approved_at: string | null;
+}
+
+export const RESELLER_CREDIT_ORDER_STATUS_LABELS: Record<ResellerCreditOrderStatus, string> = {
+  pending: 'Aguardando pagamento',
+  approved: 'Aprovado',
+  rejected: 'Recusado',
+  cancelled: 'Cancelado',
+  expired: 'Expirado',
+};
+
 export interface Reseller {
   id: string;
   name: string;

@@ -58,7 +58,10 @@ function getRawAccessToken(): string {
 }
 
 function getWebhookSecret(): string {
-  return sanitizeMpEnvValue(process.env.MP_WEBHOOK_SECRET, ['MP_WEBHOOK_SECRET']);
+  return sanitizeMpEnvValue(
+    process.env.MERCADOPAGO_WEBHOOK_SECRET || process.env.MP_WEBHOOK_SECRET,
+    ['MERCADOPAGO_WEBHOOK_SECRET', 'MP_WEBHOOK_SECRET']
+  );
 }
 
 function getAccessToken(): string {
@@ -948,4 +951,112 @@ export async function verifyInvoiceByExternalReference(externalReference: string
     action: 'manual_search_verify',
   });
   return { found: true, result };
+}
+
+export interface ResellerMpPaymentInfo {
+  id: string;
+  status: string;
+  transaction_amount: number;
+  external_reference: string;
+  metadata: Record<string, unknown>;
+}
+
+export async function fetchMercadoPagoPayment(paymentId: string): Promise<ResellerMpPaymentInfo> {
+  if (!isValidMpResourceId(paymentId)) {
+    throw new MercadoPagoError('Identificador de pagamento do Mercado Pago inválido.', 400);
+  }
+  const payment = await mpRequest<MpPaymentPayload & { metadata?: Record<string, unknown> }>(
+    `/v1/payments/${encodeURIComponent(paymentId)}`
+  );
+  return {
+    id: String(payment.id || paymentId),
+    status: String(payment.status || '').toLowerCase(),
+    transaction_amount: Number(payment.transaction_amount ?? 0),
+    external_reference: String(payment.external_reference || ''),
+    metadata:
+      payment.metadata && typeof payment.metadata === 'object'
+        ? (payment.metadata as Record<string, unknown>)
+        : {},
+  };
+}
+
+export async function createResellerPixPayment(params: {
+  orderId: string;
+  resellerId: string;
+  resellerName: string;
+  resellerEmail: string;
+  packageId: string;
+  packageName: string;
+  creditsAmount: number;
+  amountBrl: number;
+  req?: Request;
+}): Promise<{
+  mpPaymentId: string;
+  status: string;
+  qrCode: string;
+  qrCodeBase64: string;
+}> {
+  const safeEmail = isValidEmail(params.resellerEmail)
+    ? params.resellerEmail.trim().toLowerCase()
+    : 'revendedor@upvendasapp.com.br';
+  const nameParts = params.resellerName.trim().split(/\s+/).filter(Boolean);
+  const firstName = (nameParts[0] || 'Parceiro').slice(0, 60);
+  const lastName = (nameParts.slice(1).join(' ') || 'Revendedor').slice(0, 60);
+  const appUrl = getAppUrl(params.req);
+  const webhookUrl = appendSourceNewsWebhooks(`${appUrl}/api/webhooks/mercadopago`);
+  const expirationDate = new Date(Date.now() + 30 * 60_000).toISOString();
+
+  const body: Record<string, unknown> = {
+    transaction_amount: Number(params.amountBrl.toFixed(2)),
+    description: `Up Vendas Créditos · ${params.packageName} (${params.creditsAmount} cr)`,
+    payment_method_id: 'pix',
+    external_reference: `reseller_credit|${params.orderId}|${params.resellerId}|${params.packageId}`,
+    date_of_expiration: expirationDate,
+    metadata: {
+      order_type: 'reseller_credit',
+      order_id: params.orderId,
+      reseller_id: params.resellerId,
+      package_id: params.packageId,
+      credits_amount: params.creditsAmount,
+    },
+    payer: {
+      email: safeEmail,
+      first_name: firstName,
+      last_name: lastName,
+    },
+  };
+
+  if (isPublicHttpsUrl(appUrl)) {
+    body.notification_url = webhookUrl;
+  }
+
+  const payment = await mpRequest<MpPaymentPayload>('/v1/payments', {
+    method: 'POST',
+    headers: {
+      'X-Idempotency-Key': params.orderId,
+    },
+    body: JSON.stringify(body),
+  });
+
+  if (!payment.id) {
+    throw new MercadoPagoError('Mercado Pago não retornou identificador do pagamento PIX.', 502);
+  }
+
+  const { qrCode, qrCodeBase64 } = await extractPixData(payment);
+  if (!qrCode) {
+    throw new MercadoPagoError('Mercado Pago não retornou o código PIX Copia e Cola.', 502);
+  }
+
+  safeLogInfo('MP_RESELLER_PIX_CREATED', 'Cobrança PIX criada para recarga de revendedor.', {
+    orderId: params.orderId,
+    resellerId: params.resellerId,
+    paymentId: String(payment.id),
+  });
+
+  return {
+    mpPaymentId: String(payment.id),
+    status: String(payment.status || 'pending').toLowerCase(),
+    qrCode,
+    qrCodeBase64,
+  };
 }
