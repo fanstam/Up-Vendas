@@ -33,9 +33,10 @@ import { UNLIMITED_PLAN_LIMIT } from '../src/lib/planLimits.js';
 import { hashPassword, hasEnvSessionSecret, setPersistedSessionSecret } from './auth.js';
 import { safeLogInfo, safeLogWarn } from './utils/safeLog.js';
 
-const CURRENT_SCHEMA_VERSION = 10;
+const CURRENT_SCHEMA_VERSION = 11;
 let companyLogoColumnReady = false;
 let companyInternalNotesColumnReady = false;
+let companyPlanOrdersSchemaReady = false;
 let companyResellerColumnReady = false;
 let resellerCreditsSchemaReady = false;
 
@@ -1035,6 +1036,7 @@ export async function initSchema(): Promise<void> {
     await ensureOperationalColumns();
     await ensureCompanyResellerColumn();
     await ensureResellerCreditsSchema();
+    await ensureCompanyPlanOrdersSchema();
     await seedInitialData();
     await ensurePlanCatalogV4();
     await ensurePersistedSessionSecret();
@@ -1163,8 +1165,33 @@ export async function ensureResellerCreditsSchema(): Promise<void> {
       );
     }
   }
-
   resellerCreditsSchemaReady = true;
+}
+
+export async function ensureCompanyPlanOrdersSchema(): Promise<void> {
+  if (companyPlanOrdersSchemaReady) return;
+  await db.exec(`
+    CREATE TABLE IF NOT EXISTS company_plan_orders (
+      id TEXT PRIMARY KEY,
+      company_id TEXT NOT NULL,
+      plan_id TEXT NOT NULL,
+      action TEXT NOT NULL DEFAULT 'subscribe',
+      amount_brl REAL NOT NULL,
+      mp_payment_id TEXT,
+      status TEXT NOT NULL DEFAULT 'pending',
+      qr_code TEXT NOT NULL DEFAULT '',
+      qr_code_base64 TEXT NOT NULL DEFAULT '',
+      expires_at TEXT,
+      created_at TEXT NOT NULL,
+      approved_at TEXT,
+      FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE,
+      FOREIGN KEY (plan_id) REFERENCES plans(id) ON DELETE RESTRICT
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_company_plan_orders_mp_payment ON company_plan_orders(mp_payment_id) WHERE mp_payment_id IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_company_plan_orders_company ON company_plan_orders(company_id, created_at DESC);
+  `);
+  companyPlanOrdersSchemaReady = true;
 }
 
 async function ensureOperationalColumns(): Promise<void> {
@@ -2032,6 +2059,35 @@ export function mapResellerCreditOrderRow(row: Record<string, unknown>): Reselle
     status,
     qr_code: String(row.qr_code || ''),
     qr_code_base64: String(row.qr_code_base64 || ''),
+    created_at: String(row.created_at),
+    approved_at: row.approved_at ? String(row.approved_at) : null,
+  };
+}
+
+export function mapCompanyPlanOrderRow(row: Record<string, unknown>): import('../src/types/pos.js').CompanyPlanOrder {
+  const rawStatus = String(row.status || 'pending');
+  const status: import('../src/types/pos.js').CompanyPlanOrderStatus =
+    rawStatus === 'approved' ||
+    rawStatus === 'rejected' ||
+    rawStatus === 'cancelled' ||
+    rawStatus === 'expired'
+      ? rawStatus
+      : 'pending';
+  const rawAction = String(row.action || 'subscribe');
+  const action: import('../src/types/pos.js').CompanyPlanOrderAction =
+    rawAction === 'renew' ? 'renew' : 'subscribe';
+  return {
+    id: String(row.id),
+    company_id: String(row.company_id),
+    plan_id: String(row.plan_id),
+    plan_name: row.plan_name ? String(row.plan_name) : null,
+    action,
+    amount_brl: Number(Number(row.amount_brl ?? 0).toFixed(2)),
+    mp_payment_id: row.mp_payment_id ? String(row.mp_payment_id) : null,
+    status,
+    qr_code: String(row.qr_code || ''),
+    qr_code_base64: String(row.qr_code_base64 || ''),
+    expires_at: row.expires_at ? String(row.expires_at) : null,
     created_at: String(row.created_at),
     approved_at: row.approved_at ? String(row.approved_at) : null,
   };

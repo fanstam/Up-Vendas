@@ -9,6 +9,7 @@ import {
   ExternalLink,
   FileText,
   Loader2,
+  QrCode,
   RefreshCw,
   ShieldCheck,
   Sparkles,
@@ -26,8 +27,17 @@ import {
 } from '../../lib/planLimits';
 import { listFaturasFirestore } from '../../services/firebase';
 import type { FaturaEmpresaDoc } from '../../services/firebase/types';
-import type { Company, FeatureFlags, MpReturnContext, Plan, SubscriptionInvoice, SubscriptionStatus } from '../../types/pos';
+import type {
+  Company,
+  CompanyPlanOrder,
+  FeatureFlags,
+  MpReturnContext,
+  Plan,
+  SubscriptionInvoice,
+  SubscriptionStatus,
+} from '../../types/pos';
 import { LegalPoliciesModal } from '../LegalPoliciesModal';
+import { CompanyPlanPixModal, type CompanySubscriptionUpdatePayload } from './CompanyPlanPixModal';
 
 interface SubscriptionViewProps {
   company: Company;
@@ -129,6 +139,9 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
   const [activeInvoice, setActiveInvoice] = useState<SubscriptionInvoice | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const [credentialStatus, setCredentialStatus] = useState<CredentialStatus | null>(null);
+  const [pixModalOpen, setPixModalOpen] = useState(false);
+  const [pixOrder, setPixOrder] = useState<CompanyPlanOrder | null>(null);
+  const [pixCheckoutError, setPixCheckoutError] = useState('');
 
   const [firestoreInvoices, setFirestoreInvoices] = useState<FaturaEmpresaDoc[]>([]);
   const [firestoreLoading, setFirestoreLoading] = useState(false);
@@ -283,39 +296,65 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
 
   const safeCheckoutUrl = sanitizeExternalUrl(activeInvoice?.checkout_url);
 
-  async function handleGenerateCheckout(plan: Plan) {
+  async function handleGeneratePixCheckout(plan: Plan) {
     if (creatingPlanId) return;
     const currentPlanId = (currentCompany?.plan_id || company.plan_id || '').trim();
-    const operationType: 'renewal' | 'upgrade' = plan.id === currentPlanId ? 'renewal' : 'upgrade';
+    const action: 'subscribe' | 'renew' = plan.id === currentPlanId ? 'renew' : 'subscribe';
     setCreatingPlanId(plan.id);
+    setPixOrder(null);
+    setPixCheckoutError('');
+    setPixModalOpen(true);
     setError('');
     setNotice('');
     try {
       const res = await apiFetch<{
-        checkoutUrl?: string | null;
-        init_point?: string | null;
-        invoice?: SubscriptionInvoice;
-      }>('/api/mercadopago/create-checkout', {
+        order: CompanyPlanOrder;
+      }>('/api/company/plan/checkout', {
         method: 'POST',
         body: JSON.stringify({
-          companyId: company.id,
-          planId: plan.id,
-          billingType: 'checkout',
-          operationType,
+          plan_id: plan.id,
+          action,
         }),
       });
-
-      const redirectUrl = sanitizeExternalUrl(res.checkoutUrl || res.init_point || res.invoice?.checkout_url);
-      if (!redirectUrl) {
-        throw new Error('O Mercado Pago não retornou a URL de checkout. Tente novamente.');
-      }
-
-      window.location.href = redirectUrl;
+      setPixOrder(res.order);
     } catch (err) {
+      setPixCheckoutError(
+        err instanceof ApiError || err instanceof Error
+          ? err.message
+          : 'Não foi possível gerar o QR Code PIX no Mercado Pago.'
+      );
+    } finally {
       setCreatingPlanId(null);
-      setError(err instanceof ApiError || err instanceof Error ? err.message : 'Não foi possível abrir o checkout no Mercado Pago.');
-      setTimeout(() => scrollToElement(feedbackRef.current), 60);
     }
+  }
+
+  function handlePixApproved(payload: {
+    order: CompanyPlanOrder;
+    company?: CompanySubscriptionUpdatePayload;
+    newlyApproved: boolean;
+  }) {
+    if (payload.company) {
+      const latest = companyRef.current;
+      onCompanyUpdatedRef.current({
+        ...latest,
+        plan_id: payload.company.plan_id,
+        plan_name: payload.company.plan_name,
+        subscription_status: payload.company.subscription_status,
+        subscription_expires_at: payload.company.subscription_expires_at,
+        max_users: payload.company.max_users,
+        max_products: payload.company.max_products,
+        max_monthly_sales: payload.company.max_monthly_sales ?? latest.max_monthly_sales,
+        features: payload.company.features ?? latest.features,
+        subscription_synced_at: payload.company.subscription_synced_at,
+      });
+    }
+    setNoticeTone('success');
+    setNotice(
+      payload.newlyApproved
+        ? `Pagamento PIX aprovado! Seu plano ${payload.order.plan_name || ''} está ativo por +30 dias.`
+        : `Pagamento PIX confirmado! Sua assinatura do plano ${payload.order.plan_name || ''} está ativa.`
+    );
+    void loadSubscription({ preserveMessages: true });
   }
 
   const handleVerifyInvoice = useCallback(
@@ -546,6 +585,19 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
         onClose={() => setLegalModalOpen(false)}
       />
 
+      <CompanyPlanPixModal
+        open={pixModalOpen}
+        loading={Boolean(creatingPlanId)}
+        error={pixCheckoutError}
+        order={pixOrder}
+        onClose={() => {
+          setPixModalOpen(false);
+          setPixCheckoutError('');
+        }}
+        onOrderUpdated={setPixOrder}
+        onApproved={handlePixApproved}
+      />
+
       {cancelModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55">
           <div className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 shadow-lg">
@@ -632,7 +684,7 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
             Assinatura, Planos e Faturas
           </h1>
           <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400">
-            Gerencie seu plano mensal no Up Vendas, pague com segurança via Checkout Mercado Pago (Pix, Cartão de Crédito/Débito ou Boleto Bancário) e acompanhe suas faturas.
+            Gerencie seu plano mensal no Up Vendas, pague na hora via PIX (Mercado Pago) com QR Code automático e acompanhe suas faturas.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 self-start">
@@ -664,7 +716,7 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
           <div className="flex items-start gap-2.5">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             <div>
-              <strong>Assinatura inadimplente:</strong> sua última cobrança não foi compensada ou o ciclo venceu. Regularize gerando uma nova cobrança no Checkout MP para restaurar +30 dias sem perder os dados da loja.
+              <strong>Assinatura inadimplente:</strong> sua última cobrança não foi compensada ou o ciclo venceu. Regularize gerando um PIX na hora abaixo para restaurar +30 dias sem perder os dados da loja.
             </div>
           </div>
           <button
@@ -750,7 +802,7 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
                 </span>
               </div>
               <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400 mt-1">
-                Empresa: <strong className="text-[#0F172A] dark:text-slate-200">{company.trade_name}</strong> · Integração protegida via Checkout Mercado Pago
+                Empresa: <strong className="text-[#0F172A] dark:text-slate-200">{company.trade_name}</strong> · Pagamento instantâneo via PIX (Mercado Pago)
               </p>
             </div>
           </div>
@@ -840,7 +892,7 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
                     · Pagamento MP <span className="font-mono">#{activeInvoice.mp_payment_id}</span>
                   </>
                 ) : null}{' '}
-                · No Checkout MP você pode pagar com Pix, Cartão ou Boleto (compensação de boleto em 1 a 3 dias úteis). Assim que aprovado, seu plano é renovado por +30 dias.
+                · Pagamento instantâneo via PIX. Assim que confirmado, seu plano é ativado ou renovado por +30 dias automaticamente.
               </p>
             </div>
             <button
@@ -854,26 +906,37 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
             </button>
           </div>
 
-          {safeCheckoutUrl && (
-            <div className="flex flex-wrap items-center gap-3 pt-2">
-              <a
-                href={safeCheckoutUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                style={{ backgroundColor: company.theme_color }}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-white text-xs sm:text-sm font-bold hover:opacity-90 transition-opacity"
-              >
-                <ExternalLink className="w-4 h-4" />
-                <span>Pagar no Checkout Seguro do Mercado Pago</span>
-              </a>
-              <button
-                type="button"
-                onClick={() => void handleCopyText(safeCheckoutUrl)}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                {copiedCode ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copiedCode ? 'Link Copiado' : 'Copiar Link de Pagamento'}</span>
-              </button>
+          {activeInvoice.pix_qr_code && (
+            <div className="flex flex-col sm:flex-row sm:items-center gap-4 pt-2">
+              {activeInvoice.pix_qr_code_base64 && (
+                <div className="p-2 rounded-lg bg-white border border-slate-300 shrink-0 self-start">
+                  <img
+                    src={`data:image/png;base64,${activeInvoice.pix_qr_code_base64}`}
+                    alt="QR Code PIX da cobrança pendente"
+                    className="w-28 h-28 object-contain"
+                  />
+                </div>
+              )}
+              <div className="flex-1 min-w-0 space-y-2">
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                  Código PIX Copia e Cola
+                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    readOnly
+                    value={activeInvoice.pix_qr_code}
+                    className="flex-1 min-w-[200px] px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-950 font-mono text-xs text-slate-900 dark:text-slate-100"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyText(activeInvoice.pix_qr_code || '')}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+                  >
+                    {copiedCode ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copiedCode ? 'Copiado!' : 'Copiar código PIX'}</span>
+                  </button>
+                </div>
+              </div>
             </div>
           )}
         </section>
@@ -883,10 +946,10 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
       <section className="space-y-4">
         <div>
           <h2 className="font-display text-base font-extrabold text-[#0F172A] dark:text-slate-100">
-            Escolher ou Renovar Plano (Ciclo de 30 dias)
+            Escolher ou Renovar Plano (Ciclo de 30 dias · Somente PIX)
           </h2>
           <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400">
-            Clique no plano desejado para ir direto ao Checkout Seguro do Mercado Pago (aceita Pix, Cartão de Crédito/Débito e Boleto Bancário).
+            Clique no plano desejado para gerar o QR Code PIX na hora pelo Mercado Pago, sem sair do sistema.
           </p>
         </div>
 
@@ -950,7 +1013,7 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
                 <button
                   type="button"
                   disabled={Boolean(creatingPlanId)}
-                  onClick={() => void handleGenerateCheckout(plan)}
+                  onClick={() => void handleGeneratePixCheckout(plan)}
                   style={isCurrent ? { backgroundColor: company.theme_color } : undefined}
                   className={`mt-6 w-full py-2.5 px-4 rounded-lg text-xs sm:text-sm font-bold transition-colors cursor-pointer disabled:opacity-60 inline-flex items-center justify-center gap-2 ${
                     isCurrent
@@ -961,14 +1024,14 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
                   {isCreating ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
-                    <CreditCard className="w-4 h-4" />
+                    <QrCode className="w-4 h-4" />
                   )}
                   <span>
                     {isCreating
-                      ? 'Abrindo Mercado Pago...'
+                      ? 'Gerando PIX...'
                       : isCurrent
-                        ? 'Renovar agora'
-                        : `Assinar ${plan.name}`}
+                        ? 'Renovar com PIX'
+                        : `Assinar ${plan.name} (PIX)`}
                   </span>
                 </button>
               </div>
@@ -1084,8 +1147,7 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
             Regras de Cobrança, Renovação, Inadimplência e Cancelamento
           </h2>
           <p className="leading-relaxed">
-            <strong className="text-[#0F172A] dark:text-slate-100">Cartão e Pix:</strong> compensação em segundos/minutos (sujeito à análise antifraude no cartão).{' '}
-            <strong className="text-[#0F172A] dark:text-slate-100">Boleto bancário:</strong> compensação em 1 a 3 dias úteis; o ciclo de +30 dias ativa após liquidação.{' '}
+            <strong className="text-[#0F172A] dark:text-slate-100">Pagamento exclusivo via PIX:</strong> QR Code gerado na hora pelo Mercado Pago, com compensação e liberação automática de +30 dias em segundos.{' '}
             <strong className="text-[#0F172A] dark:text-slate-100">Cancelamento:</strong> sem multa ou fidelidade, com direito a reembolso integral em até 7 dias corridos na 1ª contratação paga.
           </p>
           <div className="flex flex-wrap gap-4 pt-1 text-xs">
@@ -1094,7 +1156,7 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
               onClick={() => openLegalPolicy('billing')}
               className="font-bold text-emerald-700 dark:text-emerald-400 underline cursor-pointer"
             >
-              Regras de Boleto e Cartão
+              Regras de Cobrança PIX
             </button>
             <button
               type="button"

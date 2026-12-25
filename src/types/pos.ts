@@ -573,6 +573,33 @@ export const RESELLER_CREDIT_ORDER_STATUS_LABELS: Record<ResellerCreditOrderStat
   expired: 'Expirado',
 };
 
+export type CompanyPlanOrderStatus = 'pending' | 'approved' | 'rejected' | 'cancelled' | 'expired';
+export type CompanyPlanOrderAction = 'subscribe' | 'renew';
+
+export interface CompanyPlanOrder {
+  id: string;
+  company_id: string;
+  plan_id: string;
+  plan_name?: string | null;
+  action: CompanyPlanOrderAction;
+  amount_brl: number;
+  mp_payment_id: string | null;
+  status: CompanyPlanOrderStatus;
+  qr_code: string;
+  qr_code_base64: string;
+  expires_at: string | null;
+  created_at: string;
+  approved_at: string | null;
+}
+
+export const COMPANY_PLAN_ORDER_STATUS_LABELS: Record<CompanyPlanOrderStatus, string> = {
+  pending: 'Aguardando pagamento',
+  approved: 'Aprovado',
+  rejected: 'Recusado',
+  cancelled: 'Cancelado',
+  expired: 'Expirado',
+};
+
 export interface Reseller {
   id: string;
   name: string;

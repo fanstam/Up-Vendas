@@ -13,6 +13,7 @@ import {
   verifyInvoiceByExternalReference,
   verifyMercadoPagoWebhookSignature,
 } from '../services/mercadoPagoService.js';
+import { settleCompanyPlanPayment } from '../services/companyPlanOrders.js';
 import { settleResellerCreditPayment } from '../services/resellerCreditOrders.js';
 import { subscriptionStore } from '../services/subscriptionStore.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -549,6 +550,25 @@ mercadoPagoRouter.post(
             order_id: resellerResult.order.id,
             status: resellerResult.order.status,
             newlyApproved: resellerResult.newlyApproved,
+          });
+          return;
+        }
+
+        const companyPlanResult = await settleCompanyPlanPayment(resourceId);
+        if (companyPlanResult.handled) {
+          safeLogInfo('MP_COMPANY_PLAN_WEBHOOK_ACK', 'Webhook PIX de plano da empresa processado (rota legado).', {
+            paymentId: resourceId,
+            orderId: companyPlanResult.order.id,
+            companyId: companyPlanResult.order.company_id,
+            status: companyPlanResult.order.status,
+            newlyApproved: companyPlanResult.newlyApproved,
+          });
+          res.status(200).json({
+            ok: true,
+            type: 'company_plan',
+            order_id: companyPlanResult.order.id,
+            status: companyPlanResult.order.status,
+            newlyApproved: companyPlanResult.newlyApproved,
           });
           return;
         }

@@ -36,11 +36,11 @@ import {
   type AuthSession,
   type CashRegister,
   type Company,
+  type CompanyPlanOrder,
   type MpReturnContext,
   type Plan,
   type PlanLimitResource,
   type PlanUsageSummary,
-  type SubscriptionInvoice,
   CLASSIC_POS_SEGMENTS,
   SEGMENT_LABELS,
 } from '../../types/pos';
@@ -49,6 +49,7 @@ import { FullscreenButton } from '../FullscreenButton';
 import { PWAInstallButton } from '../PWAInstallButton';
 import { CashOpenedCelebration } from './CashOpenedCelebration';
 import { CashRegisterView } from './CashRegisterView';
+import { CompanyPlanPixModal, type CompanySubscriptionUpdatePayload } from './CompanyPlanPixModal';
 import { CustomersSuppliersView } from './CustomersSuppliersView';
 import { EmployeesView } from './EmployeesView';
 import { InventoryView } from './InventoryView';
@@ -182,6 +183,9 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
   const [renewingNow, setRenewingNow] = useState(false);
   const [renewalError, setRenewalError] = useState('');
   const [expiryBannerDismissed, setExpiryBannerDismissed] = useState(false);
+  const [renewPixModalOpen, setRenewPixModalOpen] = useState(false);
+  const [renewPixOrder, setRenewPixOrder] = useState<CompanyPlanOrder | null>(null);
+  const [renewPixError, setRenewPixError] = useState('');
 
   const [upgradeModal, setUpgradeModal] = useState<{
     open: boolean;
@@ -345,43 +349,48 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
 
     setRenewingNow(true);
     setRenewalError('');
+    setRenewPixOrder(null);
+    setRenewPixError('');
+    setRenewPixModalOpen(true);
     try {
       const res = await apiFetch<{
-        checkoutUrl?: string | null;
-        init_point?: string | null;
-        invoice?: SubscriptionInvoice;
-      }>('/api/mercadopago/create-checkout', {
+        order: CompanyPlanOrder;
+      }>('/api/company/plan/checkout', {
         method: 'POST',
         body: JSON.stringify({
-          companyId: company.id,
-          planId: targetPlanId,
-          billingType: 'checkout',
-          operationType: 'renewal',
+          plan_id: targetPlanId,
+          action: 'renew',
         }),
       });
-
-      const rawUrl = res.checkoutUrl || res.init_point || res.invoice?.checkout_url || '';
-      let validUrl = '';
-      try {
-        const parsed = new URL(rawUrl);
-        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
-          validUrl = parsed.toString();
-        }
-      } catch {
-        validUrl = '';
-      }
-      if (!validUrl) {
-        throw new Error('O Mercado Pago não retornou o link de pagamento. Tente novamente.');
-      }
-
-      window.location.href = validUrl;
+      setRenewPixOrder(res.order);
     } catch (err) {
-      setRenewingNow(false);
-      setRenewalError(
+      setRenewPixError(
         err instanceof ApiError || err instanceof Error
           ? err.message
-          : 'Não foi possível abrir o checkout de renovação no Mercado Pago agora.'
+          : 'Não foi possível gerar o QR Code PIX de renovação agora.'
       );
+    } finally {
+      setRenewingNow(false);
+    }
+  }
+
+  function handleBannerPixApproved(payload: {
+    order: CompanyPlanOrder;
+    company?: CompanySubscriptionUpdatePayload;
+  }) {
+    if (payload.company) {
+      onCompanyUpdated({
+        ...company,
+        plan_id: payload.company.plan_id,
+        plan_name: payload.company.plan_name,
+        subscription_status: payload.company.subscription_status,
+        subscription_expires_at: payload.company.subscription_expires_at,
+        max_users: payload.company.max_users,
+        max_products: payload.company.max_products,
+        max_monthly_sales: payload.company.max_monthly_sales ?? company.max_monthly_sales,
+        features: payload.company.features ?? company.features,
+        subscription_synced_at: payload.company.subscription_synced_at,
+      });
     }
   }
 
@@ -920,7 +929,7 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
                     </div>
                     <div className="text-xs font-medium opacity-90">
                       {canManageSubscription
-                        ? 'Renove com antecedência pelo Checkout Mercado Pago (Pix, Cartão ou Boleto) sem perder nenhum dado.'
+                        ? 'Renove na hora via PIX (QR Code Mercado Pago) sem perder nenhum dado.'
                         : 'Avise o proprietário ou gerente da loja para renovar a assinatura em Assinatura e Planos.'}
                     </div>
                     {renewalError && (
@@ -942,7 +951,7 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
                       ) : (
                         <CreditCard className="w-3.5 h-3.5" />
                       )}
-                      <span>{renewingNow ? 'Abrindo Mercado Pago...' : 'Renovar agora'}</span>
+                      <span>{renewingNow ? 'Gerando PIX...' : 'Renovar com PIX'}</span>
                     </button>
                   )}
                   {daysRemaining !== null && daysRemaining > 0 && company.subscription_status !== 'past_due' && (
@@ -1086,6 +1095,19 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
         canManageSubscription={canManageSubscription}
         onClose={() => setUpgradeModal((prev) => ({ ...prev, open: false }))}
         onGoToSubscription={() => setActiveTab('subscription')}
+      />
+
+      <CompanyPlanPixModal
+        open={renewPixModalOpen}
+        loading={renewingNow}
+        error={renewPixError}
+        order={renewPixOrder}
+        onClose={() => {
+          setRenewPixModalOpen(false);
+          setRenewPixError('');
+        }}
+        onOrderUpdated={setRenewPixOrder}
+        onApproved={handleBannerPixApproved}
       />
     </div>
   );

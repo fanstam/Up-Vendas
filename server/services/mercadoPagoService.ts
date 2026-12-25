@@ -1060,3 +1060,105 @@ export async function createResellerPixPayment(params: {
     qrCodeBase64,
   };
 }
+
+export async function createCompanyPlanPixPayment(params: {
+  orderId: string;
+  company: Company;
+  plan: Plan;
+  action: 'subscribe' | 'renew';
+  amountBrl: number;
+  req?: Request;
+}): Promise<{
+  mpPaymentId: string;
+  status: string;
+  qrCode: string;
+  qrCodeBase64: string;
+  expiresAt: string;
+}> {
+  const { orderId, company, plan, action, amountBrl, req } = params;
+  const payerEmail = isValidEmail(company.email)
+    ? company.email.trim().toLowerCase()
+    : `financeiro+${company.id}@upvendasapp.com.br`;
+  const identification = buildPayerIdentification(company.document);
+  const nameParts = (company.trade_name || company.name || 'Cliente').trim().split(/\s+/).filter(Boolean);
+  const firstName = (nameParts[0] || 'Cliente').slice(0, 60);
+  const lastName = (nameParts.slice(1).join(' ') || 'Up Vendas').slice(0, 60);
+  const appUrl = getAppUrl(req);
+  const webhookUrl = appendSourceNewsWebhooks(`${appUrl}/api/webhooks/mercadopago`);
+  const expiresAt = new Date(Date.now() + 30 * 60_000).toISOString();
+  const actionLabel = action === 'renew' ? 'Renovação' : 'Assinatura';
+
+  const body: Record<string, unknown> = {
+    transaction_amount: Number(amountBrl.toFixed(2)),
+    description: `Up Vendas · ${actionLabel} Plano ${plan.name} (30 dias)`,
+    payment_method_id: 'pix',
+    external_reference: `company_order:${orderId}`,
+    date_of_expiration: expiresAt,
+    metadata: {
+      order_type: 'company_plan',
+      order_id: orderId,
+      company_id: company.id,
+      plan_id: plan.id,
+      action,
+    },
+    payer: {
+      email: payerEmail,
+      first_name: firstName,
+      last_name: lastName,
+      ...(identification ? { identification } : {}),
+    },
+  };
+
+  if (isPublicHttpsUrl(appUrl)) {
+    body.notification_url = webhookUrl;
+  }
+
+  let payment = await mpRequest<MpPaymentPayload>('/v1/payments', {
+    method: 'POST',
+    headers: {
+      'X-Idempotency-Key': orderId,
+    },
+    body: JSON.stringify(body),
+  });
+
+  if (!payment.id) {
+    throw new MercadoPagoError('Mercado Pago não retornou identificador do pagamento PIX.', 502);
+  }
+
+  let { qrCode, qrCodeBase64 } = await extractPixData(payment);
+
+  // Fallback read if Mercado Pago hasn't hydrated point_of_interaction on POST response
+  if (!qrCode && !qrCodeBase64) {
+    try {
+      payment = await mpRequest<MpPaymentPayload>(`/v1/payments/${encodeURIComponent(String(payment.id))}`);
+      const hydrated = await extractPixData(payment);
+      qrCode = hydrated.qrCode;
+      qrCodeBase64 = hydrated.qrCodeBase64;
+    } catch {
+      // Keep original response error check below
+    }
+  }
+
+  if (!qrCode) {
+    throw new MercadoPagoError(
+      'Mercado Pago não retornou o código PIX Copia e Cola. Verifique se a conta possui chave Pix ativa.',
+      502
+    );
+  }
+
+  safeLogInfo('MP_COMPANY_PLAN_PIX_CREATED', 'Cobrança PIX criada para plano de empresa.', {
+    orderId,
+    companyId: company.id,
+    planId: plan.id,
+    action,
+    paymentId: String(payment.id),
+  });
+
+  return {
+    mpPaymentId: String(payment.id),
+    status: String(payment.status || 'pending').toLowerCase(),
+    qrCode,
+    qrCodeBase64,
+    expiresAt: payment.date_of_expiration || expiresAt,
+  };
+}

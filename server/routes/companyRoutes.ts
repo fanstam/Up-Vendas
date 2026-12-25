@@ -14,13 +14,25 @@ import {
   FULL_PERMISSIONS,
   db,
   ensureCompanyLogoColumn,
+  ensureCompanyPlanOrdersSchema,
   logAudit,
+  mapCompanyPlanOrderRow,
   mapCompanyRow,
   mapPlanRow,
   mapUserRow,
 } from '../db.js';
+import { createRateLimiter } from '../middleware/security.js';
+import { getCompanySubscriptionSnapshot, settleCompanyPlanPayment } from '../services/companyPlanOrders.js';
+import { MercadoPagoError, createCompanyPlanPixPayment } from '../services/mercadoPagoService.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { sanitizeCompanyLogoInput } from '../utils/companyLogo.js';
+import { isValidEntityId, safeLogError, safeLogWarn } from '../utils/safeLog.js';
+
+const planPixCheckoutLimiter = createRateLimiter({
+  name: 'company_plan_pix_checkout',
+  windowMs: 60_000,
+  maxRequests: 20,
+});
 
 export const companyRouter = Router();
 
@@ -2367,6 +2379,195 @@ companyRouter.post(
     res.json({
       deleted: true,
       message: 'Conta empresarial e dados operacionais excluídos com sucesso.',
+    });
+  })
+);
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Company Plan Subscriptions & Renewals — PIX-only via Mercado Pago
+// ─────────────────────────────────────────────────────────────────────────────
+companyRouter.post(
+  '/plan/checkout',
+  planPixCheckoutLimiter,
+  asyncHandler<ScopedRequest>(async (req, res) => {
+    const company = req.company!;
+    const user = req.companyUser!;
+    const canManage =
+      Boolean(req.auth?.impersonating) ||
+      user.role === 'owner' ||
+      user.role === 'manager' ||
+      Boolean(user.permissions.settings);
+
+    if (!canManage) {
+      res.status(403).json({ error: 'Somente proprietários ou gerentes podem assinar ou renovar o plano.' });
+      return;
+    }
+
+    const rawPlanId =
+      typeof req.body?.plan_id === 'string'
+        ? req.body.plan_id.trim()
+        : typeof req.body?.planId === 'string'
+          ? req.body.planId.trim()
+          : '';
+    const targetPlanId = rawPlanId || company.plan_id;
+
+    if (!isValidEntityId(targetPlanId)) {
+      res.status(400).json({ error: 'Identificador de plano inválido.' });
+      return;
+    }
+
+    const rawAction = typeof req.body?.action === 'string' ? req.body.action.trim().toLowerCase() : '';
+    const action: 'subscribe' | 'renew' =
+      rawAction === 'renew' || (rawAction !== 'subscribe' && targetPlanId === company.plan_id)
+        ? 'renew'
+        : 'subscribe';
+
+    await ensureCompanyPlanOrdersSchema();
+
+    const planRow = await db.get<Record<string, unknown>>(
+      'SELECT * FROM plans WHERE id = ?',
+      targetPlanId
+    );
+    if (!planRow) {
+      res.status(404).json({ error: 'Plano selecionado não encontrado.' });
+      return;
+    }
+
+    const plan = mapPlanRow(planRow);
+    const amountBrl = Number(Number(plan.price_monthly || 0).toFixed(2));
+    if (!Number.isFinite(amountBrl) || amountBrl <= 0) {
+      res.status(400).json({ error: 'O plano selecionado não possui valor mensal válido para cobrança PIX.' });
+      return;
+    }
+
+    const orderId = `cpord_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+    const nowIso = new Date().toISOString();
+
+    await db.run(
+      `INSERT INTO company_plan_orders (
+         id, company_id, plan_id, action, amount_brl,
+         mp_payment_id, status, qr_code, qr_code_base64, expires_at, created_at, approved_at
+       ) VALUES (?, ?, ?, ?, ?, NULL, 'pending', '', '', NULL, ?, NULL)`,
+      orderId,
+      company.id,
+      plan.id,
+      action,
+      amountBrl,
+      nowIso
+    );
+
+    try {
+      const mpPix = await createCompanyPlanPixPayment({
+        orderId,
+        company,
+        plan,
+        action,
+        amountBrl,
+        req,
+      });
+
+      await db.run(
+        `UPDATE company_plan_orders
+         SET mp_payment_id = ?, qr_code = ?, qr_code_base64 = ?, expires_at = ?
+         WHERE id = ?`,
+        mpPix.mpPaymentId,
+        mpPix.qrCode,
+        mpPix.qrCodeBase64,
+        mpPix.expiresAt,
+        orderId
+      );
+
+      const savedRow = await db.get<Record<string, unknown>>(
+        `SELECT o.*, p.name as plan_name
+         FROM company_plan_orders o
+         LEFT JOIN plans p ON o.plan_id = p.id
+         WHERE o.id = ? AND o.company_id = ?`,
+        orderId,
+        company.id
+      );
+      const order = mapCompanyPlanOrderRow(savedRow!);
+
+      res.status(201).json({
+        order_id: order.id,
+        status: order.status,
+        plan_id: order.plan_id,
+        plan_name: plan.name,
+        action: order.action,
+        amount_brl: order.amount_brl,
+        mp_payment_id: order.mp_payment_id,
+        qr_code: order.qr_code,
+        qr_code_base64: order.qr_code_base64,
+        expires_at: order.expires_at,
+        order,
+      });
+    } catch (err) {
+      await db.run(
+        `UPDATE company_plan_orders SET status = 'cancelled' WHERE id = ? AND status = 'pending'`,
+        orderId
+      );
+      if (err instanceof MercadoPagoError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      safeLogError('COMPANY_PLAN_PIX_CHECKOUT_ERROR', err, { orderId, companyId: company.id, planId: plan.id });
+      res.status(502).json({ error: 'Não foi possível gerar a cobrança PIX no Mercado Pago.' });
+    }
+  })
+);
+
+companyRouter.get(
+  '/plan/orders/:id',
+  asyncHandler<ScopedRequest>(async (req, res) => {
+    const company = req.company!;
+    const orderId = typeof req.params?.id === 'string' ? req.params.id.trim() : '';
+    if (!orderId || !isValidEntityId(orderId)) {
+      res.status(400).json({ error: 'Identificador do pedido inválido.' });
+      return;
+    }
+
+    await ensureCompanyPlanOrdersSchema();
+
+    const row = await db.get<Record<string, unknown>>(
+      `SELECT o.*, p.name as plan_name
+       FROM company_plan_orders o
+       LEFT JOIN plans p ON o.plan_id = p.id
+       WHERE o.id = ? AND o.company_id = ?`,
+      orderId,
+      company.id
+    );
+    if (!row) {
+      res.status(404).json({ error: 'Pedido de plano não encontrado.' });
+      return;
+    }
+
+    let order = mapCompanyPlanOrderRow(row);
+    let newlyApproved = false;
+    let companySnap = await getCompanySubscriptionSnapshot(company.id);
+
+    // Opportunistically sync pending orders with Mercado Pago API
+    if (order.status === 'pending' && order.mp_payment_id) {
+      try {
+        const settled = await settleCompanyPlanPayment(order.mp_payment_id);
+        if (settled.handled) {
+          order = settled.order;
+          newlyApproved = settled.newlyApproved;
+          if (settled.company) {
+            companySnap = settled.company;
+          }
+        }
+      } catch (err) {
+        safeLogWarn('COMPANY_PLAN_ORDER_SYNC_WARN', 'Não foi possível sincronizar status PIX do plano agora.', {
+          orderId: order.id,
+          companyId: company.id,
+          reason: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+
+    res.json({
+      order,
+      company: companySnap,
+      newly_approved: newlyApproved,
     });
   })
 );
