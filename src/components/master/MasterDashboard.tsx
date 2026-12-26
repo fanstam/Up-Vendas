@@ -23,6 +23,7 @@ import {
   Search,
   Shield,
   ShieldCheck,
+  Sparkles,
   Sun,
   Trash2,
   UserCog,
@@ -302,6 +303,15 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
   const [syncError, setSyncError] = useState('');
   const [canRetryRedirect, setCanRetryRedirect] = useState(false);
   const [pendingSyncInvoices, setPendingSyncInvoices] = useState<number>(0);
+  const [seedModalOpen, setSeedModalOpen] = useState(false);
+  const [seedingSamples, setSeedingSamples] = useState(false);
+  const [seedResult, setSeedResult] = useState<{
+    total_segments: number;
+    created_companies: number;
+    existing_companies: number;
+    created_categories: number;
+    created_products: number;
+  } | null>(null);
 
   const [overview, setOverview] = useState<OverviewData | null>(null);
   const [companies, setCompanies] = useState<Company[]>([]);
@@ -467,6 +477,30 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  const handleConfirmSeedSamples = useCallback(async () => {
+    if (seedingSamples) return;
+    setSeedingSamples(true);
+    setError('');
+    setSeedResult(null);
+    try {
+      const summary = await apiFetch<{
+        total_segments: number;
+        created_companies: number;
+        existing_companies: number;
+        created_categories: number;
+        created_products: number;
+      }>('/api/master/companies/seed-samples', { method: 'POST' });
+      setSeedResult(summary);
+      setSeedModalOpen(false);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Erro ao criar empresas de exemplo por segmento.');
+      setSeedModalOpen(false);
+    } finally {
+      setSeedingSamples(false);
+    }
+  }, [seedingSamples, loadAll]);
 
   const executeFirestoreSync = useCallback(async () => {
     const queue = await apiFetch<{ plans: Plan[]; companies: Company[]; invoices: SubscriptionInvoice[] }>(
@@ -1662,17 +1696,50 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                     ))}
                   </div>
                   {(isRootMaster || masterPermissions.companies_write) && (
-                    <button
-                      type="button"
-                      onClick={openNewCompanyModal}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-xs transition-colors whitespace-nowrap cursor-pointer"
-                    >
-                      <Plus className="w-4 h-4" />
-                      <span>Cadastrar Empresa</span>
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        disabled={seedingSamples}
+                        onClick={() => setSeedModalOpen(true)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-cyan-600/40 dark:border-cyan-500/40 bg-cyan-50 dark:bg-cyan-950/40 hover:bg-cyan-100 dark:hover:bg-cyan-900/50 disabled:opacity-60 text-cyan-900 dark:text-cyan-200 text-xs sm:text-sm font-bold shadow-xs transition-colors whitespace-nowrap cursor-pointer"
+                      >
+                        <Sparkles className="w-4 h-4" />
+                        <span>Criar empresas de exemplo por segmento</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={openNewCompanyModal}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-xs transition-colors whitespace-nowrap cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4" />
+                        <span>Cadastrar Empresa</span>
+                      </button>
+                    </>
                   )}
                 </div>
               </div>
+
+              {seedResult && (
+                <div className="p-3.5 rounded-xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-xs sm:text-sm font-semibold text-emerald-900 dark:text-emerald-200 flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>
+                      Seed concluído ({seedResult.total_segments} segmentos):{' '}
+                      <strong>{seedResult.created_companies}</strong> empresa(s) criada(s),{' '}
+                      <strong>{seedResult.existing_companies}</strong> já existente(s),{' '}
+                      <strong>{seedResult.created_categories}</strong> categoria(s) e{' '}
+                      <strong>{seedResult.created_products}</strong> item(ns) adicionado(s).
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSeedResult(null)}
+                    className="text-xs font-bold underline cursor-pointer"
+                  >
+                    Fechar
+                  </button>
+                </div>
+              )}
 
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
                 <div className="overflow-x-auto">
@@ -1707,8 +1774,13 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                                   size="md"
                                 />
                                 <div className="min-w-0">
-                                  <div className="font-bold text-slate-900 dark:text-slate-100 truncate">
-                                    {comp.trade_name}
+                                  <div className="font-bold text-slate-900 dark:text-slate-100 truncate flex items-center gap-1.5">
+                                    <span className="truncate">{comp.trade_name}</span>
+                                    {comp.id.startsWith('comp_sample_') && (
+                                      <span className="shrink-0 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide border border-cyan-300 dark:border-cyan-800 bg-cyan-50 dark:bg-cyan-950/60 text-cyan-800 dark:text-cyan-300">
+                                        Exemplo
+                                      </span>
+                                    )}
                                   </div>
                                   <div className="text-xs font-medium text-slate-700 dark:text-slate-300 truncate">
                                     {comp.document || comp.email || comp.name}
@@ -3576,6 +3648,63 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                 className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-xs sm:text-sm font-bold cursor-pointer"
               >
                 {saving ? 'Removendo...' : 'Confirmar Remoção'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Seed Sample Companies Confirmation Modal */}
+      {seedModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
+          <div className="w-full max-w-lg rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-lg bg-cyan-50 dark:bg-cyan-950/60 border border-cyan-200 dark:border-cyan-800 flex items-center justify-center">
+                  <Sparkles className="w-5 h-5 text-cyan-700 dark:text-cyan-300" />
+                </div>
+                <h3 className="font-display text-lg font-extrabold text-[#0F172A] dark:text-slate-100">
+                  Criar empresas de exemplo por segmento
+                </h3>
+              </div>
+              <button
+                type="button"
+                disabled={seedingSamples}
+                onClick={() => setSeedModalOpen(false)}
+                className="p-1 text-[#334155] dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-slate-100 cursor-pointer disabled:opacity-50"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="space-y-2.5 text-sm font-medium text-[#334155] dark:text-slate-300">
+              <p>
+                Esta ação vai gerar no banco real uma empresa modelo identificada com{' '}
+                <strong className="text-[#0F172A] dark:text-slate-100">[Exemplo]</strong> para cada um dos{' '}
+                <strong className="text-[#0F172A] dark:text-slate-100">{Object.keys(SEGMENT_LABELS).length}</strong>{' '}
+                segmentos do sistema (Supermercado, Farmácia, Açougue, Açaiteria, Sorveteria, Lava Jato e demais).
+              </p>
+              <ul className="list-disc pl-5 space-y-1 text-xs sm:text-sm">
+                <li>Cada loja recebe categorias, produtos/serviços com SKU e preço, cliente fictício e caixa aberto para testar o PDV Tradicional via Modo Suporte Master.</li>
+                <li>Operação 100% idempotente: se rodar novamente, empresas e itens já criados não serão duplicados nem sobrescritos.</li>
+                <li>Não afeta nem mistura dados com o modo demo local.</li>
+              </ul>
+            </div>
+            <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-200 dark:border-slate-800">
+              <button
+                type="button"
+                disabled={seedingSamples}
+                onClick={() => setSeedModalOpen(false)}
+                className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={seedingSamples}
+                onClick={() => void handleConfirmSeedSamples()}
+                className="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs sm:text-sm font-bold cursor-pointer"
+              >
+                {seedingSamples && <RefreshCw className="w-4 h-4 animate-spin" />}
+                <span>{seedingSamples ? 'Criando exemplos...' : 'Confirmar e criar exemplos'}</span>
               </button>
             </div>
           </div>

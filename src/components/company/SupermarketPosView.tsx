@@ -74,6 +74,8 @@ interface SupermarketPosViewProps {
   darkMode: boolean;
   onToggleTheme: () => void;
   onNavigate: (tab: string) => void;
+  onExitPos?: () => void;
+  isMasterSupport?: boolean;
   planUsage?: PlanUsageSummary | null;
   onRefreshPlanUsage?: () => void;
   onOpenUpgrade?: (reason: PlanLimitResource, mode: 'near' | 'reached') => void;
@@ -116,12 +118,22 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
   darkMode,
   onToggleTheme,
   onNavigate,
+  onExitPos,
+  isMasterSupport = false,
   planUsage,
   onRefreshPlanUsage,
   onOpenUpgrade,
   demoConfig,
 }) => {
   const isDemoMode = Boolean(demoConfig);
+  const canOpenProducts = useMemo(
+    () => visibleMenu.some((m) => m.id === 'products'),
+    [visibleMenu]
+  );
+  const hasPanelTab = useMemo(
+    () => visibleMenu.some((m) => m.id !== 'pos'),
+    [visibleMenu]
+  );
   const demoSaleSeqRef = useRef<number>(1001);
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -206,6 +218,8 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const [categoriesError, setCategoriesError] = useState('');
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const priceCheckInputRef = useRef<HTMLInputElement | null>(null);
@@ -226,24 +240,42 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
       setCategories(demoConfig.categories.filter((c) => c.type === 'product'));
       setUsingOfflineCache(false);
       setError('');
+      setLoadError('');
+      setCategoriesError('');
       setLoading(false);
       return;
     }
 
     setLoading(true);
+    setLoadError('');
+    setCategoriesError('');
     try {
-      const [prods, custs, regRes, catsRes] = await Promise.all([
+      const [prods, custs, regRes, catsResult] = await Promise.all([
         apiFetch<Product[]>('/api/company/products'),
         apiFetch<Customer[]>('/api/company/customers'),
         apiFetch<{ register: CashRegister | null }>('/api/company/cash-register/current'),
-        apiFetch<Category[]>('/api/company/categories').catch(() => [] as Category[]),
+        apiFetch<Category[]>('/api/company/categories')
+          .then((data) => ({ ok: true as const, data }))
+          .catch((err) => ({ ok: false as const, err })),
       ]);
       const activeProds = prods.filter((p) => p.active);
       setProducts(activeProds);
       setCustomers(custs);
       setOpenRegister(regRes.register);
-      setCategories(Array.isArray(catsRes) ? catsRes.filter((c) => c.type === 'product') : []);
+      if (catsResult.ok) {
+        setCategories(Array.isArray(catsResult.data) ? catsResult.data : []);
+        setCategoriesError('');
+      } else {
+        setCategories([]);
+        const catErr = catsResult.err;
+        setCategoriesError(
+          catErr instanceof ApiError
+            ? `Erro ao carregar categorias: ${catErr.message}`
+            : 'Erro ao carregar categorias da loja.'
+        );
+      }
       setUsingOfflineCache(false);
+      setError('');
       writeOfflinePosCache(company.id, {
         products: activeProds,
         customers: custs,
@@ -257,8 +289,11 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
         setOpenRegister(cached.openRegister);
         setUsingOfflineCache(true);
         setError('');
+        setLoadError('');
       } else {
-        setError(err instanceof ApiError ? err.message : 'Erro ao carregar frente de caixa.');
+        const msg = err instanceof ApiError ? err.message : 'Erro ao carregar frente de caixa.';
+        setError(msg);
+        setLoadError(msg);
       }
     } finally {
       setLoading(false);
@@ -324,7 +359,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
           names.set(key, { key: label, label, color: c.color, count: 0 });
         }
       }
-    } else {
+    } else if (isDemoMode || products.length > 0) {
       const defaults = DEFAULT_CATEGORIES_BY_SEGMENT[company.segment] ?? [];
       for (const rawLabel of defaults) {
         const label = rawLabel.trim();
@@ -348,7 +383,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
     }
 
     return Array.from(names.values());
-  }, [categories, products, company.segment]);
+  }, [categories, products, company.segment, isDemoMode]);
 
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -1060,7 +1095,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
       if (e.key === 'F2') {
         e.preventDefault();
         actions.focusSearchInput();
-      } else if (e.key === 'F6') {
+      } else if (e.key === 'F4' || e.key === 'F6') {
         e.preventDefault();
         actions.openPriceCheck();
       } else if (e.key === 'F8') {
@@ -1194,6 +1229,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
         {((!isDemoMode && (!isOnline || usingOfflineCache || pendingCount > 0)) ||
           syncMessage ||
           syncError ||
+          categoriesError ||
           (company.niche_settings.require_open_register && !openRegister) ||
           salesLimitStatus.isNear ||
           salesLimitStatus.isReached ||
@@ -1278,12 +1314,38 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
               </div>
             )}
 
-            {error && (
-              <div className="px-3 py-2 rounded-lg border border-red-300 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 text-xs font-bold text-red-800 dark:text-red-300 flex items-center justify-between gap-2">
-                <span>{error}</span>
-                <button type="button" onClick={() => setError('')} className="underline cursor-pointer">
-                  Fechar
+            {categoriesError && (
+              <div className="px-3 py-2 rounded-lg border border-red-300 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 text-xs font-semibold text-red-800 dark:text-red-300 flex flex-wrap items-center justify-between gap-2">
+                <span>{categoriesError}</span>
+                <button
+                  type="button"
+                  onClick={() => void loadData()}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-red-700 hover:bg-red-800 text-white font-bold cursor-pointer"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  <span>Tentar novamente</span>
                 </button>
+              </div>
+            )}
+
+            {error && (
+              <div className="px-3 py-2 rounded-lg border border-red-300 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 text-xs font-bold text-red-800 dark:text-red-300 flex flex-wrap items-center justify-between gap-2">
+                <span>{error}</span>
+                <div className="flex items-center gap-3">
+                  {loadError && (
+                    <button
+                      type="button"
+                      onClick={() => void loadData()}
+                      className="inline-flex items-center gap-1 underline cursor-pointer"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      <span>Tentar novamente</span>
+                    </button>
+                  )}
+                  <button type="button" onClick={() => setError('')} className="underline cursor-pointer">
+                    Fechar
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -1341,27 +1403,33 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
                 <span className="font-mono text-[11px] opacity-80">{products.length}</span>
               </button>
 
-              {categoryButtons.map((cat) => {
-                const active = selectedCategory.toLowerCase() === cat.key.toLowerCase();
-                return (
-                  <button
-                    key={cat.key}
-                    type="button"
-                    onClick={() => {
-                      setSelectedCategory(active ? 'ALL' : cat.key);
-                      focusSearchInput();
-                    }}
-                    className={`shrink-0 lg:w-full text-left px-3 py-3 rounded-lg border text-xs sm:text-sm font-bold transition-colors cursor-pointer flex items-center justify-between gap-2 ${
-                      active
-                        ? 'bg-emerald-600 border-emerald-700 text-white shadow-xs'
-                        : 'bg-[#F4F7FA] dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 text-[#0F172A] dark:text-slate-100 hover:bg-emerald-50 dark:hover:bg-slate-800'
-                    }`}
-                  >
-                    <span className="truncate">{cat.label}</span>
-                    <span className="font-mono text-[11px] opacity-75">{cat.count}</span>
-                  </button>
-                );
-              })}
+              {categoryButtons.length === 0 ? (
+                <div className="px-3 py-3 text-xs font-medium text-slate-600 dark:text-slate-400">
+                  Nenhuma categoria cadastrada.
+                </div>
+              ) : (
+                categoryButtons.map((cat) => {
+                  const active = selectedCategory.toLowerCase() === cat.key.toLowerCase();
+                  return (
+                    <button
+                      key={cat.key}
+                      type="button"
+                      onClick={() => {
+                        setSelectedCategory(active ? 'ALL' : cat.key);
+                        focusSearchInput();
+                      }}
+                      className={`shrink-0 lg:w-full text-left px-3 py-3 rounded-lg border text-xs sm:text-sm font-bold transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                        active
+                          ? 'bg-emerald-600 border-emerald-700 text-white shadow-xs'
+                          : 'bg-[#F4F7FA] dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 text-[#0F172A] dark:text-slate-100 hover:bg-emerald-50 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      <span className="truncate">{cat.label}</span>
+                      <span className="font-mono text-[11px] opacity-75">{cat.count}</span>
+                    </button>
+                  );
+                })
+              )}
             </div>
           </aside>
 
@@ -1511,6 +1579,59 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
                   )}
                 </div>
               </div>
+            ) : !isDemoMode && loadError && products.length === 0 ? (
+              <div className="flex-1 flex flex-col items-center justify-center text-center p-6 gap-4 bg-gradient-to-b from-[#F8FAFC] to-white dark:from-slate-900 dark:to-slate-950">
+                <div className="w-16 h-16 rounded-2xl bg-red-100 dark:bg-red-950/60 border border-red-300 dark:border-red-900 flex items-center justify-center">
+                  <AlertTriangle className="w-8 h-8 text-red-700 dark:text-red-400" />
+                </div>
+                <div className="space-y-1.5 max-w-sm">
+                  <div className="font-display text-xl font-extrabold text-[#0F172A] dark:text-white">
+                    Não foi possível carregar os itens
+                  </div>
+                  <p className="text-xs sm:text-sm font-medium text-red-700 dark:text-red-300">
+                    {loadError}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void loadData()}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0B4A60] hover:bg-[#0D5C76] text-white text-sm font-bold cursor-pointer transition-colors"
+                >
+                  <RefreshCw className="w-4 h-4" />
+                  <span>Tentar novamente</span>
+                </button>
+              </div>
+            ) : !isDemoMode && products.length === 0 ? (
+              <div className="flex-1 flex flex-col items-center justify-center text-center p-6 gap-4 bg-gradient-to-b from-[#F8FAFC] to-white dark:from-slate-900 dark:to-slate-950">
+                <div className="w-20 h-20 rounded-2xl bg-slate-100 dark:bg-slate-800 border-2 border-dashed border-slate-300 dark:border-slate-600 flex items-center justify-center">
+                  <Package className="w-10 h-10 text-slate-600 dark:text-slate-300" />
+                </div>
+                <div className="space-y-1.5 max-w-sm">
+                  <div className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 truncate">
+                    {company.trade_name}
+                  </div>
+                  <div className="font-display text-xl sm:text-2xl font-extrabold text-[#0F172A] dark:text-white">
+                    Nenhum item cadastrado
+                  </div>
+                  <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-300">
+                    Esta loja ainda não possui produtos ou serviços ativos para vender no PDV.
+                  </p>
+                </div>
+                {canOpenProducts ? (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('products')}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-extrabold shadow-xs cursor-pointer transition-colors"
+                  >
+                    <Package className="w-4 h-4" />
+                    <span>Ir para Produtos e Serviços</span>
+                  </button>
+                ) : (
+                  <p className="text-xs font-semibold text-amber-800 dark:text-amber-300">
+                    Solicite ao responsável da loja o cadastro de produtos ou serviços.
+                  </p>
+                )}
+              </div>
             ) : (
               <div className="flex-1 flex flex-col items-center justify-center text-center p-6 gap-4 bg-gradient-to-b from-[#F8FAFC] to-white dark:from-slate-900 dark:to-slate-950">
                 {safeCompanyLogoSrc && !companyLogoError ? (
@@ -1568,13 +1689,14 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
                     <th className="py-2.5 px-2 text-center w-24">Qtd.</th>
                     <th className="py-2.5 px-2.5 text-right w-24">Valor Unit.</th>
                     <th className="py-2.5 px-3 text-right w-24 sm:w-28">Total</th>
+                    <th className="py-2.5 px-2 w-10 text-center" aria-label="Remover item" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-xs sm:text-sm font-mono">
                   {cart.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={5}
+                        colSpan={6}
                         className="py-16 px-6 text-center font-sans text-sm font-medium text-[#334155] dark:text-slate-400"
                       >
                         Nenhum item lançado no cupom atual.
@@ -1669,6 +1791,17 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
                           </td>
                           <td className="py-2.5 px-3 text-right font-extrabold text-[#0F172A] dark:text-white tabular-nums whitespace-nowrap">
                             {formatBRL(lineTotal)}
+                          </td>
+                          <td className="py-2 px-1.5 text-center" onClick={(e) => e.stopPropagation()}>
+                            <button
+                              type="button"
+                              onClick={() => updateItemQty(item.product.id, 0)}
+                              title={`Remover ${item.product.name}`}
+                              aria-label={`Remover ${item.product.name}`}
+                              className="p-1.5 rounded-md text-slate-600 dark:text-slate-400 hover:text-red-700 hover:bg-red-50 dark:hover:text-red-400 dark:hover:bg-red-950/40 transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
                           </td>
                         </tr>
                       );
@@ -1781,7 +1914,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
                   <Search className="w-4 h-4 shrink-0" />
                   <span>Consultar Preço</span>
                 </span>
-                <span className="font-mono text-[10px] font-bold opacity-85">F6</span>
+                <span className="font-mono text-[10px] font-bold opacity-85">F4</span>
               </button>
 
               <button
@@ -1799,11 +1932,13 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
 
               <button
                 type="button"
-                onClick={() => (demoConfig ? demoConfig.onExitDemo() : onNavigate('dashboard'))}
+                onClick={() => (demoConfig ? demoConfig.onExitDemo() : onExitPos ? onExitPos() : onNavigate('dashboard'))}
                 title={
                   demoConfig
                     ? 'Sair da demonstração e voltar à página inicial'
-                    : 'Voltar para a Visão Geral (não fecha o caixa nem encerra sua sessão)'
+                    : isMasterSupport && !hasPanelTab
+                      ? 'Voltar ao Painel Master'
+                      : 'Voltar para o painel da empresa (não fecha o caixa nem encerra sua sessão)'
                 }
                 className="min-h-[56px] px-3 py-2 rounded-xl bg-rose-700 hover:bg-rose-600 text-white font-extrabold text-xs sm:text-sm flex flex-col items-center justify-center gap-0.5 shadow-sm transition-colors cursor-pointer"
               >
@@ -1812,7 +1947,11 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
                   <span>Sair</span>
                 </span>
                 <span className="text-[10px] font-semibold opacity-90">
-                  {demoConfig ? 'Voltar ao início' : 'Voltar ao painel'}
+                  {demoConfig
+                    ? 'Voltar ao início'
+                    : isMasterSupport && !hasPanelTab
+                      ? 'Voltar ao Master'
+                      : 'Voltar ao painel'}
                 </span>
               </button>
             </div>
@@ -1841,7 +1980,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
         </footer>
       </div>
 
-      {/* Price Check Modal (F6) — Read-only, never adds to cart */}
+      {/* Price Check Modal (F4) — Read-only, never adds to cart */}
       <ModalDialog
         open={priceCheckOpen}
         onClose={() => {
@@ -1850,7 +1989,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
         }}
         size="md"
         icon={<Search className="w-5 h-5 text-[#0E5A78] dark:text-cyan-400" />}
-        title="Consulta Rápida de Preço"
+        title="Consulta Rápida de Preço (F4)"
         subtitle="Digite ou passe o código de barras para consultar sem adicionar ao cupom"
         footer={
           <button
@@ -2110,7 +2249,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
                           next[idx] = { ...next[idx], method: e.target.value };
                           setMixedPayments(next);
                         }}
-                        className="flex-1 min-w-0 px-2.5 py-2 text-xs sm:text-sm font-semibold rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+                        className="flex-1 min-w-0 px-2.5 py-2 text-xs sm:text-sm font-semibold text-[#0F172A] dark:text-slate-100 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
                       >
                         {basePaymentMethods.map((m) => (
                           <option key={m} value={m}>
@@ -2129,7 +2268,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
                           setMixedPayments(next);
                         }}
                         placeholder="0,00"
-                        className="w-24 px-2.5 py-2 text-xs sm:text-sm font-mono font-bold text-right rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 tabular-nums"
+                        className="w-24 px-2.5 py-2 text-xs sm:text-sm font-mono font-bold text-right text-[#0F172A] dark:text-slate-100 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 tabular-nums"
                       />
                       {total > 0 && rowFill > 0 && Math.abs(Number(row.amount || 0) - rowFill) > 0.01 && (
                         <button
@@ -2139,7 +2278,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
                             next[idx] = { ...next[idx], amount: rowFill.toFixed(2) };
                             setMixedPayments(next);
                           }}
-                          className="px-2 py-2 rounded-md border border-slate-300 dark:border-slate-700 text-xs font-bold cursor-pointer"
+                          className="px-2 py-2 rounded-md border border-slate-300 dark:border-slate-700 text-xs font-bold text-[#0F172A] dark:text-slate-100 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                         >
                           Rest.
                         </button>
@@ -2157,7 +2296,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
                   );
                 })}
               </div>
-              <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs font-bold">
+              <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs font-bold text-[#0F172A] dark:text-slate-200">
                 <span>Informado: {formatBRL(mixedPaidTotal)}</span>
                 <span className={Math.abs(mixedRemaining) <= 0.02 ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}>
                   {Math.abs(mixedRemaining) <= 0.02
@@ -2190,7 +2329,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
                   setDiscount(Number.isFinite(parsed) && parsed >= 0 ? parsed : 0);
                 }}
                 placeholder="0,00"
-                className="w-full px-3 py-2.5 text-sm font-mono font-bold rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full px-3 py-2.5 text-sm font-mono font-bold text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
             </div>
 
@@ -2206,7 +2345,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
                   value={receivedAmount}
                   onChange={(e) => setReceivedAmount(e.target.value)}
                   placeholder={total.toFixed(2)}
-                  className="w-full px-3 py-2.5 text-sm font-mono font-bold rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full px-3 py-2.5 text-sm font-mono font-bold text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
                   {[20, 50, 100, 200].map((bill) => (
@@ -2214,7 +2353,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
                       key={bill}
                       type="button"
                       onClick={() => setReceivedAmount(bill.toFixed(2))}
-                      className="px-2 py-0.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-mono font-bold hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                      className="px-2 py-0.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[#0F172A] dark:text-slate-100 text-[11px] font-mono font-bold hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                     >
                       R$ {bill}
                     </button>
@@ -2264,10 +2403,10 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
                     value={feePercent}
                     onChange={(e) => setFeePercent(e.target.value)}
                     placeholder="% taxa"
-                    className="w-20 px-2 py-1 font-mono font-semibold rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+                    className="w-20 px-2 py-1 font-mono font-semibold text-[#0F172A] dark:text-slate-100 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
                   />
                 </div>
-                <div className="flex flex-wrap items-center gap-3 font-medium">
+                <div className="flex flex-wrap items-center gap-3 font-medium text-[#0F172A] dark:text-slate-200">
                   <label className="inline-flex items-center gap-1.5 cursor-pointer">
                     <input
                       type="radio"

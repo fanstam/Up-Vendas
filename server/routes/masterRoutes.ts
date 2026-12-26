@@ -47,6 +47,7 @@ import {
   mapResellerRow,
   mapUserRow,
 } from '../db.js';
+import { seedSampleCompaniesBySegment } from '../services/sampleCompaniesSeed.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { sanitizeCompanyLogoInput } from '../utils/companyLogo.js';
 import { isValidEmail } from '../utils/safeLog.js';
@@ -624,6 +625,23 @@ masterRouter.get(
     );
 
     res.json(rows.map(mapCompanyRow));
+  })
+);
+
+masterRouter.post(
+  '/companies/seed-samples',
+  requireMasterPermission('companies_write'),
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const summary = await seedSampleCompaniesBySegment();
+    const actor = getActorMeta(req);
+    await logAudit(
+      null,
+      actor.name,
+      actor.role,
+      'Empresas de Exemplo Geradas',
+      `${summary.created_companies} empresa(s) criada(s), ${summary.existing_companies} já existente(s), ${summary.created_categories} categoria(s) e ${summary.created_products} item(ns) adicionado(s) em ${summary.total_segments} segmentos.`
+    );
+    res.json(summary);
   })
 );
 

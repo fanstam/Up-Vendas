@@ -41,7 +41,6 @@ import {
   type Plan,
   type PlanLimitResource,
   type PlanUsageSummary,
-  CLASSIC_POS_SEGMENTS,
   SEGMENT_LABELS,
 } from '../../types/pos';
 import { CompanyLogo } from '../CompanyLogo';
@@ -56,7 +55,6 @@ import { InventoryView } from './InventoryView';
 import { OpenCashRegisterModal } from './OpenCashRegisterModal';
 import { OverviewView } from './OverviewView';
 import { PlanUpgradeModal } from './PlanUpgradeModal';
-import { PosView } from './PosView';
 import { ProductsView } from './ProductsView';
 import { ReportsSalesView } from './ReportsSalesView';
 import { SettingsView } from './SettingsView';
@@ -581,7 +579,24 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
     );
   }
 
-  const isClassicPos = effectiveTab === 'pos' && CLASSIC_POS_SEGMENTS.includes(company.segment);
+  const isClassicPos = effectiveTab === 'pos';
+
+  const handleExitPos = () => {
+    if (visibleMenu.some((item) => item.id === 'dashboard')) {
+      setActiveTab('dashboard');
+      return;
+    }
+    const fallbackTab = visibleMenu.find((item) => item.id !== 'pos');
+    if (fallbackTab) {
+      setActiveTab(fallbackTab.id);
+      return;
+    }
+    if (session.impersonating && onReturnToMaster) {
+      onReturnToMaster();
+      return;
+    }
+    setActiveTab('dashboard');
+  };
 
   if (isClassicPos) {
     return (
@@ -610,6 +625,8 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
           darkMode={darkMode}
           onToggleTheme={onToggleTheme}
           onNavigate={setActiveTab}
+          onExitPos={handleExitPos}
+          isMasterSupport={Boolean(session.impersonating)}
           planUsage={planUsage}
           onRefreshPlanUsage={refreshPlanUsage}
           onOpenUpgrade={openUpgradeModal}
@@ -991,16 +1008,6 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
                 company={company}
                 onNavigate={setActiveTab}
                 planUsage={planUsage}
-                onOpenUpgrade={openUpgradeModal}
-              />
-            )}
-            {effectiveTab === 'pos' && (
-              <PosView
-                key={`${company.id}-${cashRegisterVersion}`}
-                company={company}
-                onNavigate={setActiveTab}
-                planUsage={planUsage}
-                onRefreshPlanUsage={refreshPlanUsage}
                 onOpenUpgrade={openUpgradeModal}
               />
             )}
