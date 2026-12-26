@@ -219,6 +219,7 @@ export interface ProductAttributes {
   brand?: string;
   cut_origin?: string;
   allow_variable_price?: boolean;
+  fallback_icon?: string;
 }
 
 export interface Product {

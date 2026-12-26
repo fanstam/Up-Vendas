@@ -16,6 +16,7 @@ import {
   LogOut,
   Menu,
   Moon,
+  PackagePlus,
   PauseCircle,
   PlayCircle,
   Plus,
@@ -312,6 +313,18 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
     created_categories: number;
     created_products: number;
   } | null>(null);
+  const [catalogSeedTarget, setCatalogSeedTarget] = useState<Company | null>(null);
+  const [seedingCatalog, setSeedingCatalog] = useState(false);
+  const [catalogSeedResult, setCatalogSeedResult] = useState<{
+    company_id: string;
+    trade_name: string;
+    segment: BusinessSegment;
+    was_empty: boolean;
+    created_categories: number;
+    created_products: number;
+    skipped_products: number;
+    total_catalog_items: number;
+  } | null>(null);
 
   const [overview, setOverview] = useState<OverviewData | null>(null);
   const [companies, setCompanies] = useState<Company[]>([]);
@@ -501,6 +514,44 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
       setSeedingSamples(false);
     }
   }, [seedingSamples, loadAll]);
+
+  const handleConfirmSeedCompanyCatalog = useCallback(async () => {
+    if (!catalogSeedTarget || seedingCatalog) return;
+    setSeedingCatalog(true);
+    setError('');
+    setCatalogSeedResult(null);
+    try {
+      const summary = await apiFetch<{
+        company_id: string;
+        trade_name: string;
+        segment: BusinessSegment;
+        was_empty: boolean;
+        created_categories: number;
+        created_products: number;
+        skipped_products: number;
+        total_catalog_items: number;
+      }>(`/api/master/companies/${catalogSeedTarget.id}/seed-catalog`, { method: 'POST' });
+      setCatalogSeedResult(summary);
+      setCatalogSeedTarget(null);
+      setDetailsDrawer((prev) =>
+        prev && prev.company.id === summary.company_id
+          ? {
+              ...prev,
+              company: {
+                ...prev.company,
+                products_count: summary.total_catalog_items,
+              },
+            }
+          : prev
+      );
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Erro ao popular produtos de exemplo da empresa.');
+      setCatalogSeedTarget(null);
+    } finally {
+      setSeedingCatalog(false);
+    }
+  }, [catalogSeedTarget, seedingCatalog, loadAll]);
 
   const executeFirestoreSync = useCallback(async () => {
     const queue = await apiFetch<{ plans: Plan[]; companies: Company[]; invoices: SubscriptionInvoice[] }>(
@@ -1741,6 +1792,29 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                 </div>
               )}
 
+              {catalogSeedResult && (
+                <div className="p-3.5 rounded-xl border border-cyan-300 dark:border-cyan-800 bg-cyan-50 dark:bg-cyan-950/40 text-xs sm:text-sm font-semibold text-cyan-950 dark:text-cyan-200 flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2">
+                    <PackagePlus className="w-4 h-4 shrink-0" />
+                    <span>
+                      Catálogo de <strong>{catalogSeedResult.trade_name}</strong> (
+                      {SEGMENT_LABELS[catalogSeedResult.segment] || catalogSeedResult.segment}) atualizado:{' '}
+                      <strong>{catalogSeedResult.created_categories}</strong> categoria(s) e{' '}
+                      <strong>{catalogSeedResult.created_products}</strong> item(ns) adicionado(s),{' '}
+                      <strong>{catalogSeedResult.skipped_products}</strong> já existente(s)/mantido(s). Total:{' '}
+                      <strong>{catalogSeedResult.total_catalog_items}</strong> itens.
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setCatalogSeedResult(null)}
+                    className="text-xs font-bold underline cursor-pointer"
+                  >
+                    Fechar
+                  </button>
+                </div>
+              )}
+
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
@@ -1844,6 +1918,18 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                                 </button>
                                 {(isRootMaster || masterPermissions.companies_write) && (
                                   <>
+                                    <button
+                                      type="button"
+                                      onClick={() => setCatalogSeedTarget(comp)}
+                                      title="Popular produtos de exemplo"
+                                      className={`p-1.5 rounded-md border cursor-pointer transition-colors ${
+                                        comp.products_count === 0 || comp.id.startsWith('comp_sample_')
+                                          ? 'border-cyan-400 dark:border-cyan-700 bg-cyan-50 dark:bg-cyan-950/50 text-cyan-800 dark:text-cyan-300 hover:bg-cyan-100 dark:hover:bg-cyan-900/60'
+                                          : 'border-slate-300 dark:border-slate-700 text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                      }`}
+                                    >
+                                      <PackagePlus className="w-3.5 h-3.5" />
+                                    </button>
                                     <button
                                       type="button"
                                       onClick={() => openEditCompanyModal(comp)}
@@ -3221,8 +3307,18 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
               </div>
             </div>
 
-            {(isRootMaster || masterPermissions.companies_impersonate) && (
-              <div className="pt-2">
+            <div className="pt-2 flex flex-col gap-2">
+              {(isRootMaster || masterPermissions.companies_write) && (
+                <button
+                  type="button"
+                  onClick={() => setCatalogSeedTarget(detailsDrawer.company)}
+                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg border border-cyan-300 dark:border-cyan-800 bg-cyan-50 dark:bg-cyan-950/50 hover:bg-cyan-100 dark:hover:bg-cyan-900/60 text-cyan-900 dark:text-cyan-200 text-xs sm:text-sm font-bold cursor-pointer"
+                >
+                  <PackagePlus className="w-4 h-4" />
+                  <span>Popular produtos de exemplo</span>
+                </button>
+              )}
+              {(isRootMaster || masterPermissions.companies_impersonate) && (
                 <button
                   type="button"
                   onClick={() => handleImpersonateCompany(detailsDrawer.company.id)}
@@ -3230,8 +3326,8 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
                 >
                   Acessar Painel Completo da Empresa
                 </button>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -3705,6 +3801,80 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({
               >
                 {seedingSamples && <RefreshCw className="w-4 h-4 animate-spin" />}
                 <span>{seedingSamples ? 'Criando exemplos...' : 'Confirmar e criar exemplos'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Seed Single Company Catalog Confirmation Modal */}
+      {catalogSeedTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
+          <div className="w-full max-w-lg rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-lg bg-cyan-50 dark:bg-cyan-950/60 border border-cyan-200 dark:border-cyan-800 flex items-center justify-center">
+                  <PackagePlus className="w-5 h-5 text-cyan-700 dark:text-cyan-300" />
+                </div>
+                <h3 className="font-display text-lg font-extrabold text-[#0F172A] dark:text-slate-100">
+                  Popular produtos de exemplo
+                </h3>
+              </div>
+              <button
+                type="button"
+                disabled={seedingCatalog}
+                onClick={() => setCatalogSeedTarget(null)}
+                className="p-1 text-[#334155] dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-slate-100 cursor-pointer disabled:opacity-50"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="space-y-2.5 text-sm font-medium text-[#334155] dark:text-slate-300">
+              <p>
+                Esta ação vai adicionar o catálogo modelo do segmento{' '}
+                <strong className="text-[#0F172A] dark:text-slate-100">
+                  {SEGMENT_LABELS[catalogSeedTarget.segment] || catalogSeedTarget.segment}
+                </strong>{' '}
+                na empresa{' '}
+                <strong className="text-[#0F172A] dark:text-slate-100">
+                  {catalogSeedTarget.trade_name}
+                </strong>
+                .
+              </p>
+              <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-xs sm:text-sm">
+                Itens atuais nesta loja:{' '}
+                <strong className="text-[#0F172A] dark:text-slate-100 tabular-nums">
+                  {catalogSeedTarget.products_count ?? 0}
+                </strong>
+                {(catalogSeedTarget.products_count ?? 0) > 0 && (
+                  <span className="block mt-1 text-xs text-amber-800 dark:text-amber-300">
+                    Esta loja já possui itens cadastrados. Apenas categorias e produtos/serviços de exemplo que ainda não existirem serão adicionados.
+                  </span>
+                )}
+              </div>
+              <ul className="list-disc pl-5 space-y-1 text-xs sm:text-sm">
+                <li>Inclui 4 categorias, 11–12 produtos/serviços variados, SKUs e códigos de barras EAN-13 únicos, preços, estoque inicial e metadados de ícone de fallback.</li>
+                <li>Operação 100% idempotente: nunca duplica nem sobrescreve itens já editados pelo cliente.</li>
+                <li>Estritamente isolada por empresa e sem misturar dados com o modo demo local.</li>
+              </ul>
+            </div>
+            <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-200 dark:border-slate-800">
+              <button
+                type="button"
+                disabled={seedingCatalog}
+                onClick={() => setCatalogSeedTarget(null)}
+                className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={seedingCatalog}
+                onClick={() => void handleConfirmSeedCompanyCatalog()}
+                className="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs sm:text-sm font-bold cursor-pointer"
+              >
+                {seedingCatalog && <RefreshCw className="w-4 h-4 animate-spin" />}
+                <span>{seedingCatalog ? 'Populando catálogo...' : 'Confirmar e popular catálogo'}</span>
               </button>
             </div>
           </div>

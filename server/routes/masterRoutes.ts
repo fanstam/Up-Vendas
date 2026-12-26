@@ -47,7 +47,10 @@ import {
   mapResellerRow,
   mapUserRow,
 } from '../db.js';
-import { seedSampleCompaniesBySegment } from '../services/sampleCompaniesSeed.js';
+import {
+  seedSampleCatalogForCompany,
+  seedSampleCompaniesBySegment,
+} from '../services/sampleCompaniesSeed.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { sanitizeCompanyLogoInput } from '../utils/companyLogo.js';
 import { isValidEmail } from '../utils/safeLog.js';
@@ -640,6 +643,38 @@ masterRouter.post(
       actor.role,
       'Empresas de Exemplo Geradas',
       `${summary.created_companies} empresa(s) criada(s), ${summary.existing_companies} já existente(s), ${summary.created_categories} categoria(s) e ${summary.created_products} item(ns) adicionado(s) em ${summary.total_segments} segmentos.`
+    );
+    res.json(summary);
+  })
+);
+
+masterRouter.post(
+  '/companies/:id/seed-catalog',
+  requireMasterPermission('companies_write'),
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const companyId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+    if (!companyId) {
+      res.status(400).json({ error: 'ID da empresa inválido.' });
+      return;
+    }
+
+    const exists = await db.get<{ id: string }>(
+      'SELECT id FROM companies WHERE id = ? LIMIT 1',
+      companyId
+    );
+    if (!exists) {
+      res.status(404).json({ error: 'Empresa não encontrada.' });
+      return;
+    }
+
+    const summary = await seedSampleCatalogForCompany(companyId);
+    const actor = getActorMeta(req);
+    await logAudit(
+      summary.company_id,
+      actor.name,
+      actor.role,
+      'Produtos de Exemplo Populados',
+      `${summary.trade_name} (${summary.segment}): ${summary.created_categories} categoria(s) e ${summary.created_products} item(ns) adicionado(s), ${summary.skipped_products} mantido(s)/ignorado(s). Total no catálogo: ${summary.total_catalog_items}.`
     );
     res.json(summary);
   })
