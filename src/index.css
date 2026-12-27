@@ -45,7 +45,14 @@
 
   h1, h2, h3, .font-display {
     font-family: var(--font-display);
-    letter-spacing: -0.015em;
+    letter-spacing: 0;
+  }
+
+  html.dark h1,
+  html.dark h2,
+  html.dark h3,
+  html.dark .font-display {
+    letter-spacing: 0.01em;
   }
 
   input::placeholder,
