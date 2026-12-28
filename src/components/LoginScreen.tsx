@@ -1,10 +1,13 @@
 import {
+  ArrowLeft,
   ArrowRight,
   Building2,
   Check,
   ChevronDown,
   Download,
   Handshake,
+  Info,
+  Instagram,
   KeyRound,
   Lock,
   Menu,
@@ -64,7 +67,8 @@ interface PublicPlanCard {
 const HERO_MERCHANT_IMAGE = '/src/assets/images/upvendas_hero_merchant_1798342792669.jpg';
 const COMMERCIAL_WHATSAPP_NUMBER = '5592995162483';
 const COMMERCIAL_WHATSAPP_SUPPORT_URL =
-  'https://wa.me/5592995162483?text=Ol%C3%A1!%20Tenho%20d%C3%BAvidas%20sobre%20o%20sistema%20Up%20Vendas';
+  'https://wa.me/5592995162483?text=Ol%C3%A1!%20Tenho%20d%C3%BAvidas%20sobre%20o%20sistema%20UP%20Vendas';
+const INSTAGRAM_URL = 'https://instagram.com/upvendas_pdv';
 
 const PUBLIC_PLANS: PublicPlanCard[] = [
   {
@@ -79,12 +83,13 @@ const PUBLIC_PLANS: PublicPlanCard[] = [
       sales: 'Até 500 vendas/mês',
     },
     features: [
-      { label: 'Frente de Caixa (PDV) e cupom', included: true },
+      { label: 'Frente de Caixa (PDV) e cupom sem valor fiscal', included: true },
       { label: 'Controle de estoque e reposição', included: true },
       { label: 'Clientes e crediário (fiado)', included: true },
       { label: 'Relatórios gerenciais de vendas', included: true },
+      { label: 'Leitor por câmera: a partir do Profissional', included: false },
       { label: 'Gestão de fornecedores', included: false },
-      { label: 'Logo e cores próprias da loja', included: false },
+      { label: 'Identidade visual própria (logo e cor)', included: false },
     ],
   },
   {
@@ -95,13 +100,14 @@ const PUBLIC_PLANS: PublicPlanCard[] = [
     subtitle: 'Operação completa com múltiplos caixas, serviços, relatórios e identidade própria.',
     recommended: true,
     limits: {
-      users: 'Até 3 usuários',
+      users: 'Até 3 usuários com permissões por operador',
       products: 'Até 1.000 produtos/serviços',
       sales: 'Até 2.500 vendas/mês',
     },
     features: [
-      { label: 'Frente de Caixa (PDV) e cupom', included: true },
-      { label: 'Controle de estoque e leitor por câmera', included: true },
+      { label: 'Frente de Caixa (PDV) e cupom sem valor fiscal', included: true },
+      { label: 'Controle de estoque e reposição', included: true },
+      { label: 'Leitor por câmera do celular', included: true },
       { label: 'Clientes e crediário (fiado)', included: true },
       { label: 'Relatórios completos e fechamento', included: true },
       { label: 'Gestão de fornecedores e serviços', included: true },
@@ -122,6 +128,7 @@ const PUBLIC_PLANS: PublicPlanCard[] = [
     features: [
       { label: 'Frente de Caixa (PDV) multi-turnos', included: true },
       { label: 'Estoque completo com alertas de reposição', included: true },
+      { label: 'Leitor por câmera do celular', included: true },
       { label: 'Clientes e crediário (fiado)', included: true },
       { label: 'Relatórios gerenciais e auditoria completa', included: true },
       { label: 'Fornecedores, serviços e permissões por cargo', included: true },
@@ -130,22 +137,48 @@ const PUBLIC_PLANS: PublicPlanCard[] = [
   },
 ];
 
+const OFFER_HIGHLIGHTS = [
+  {
+    index: '01.',
+    title: 'Implantação grátis',
+    description: 'Empresa criada e configurada pela nossa equipe.',
+  },
+  {
+    index: '02.',
+    title: 'Cadastro inicial grátis',
+    description: 'Produtos cadastrados a partir da sua lista/fotos.',
+  },
+  {
+    index: '03.',
+    title: 'Primeiro mês grátis',
+    description: 'Após os 7 dias de teste, o primeiro mês é por nossa conta. Você só paga a partir do segundo mês.',
+  },
+];
+
 const FAQ_ITEMS = [
   {
-    q: 'Funciona tanto no celular quanto no computador?',
-    a: 'Sim. O Up Vendas funciona direto no navegador do computador, notebook, tablet ou celular. No celular ou tablet, você ainda usa a câmera traseira para ler códigos de barras ao cadastrar e repor produtos.',
+    q: 'O UP Vendas emite nota fiscal?',
+    a: 'Não. O sistema emite cupom/comprovante de venda sem valor fiscal e não emite NFC-e, NF-e, SAT ou CF-e. Se a sua loja precisa emitir nota, você pode continuar emitindo pelo meio que já usa e usar o UP Vendas para caixa, estoque, fiado e relatórios.',
   },
   {
-    q: 'É compatível com impressora térmica de cupom (58mm/80mm) e leitor USB?',
-    a: 'Sim. Ao finalizar cada venda no PDV, o sistema gera o comprovante formatado para impressão direta em impressoras térmicas USB/Bluetooth ou folhas A4, além de aceitar qualquer leitor de código de barras USB ou Bluetooth.',
+    q: 'Preciso de cartão para testar?',
+    a: 'Não. Você testa por 7 dias sem cartão e sem compromisso.',
   },
   {
-    q: 'Como funciona a contratação, a renovação e a troca de plano?',
-    a: 'A contratação inicial é feita pelo nosso WhatsApp: você escolhe o plano desejado e recebe seu usuário e senha para acessar o sistema. Já dentro do Acesso Empresa (PDV), na aba Assinatura e Planos, você pode renovar o ciclo de 30 dias ou fazer upgrade/troca de plano pagando direto pelo Mercado Pago. Não há fidelidade, e na 1ª contratação paga vale o reembolso integral em até 7 dias corridos.',
+    q: 'O que acontece depois do teste?',
+    a: 'Se continuar, o primeiro mês também é grátis. Você só paga a partir do segundo mês, no plano escolhido, sem fidelidade. Se não quiser continuar, é só não seguir — sem multa.',
   },
   {
-    q: 'Consigo controlar vendas no crediário (fiado) e limites por funcionário?',
-    a: 'Sim. Os planos incluem cadastro de clientes com histórico de compras, controle de saldo para recebimentos futuros e permissões individuais para cada operador de caixa, estoquista ou gerente.',
+    q: 'Vocês cadastram meus produtos?',
+    a: 'Sim. Na implantação gratuita, cadastramos seus produtos iniciais a partir da lista ou das fotos que você enviar, e aplicamos sua logo e cores.',
+  },
+  {
+    q: 'Funciona no celular?',
+    a: 'Sim, no computador, notebook, tablet e celular, direto no navegador. No plano Profissional, a câmera do celular vira leitor de código de barras.',
+  },
+  {
+    q: 'Quais equipamentos preciso?',
+    a: 'Nenhum equipamento caro: um computador ou celular já resolve. Se quiser, o sistema funciona com impressora térmica 58mm/80mm e leitor USB.',
   },
 ];
 
@@ -163,6 +196,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   mpReturn,
 }) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+
+  const [showLoginView, setShowLoginView] = useState<boolean>(() => {
+    if (mpReturn) return true;
+    if (typeof window !== 'undefined' && window.location.hash === '#entrar') return true;
+    return false;
+  });
 
   const [tab, setTab] = useState<'company' | 'reseller' | 'master'>('company');
   const [username, setUsername] = useState('');
@@ -217,6 +256,26 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     }
   }
 
+  function openLoginScreen() {
+    setMobileMenuOpen(false);
+    setError('');
+    setErrorMeta(null);
+    setShowLoginView(true);
+    if (typeof window !== 'undefined') {
+      window.history.replaceState({}, '', `${window.location.pathname}${window.location.search}#entrar`);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }
+
+  function closeLoginScreen() {
+    setError('');
+    setErrorMeta(null);
+    setShowLoginView(false);
+    if (typeof window !== 'undefined' && window.location.hash === '#entrar') {
+      window.history.replaceState({}, '', `${window.location.pathname}${window.location.search}`);
+    }
+  }
+
   function handleDownloadClick() {
     if (isInstallable) {
       void install().then((accepted) => {
@@ -231,6 +290,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
   function scrollToSection(id: string) {
     setMobileMenuOpen(false);
+    if (showLoginView) {
+      closeLoginScreen();
+      setTimeout(() => {
+        document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
+      }, 60);
+      return;
+    }
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
   }
 
@@ -260,13 +326,28 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   }
 
   useEffect(() => {
-    void loadMasterStatus();
-  }, []);
+    if (showLoginView && !masterStatus) {
+      void loadMasterStatus();
+    }
+  }, [showLoginView, masterStatus]);
 
   useEffect(() => {
-    if (!mpReturn) return;
-    document.getElementById('acesso')?.scrollIntoView({ behavior: 'smooth' });
+    if (mpReturn) {
+      setShowLoginView(true);
+    }
   }, [mpReturn]);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      if (window.location.hash === '#entrar') {
+        setShowLoginView(true);
+      } else if (window.location.hash === '') {
+        setShowLoginView(false);
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
 
   async function handleCompanySubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -411,6 +492,394 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       ? SEGMENT_GROUPS
       : SEGMENT_GROUPS.filter((g) => g.label === activeSegmentGroup);
 
+  // Dedicated Login Screen (Empresa / Revendedor / Master)
+  if (showLoginView) {
+    return (
+      <div className="min-h-screen flex flex-col bg-[#03173C] text-white transition-colors">
+        <header className="border-b border-white/10 bg-[#03173C]/95 backdrop-blur-sm">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+            <button
+              type="button"
+              onClick={closeLoginScreen}
+              className="inline-flex items-center gap-2 text-sm font-semibold text-blue-100 hover:text-white transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4 shrink-0" />
+              <span>Voltar ao site</span>
+            </button>
+
+            <a
+              href="#topo"
+              onClick={(e) => {
+                e.preventDefault();
+                closeLoginScreen();
+              }}
+              className="flex items-center gap-2 whitespace-nowrap shrink-0"
+            >
+              <img
+                src="/logo.jpg"
+                alt="UP Vendas"
+                className="w-8 h-8 rounded-lg object-cover border border-white/15 shrink-0"
+              />
+              <span className="font-display font-extrabold text-base tracking-normal text-white">
+                UP <span className="text-[#60A5FA]">Vendas</span>
+              </span>
+            </a>
+
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              aria-label={darkMode ? 'Ativar tema claro' : 'Ativar tema escuro'}
+              className="p-2 rounded-lg border border-white/15 bg-white/5 text-blue-100 hover:bg-white/10 transition-colors cursor-pointer"
+            >
+              {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+          </div>
+        </header>
+
+        <LegalPoliciesModal
+          open={legalModalOpen}
+          initialTab={legalInitialTab}
+          onClose={() => setLegalModalOpen(false)}
+        />
+
+        <TrialSignupModal
+          open={trialModalOpen}
+          onClose={() => setTrialModalOpen(false)}
+          onOpenLegalPolicy={openLegalPolicy}
+          onOpenDemo={onOpenDemo}
+          whatsappNumber={COMMERCIAL_WHATSAPP_NUMBER}
+          heroThumbSrc={HERO_MERCHANT_IMAGE}
+        />
+
+        <main className="flex-1 flex items-center justify-center p-4 sm:p-6 lg:p-10">
+          <div className="w-full max-w-md p-6 sm:p-8 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-2xl">
+            <div className="flex items-center gap-3 mb-5 pb-4 border-b border-slate-200 dark:border-slate-800">
+              <img
+                src="/logo.jpg"
+                alt="UP Vendas"
+                className="w-10 h-10 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+              />
+              <div className="min-w-0">
+                <h1 className="font-display font-extrabold text-base tracking-normal text-[#0B1F4D] dark:text-white truncate">
+                  Entrar no UP Vendas
+                </h1>
+                <p className="text-xs font-medium text-slate-600 dark:text-slate-400 truncate">
+                  Acesso ao Sistema PDV &amp; Gestão
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg mb-6">
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('company');
+                  setError('');
+                  setErrorMeta(null);
+                }}
+                className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-md text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                  tab === 'company'
+                    ? 'bg-white dark:bg-slate-900 text-[#0B1F4D] dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <Building2 className="w-4 h-4 shrink-0" />
+                <span>Empresa</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('reseller');
+                  setError('');
+                  setErrorMeta(null);
+                }}
+                className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-md text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                  tab === 'reseller'
+                    ? 'bg-white dark:bg-slate-900 text-[#0B1F4D] dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <Handshake className="w-4 h-4 shrink-0" />
+                <span>Revendedor</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('master');
+                  setError('');
+                  setErrorMeta(null);
+                }}
+                className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-md text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                  tab === 'master'
+                    ? 'bg-white dark:bg-slate-900 text-[#0B1F4D] dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <KeyRound className="w-4 h-4 shrink-0" />
+                <span>Master</span>
+              </button>
+            </div>
+
+            {mpReturn && (
+              <div className="mb-5 p-3.5 rounded-lg border border-blue-200 dark:border-blue-900/60 bg-blue-50 dark:bg-blue-950/30 text-sm text-[#0B1F4D] dark:text-blue-200">
+                Retorno do Mercado Pago detectado
+                {mpReturn.invoiceId ? ` (fatura ${mpReturn.invoiceId})` : ''}. Entre com a conta da empresa para verificar o status e concluir a atualização da assinatura.
+              </div>
+            )}
+
+            {error && (
+              <div
+                role="alert"
+                className="mb-5 p-3.5 rounded-lg border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 text-sm font-medium text-red-700 dark:text-red-300 space-y-1.5"
+              >
+                <p className="font-semibold">{error}</p>
+                {errorMeta?.hint && (
+                  <p className="text-xs text-red-600 dark:text-red-300/90 leading-relaxed">{errorMeta.hint}</p>
+                )}
+                {errorMeta?.code && (
+                  <p className="text-[11px] font-mono uppercase tracking-wide text-red-600/90 dark:text-red-400">
+                    Código: {errorMeta.code}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {tab === 'company' ? (
+              <form onSubmit={handleCompanySubmit} className="space-y-4">
+                <div>
+                  <h2 className="font-display text-xl font-bold tracking-normal text-[#0B1F4D] dark:text-slate-50">
+                    Entrar na Empresa
+                  </h2>
+                  <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
+                    Informe o usuário e senha fornecidos para sua loja.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1.5">
+                    Usuário de acesso
+                  </label>
+                  <div className="relative">
+                    <User className="w-4 h-4 text-slate-500 dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      required
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value)}
+                      placeholder="ex: mercado.admin"
+                      className="w-full pl-9 pr-3 py-2.5 text-base sm:text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30 focus:border-[#2563EB]"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1.5">
+                    Senha
+                  </label>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-slate-500 dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="password"
+                      required
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className="w-full pl-9 pr-3 py-2.5 text-base sm:text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30 focus:border-[#2563EB]"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-3 px-4 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-60 text-white text-sm sm:text-base font-bold transition-colors cursor-pointer"
+                >
+                  {loading ? 'Autenticando...' : 'Acessar Painel da Empresa'}
+                </button>
+
+                <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 text-sm text-slate-600 dark:text-slate-300">
+                  <span>Ainda não tem acesso?</span>
+                  <button
+                    type="button"
+                    onClick={() => setTrialModalOpen(true)}
+                    className="font-bold text-[#2563EB] dark:text-blue-400 hover:underline cursor-pointer"
+                  >
+                    Começar teste grátis
+                  </button>
+                </div>
+              </form>
+            ) : tab === 'reseller' ? (
+              <form onSubmit={handleResellerSubmit} className="space-y-4">
+                <div>
+                  <h2 className="font-display text-xl font-bold tracking-normal text-[#0B1F4D] dark:text-slate-50">
+                    Portal do Revendedor
+                  </h2>
+                  <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
+                    Acompanhe sua carteira de lojas vinculadas, código de indicação e comissões.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1.5">
+                    E-mail do revendedor
+                  </label>
+                  <div className="relative">
+                    <User className="w-4 h-4 text-slate-500 dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="email"
+                      required
+                      value={resellerEmail}
+                      onChange={(e) => setResellerEmail(e.target.value)}
+                      placeholder="voce@empresa.com"
+                      className="w-full pl-9 pr-3 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30 focus:border-[#2563EB]"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1.5">
+                    Senha
+                  </label>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-slate-500 dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="password"
+                      required
+                      value={resellerPassword}
+                      onChange={(e) => setResellerPassword(e.target.value)}
+                      placeholder="Sua senha de revendedor"
+                      className="w-full pl-9 pr-3 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30 focus:border-[#2563EB]"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-3 px-4 rounded-lg bg-[#0B1F4D] dark:bg-[#2563EB] hover:bg-[#102A66] dark:hover:bg-[#1D4ED8] disabled:opacity-60 text-white text-sm font-bold transition-colors cursor-pointer"
+                >
+                  {loading ? 'Autenticando...' : 'Acessar Painel do Revendedor'}
+                </button>
+              </form>
+            ) : masterStatusLoading && !masterStatus ? (
+              <div className="space-y-3 py-4">
+                <p className="text-sm font-medium text-slate-600 dark:text-slate-300">
+                  Verificando status da Configuração Inicial Master...
+                </p>
+              </div>
+            ) : masterStatusError && !masterStatus ? (
+              <div className="space-y-4">
+                <div
+                  role="alert"
+                  className="p-4 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 text-sm text-slate-900 dark:text-amber-100 space-y-2"
+                >
+                  <p className="font-bold">Não foi possível consultar a Configuração Inicial Master</p>
+                  <p className="text-sm text-slate-700 dark:text-amber-200">{masterStatusError.message}</p>
+                  {masterStatusError.hint && (
+                    <p className="text-xs text-slate-700 dark:text-amber-300/90 leading-relaxed">
+                      {masterStatusError.hint}
+                    </p>
+                  )}
+                  {masterStatusError.code && (
+                    <p className="text-[11px] font-mono uppercase tracking-wide text-amber-800 dark:text-amber-300">
+                      Código: {masterStatusError.code}
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void loadMasterStatus()}
+                  className="w-full py-2.5 px-4 rounded-lg bg-[#0B1F4D] dark:bg-[#2563EB] hover:bg-[#102A66] dark:hover:bg-[#1D4ED8] text-white text-sm font-bold transition-colors cursor-pointer"
+                >
+                  Verificar conexão novamente
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleMasterSubmit} className="space-y-4">
+                <div>
+                  <h2 className="font-display text-xl font-bold tracking-normal text-[#0B1F4D] dark:text-slate-50">
+                    {needsMasterClaim ? 'Configuração Inicial Master' : 'Painel Administrativo Master'}
+                  </h2>
+                  <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
+                    {needsMasterClaim
+                      ? 'Primeiro acesso detectado. Defina o e-mail e a senha do proprietário da plataforma para proteger o controle geral.'
+                      : 'Acesso exclusivo para o Administrador Master e equipe interna autorizada da UP Vendas.'}
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1.5">
+                    {needsMasterClaim
+                      ? 'E-mail do Administrador Master'
+                      : masterStatus?.envConfigured && !masterStatus?.requireEmail
+                        ? 'E-mail de acesso (obrigatório para equipe interna)'
+                        : 'E-mail de acesso'}
+                  </label>
+                  <input
+                    type="email"
+                    required={Boolean(needsMasterClaim || !masterStatus?.envConfigured || masterStatus?.requireEmail)}
+                    value={masterEmail}
+                    onChange={(e) => setMasterEmail(e.target.value)}
+                    placeholder={
+                      masterStatus?.envConfigured && !masterStatus?.requireEmail && !needsMasterClaim
+                        ? 'equipe@upvendas.com (ou deixe vazio para Master)'
+                        : 'equipe@upvendas.com'
+                    }
+                    className="w-full px-3 py-2.5 text-base sm:text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30 focus:border-[#2563EB]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1.5">
+                    {needsMasterClaim ? 'Defina a Senha Master (mín. 6 caracteres)' : 'Senha de acesso'}
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    minLength={needsMasterClaim ? 6 : 1}
+                    value={masterPassword}
+                    onChange={(e) => setMasterPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className="w-full px-3 py-2.5 text-base sm:text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30 focus:border-[#2563EB]"
+                  />
+                </div>
+
+                {needsMasterClaim && (
+                  <div>
+                    <label className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1.5">
+                      Confirme a Senha Master
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      minLength={6}
+                      value={masterConfirm}
+                      onChange={(e) => setMasterConfirm(e.target.value)}
+                      placeholder="••••••••"
+                      className="w-full px-3 py-2.5 text-base sm:text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30 focus:border-[#2563EB]"
+                    />
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-3 px-4 rounded-lg bg-[#0B1F4D] dark:bg-[#2563EB] hover:bg-[#102A66] dark:hover:bg-[#1D4ED8] disabled:opacity-60 text-white text-sm sm:text-base font-bold transition-colors cursor-pointer"
+                >
+                  {loading
+                    ? 'Processando...'
+                    : needsMasterClaim
+                      ? 'Registrar Acesso Master e Entrar'
+                      : 'Entrar no Painel Master'}
+                </button>
+              </form>
+            )}
+          </div>
+        </main>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen flex flex-col bg-[#F4F7FB] dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
       {/* 3-Zone Top Bar (Deep Navy) */}
@@ -427,18 +896,21 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           >
             <img
               src="/logo.jpg"
-              alt="Up Vendas"
+              alt="UP Vendas"
               className="w-9 h-9 rounded-lg object-cover border border-white/15 shrink-0"
             />
             <span className="font-display font-extrabold text-lg tracking-normal text-white">
-              Up <span className="text-[#60A5FA]">Vendas</span>
+              UP <span className="text-[#60A5FA]">Vendas</span>
             </span>
           </a>
 
           {/* Zone 2: Clean single-line navigation links */}
           <nav className="hidden md:flex items-center gap-7 text-sm font-semibold text-blue-100/90">
+            <a href="#oferta" className="hover:text-white transition-colors whitespace-nowrap shrink-0">
+              Implantação
+            </a>
             <a href="#recursos" className="hover:text-white transition-colors whitespace-nowrap shrink-0">
-              Funcionalidades
+              Recursos
             </a>
             <a href="#segmentos" className="hover:text-white transition-colors whitespace-nowrap shrink-0">
               Segmentos
@@ -449,19 +921,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             <a href="#faq" className="hover:text-white transition-colors whitespace-nowrap shrink-0">
               Dúvidas
             </a>
-            <a href="#acesso" className="hover:text-white transition-colors whitespace-nowrap shrink-0">
-              Entrar
-            </a>
           </nav>
 
-          {/* Zone 3: Primary action + compact menu toggle on mobile */}
+          {/* Zone 3: Single primary action ("Entrar") + mobile menu */}
           <div className="flex items-center gap-2.5 shrink-0">
             <button
               type="button"
-              onClick={() => setTrialModalOpen(true)}
-              className="hidden sm:inline-flex items-center justify-center px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              onClick={openLoginScreen}
+              className="inline-flex items-center justify-center px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Testar grátis
+              Entrar
             </button>
             <button
               type="button"
@@ -488,6 +957,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           <div className="md:hidden border-t border-white/10 bg-[#041B47] px-4 py-4 space-y-3">
             <nav className="flex flex-col space-y-1 text-sm font-semibold text-blue-50">
               <a
+                href="#oferta"
+                onClick={(e) => {
+                  e.preventDefault();
+                  scrollToSection('oferta');
+                }}
+                className="px-3 py-2.5 rounded-lg hover:bg-white/10 transition-colors"
+              >
+                Implantação grátis
+              </a>
+              <a
                 href="#recursos"
                 onClick={(e) => {
                   e.preventDefault();
@@ -495,7 +974,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 }}
                 className="px-3 py-2.5 rounded-lg hover:bg-white/10 transition-colors"
               >
-                Funcionalidades
+                Recursos
               </a>
               <a
                 href="#segmentos"
@@ -527,16 +1006,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               >
                 Dúvidas
               </a>
-              <a
-                href="#acesso"
-                onClick={(e) => {
-                  e.preventDefault();
-                  scrollToSection('acesso');
-                }}
-                className="px-3 py-2.5 rounded-lg hover:bg-white/10 transition-colors"
-              >
-                Entrar na conta
-              </a>
             </nav>
 
             <div className="pt-3 border-t border-white/10 flex flex-col gap-2.5">
@@ -548,7 +1017,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 }}
                 className="w-full py-3 px-4 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-bold cursor-pointer"
               >
-                Testar grátis por 7 dias
+                Começar teste grátis
               </button>
               <div className="flex items-center justify-between gap-2 pt-1">
                 <button
@@ -592,83 +1061,51 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       />
 
       <main id="topo" className="flex-1">
-        {/* HERO SECTION — Deep Navy + Sapphire Blue inspired by VendaTotal */}
+        {/* 1. HERO SECTION */}
         <section className="relative overflow-hidden bg-[#03173C] text-white">
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(37,99,235,0.26),transparent_58%),radial-gradient(ellipse_at_bottom_left,rgba(29,78,216,0.18),transparent_55%)]"
+            className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(37,99,235,0.28),transparent_58%),radial-gradient(ellipse_at_bottom_left,rgba(20,184,166,0.14),transparent_55%)]"
           />
           <div className="relative max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-12 sm:pt-14 sm:pb-16 lg:pt-16 lg:pb-20">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
-              {/* Hero Copy & 3 Required Action Buttons */}
               <div className="lg:col-span-6 text-center lg:text-left">
-                <p className="text-xs sm:text-sm font-bold tracking-wider uppercase text-[#93C5FD]">
-                  Sistema Universal de Vendas e Gestão
+                <p className="text-xs sm:text-sm font-bold tracking-wider uppercase text-teal-300">
+                  PDV E GESTÃO PARA O PEQUENO COMÉRCIO
                 </p>
 
-                <h1 className="mt-3 font-display text-[clamp(2.1rem,4.3vw,3.35rem)] font-extrabold tracking-normal leading-[1.1] text-white [text-wrap:balance]">
-                  Turbine a gestão do seu negócio com o{' '}
-                  <span className="text-[#60A5FA]">Up Vendas PDV</span>
+                <h1 className="mt-3 font-display text-[clamp(2rem,4vw,3.15rem)] font-extrabold tracking-normal leading-[1.12] text-white [text-wrap:balance]">
+                  PDV simples para sua loja vender, controlar estoque e fiado — sem planilha
                 </h1>
 
                 <p className="mt-4 text-base sm:text-lg text-blue-100/90 leading-relaxed max-w-xl mx-auto lg:mx-0">
-                  Sistema universal de vendas e gestão para diferentes segmentos empresariais: frente de caixa rápida,
-                  controle de estoque, clientes, crediário, fornecedores e caixa financeiro no computador, tablet ou celular.
+                  Frente de caixa no computador ou no celular, com pagamento misto (Pix, dinheiro e cartão), leitor por câmera, impressora térmica e relatórios. A partir de R$ 39,90/mês, sem fidelidade.
                 </p>
 
-                {/* Exact 3 Requested Buttons */}
-                <div className="mt-7 flex flex-col sm:flex-row lg:flex-col xl:flex-row flex-wrap items-stretch sm:items-center justify-center lg:justify-start gap-3">
+                {/* Primary & Secondary CTAs only */}
+                <div className="mt-7 flex flex-col sm:flex-row items-stretch sm:items-center justify-center lg:justify-start gap-3">
                   <button
                     type="button"
                     onClick={() => setTrialModalOpen(true)}
-                    className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-extrabold tracking-wide shadow-md transition-colors whitespace-nowrap cursor-pointer min-h-[48px]"
+                    className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm sm:text-base font-extrabold shadow-md transition-colors whitespace-nowrap cursor-pointer min-h-[48px]"
                   >
-                    <span>TESTAR GRÁTIS</span>
+                    <span>Começar teste grátis</span>
                     <ArrowRight className="w-4 h-4 shrink-0" />
                   </button>
 
                   <button
                     type="button"
-                    onClick={handleDownloadClick}
-                    className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full border border-white/35 bg-white/10 hover:bg-white/15 text-white text-sm font-bold tracking-wide transition-colors whitespace-nowrap cursor-pointer min-h-[48px]"
-                  >
-                    <Download className="w-4 h-4 shrink-0 text-[#93C5FD]" />
-                    <span>{isInstalled ? 'APP INSTALADO' : 'BAIXAR UP VENDAS'}</span>
-                  </button>
-
-                  <a
-                    href={COMMERCIAL_WHATSAPP_SUPPORT_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full border border-[#60A5FA]/50 bg-transparent hover:bg-[#2563EB]/20 text-white text-sm font-bold tracking-wide transition-colors whitespace-nowrap min-h-[48px]"
-                  >
-                    <MessageCircle className="w-4 h-4 shrink-0 text-[#60A5FA]" />
-                    <span>FALAR NO WHATSAPP</span>
-                  </a>
-                </div>
-
-                <div className="mt-5 flex flex-wrap items-center justify-center lg:justify-start gap-x-4 gap-y-2 text-xs sm:text-sm text-blue-200/90 font-medium">
-                  <span>7 dias de teste</span>
-                  <span aria-hidden="true">·</span>
-                  <button
-                    type="button"
                     onClick={onOpenDemo}
-                    className="hover:text-white underline underline-offset-4 cursor-pointer"
+                    className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full border border-white/35 bg-white/10 hover:bg-white/15 text-white text-sm sm:text-base font-bold transition-colors whitespace-nowrap cursor-pointer min-h-[48px]"
                   >
-                    Simular PDV sem cadastro
+                    <Play className="w-4 h-4 fill-current text-teal-300 shrink-0" />
+                    <span>Simular PDV sem cadastro</span>
                   </button>
-                  <span aria-hidden="true">·</span>
-                  <a
-                    href="#acesso"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      scrollToSection('acesso');
-                    }}
-                    className="hover:text-white underline underline-offset-4"
-                  >
-                    Já sou cliente (Entrar)
-                  </a>
                 </div>
+
+                <p className="mt-5 text-xs sm:text-sm text-blue-100/85 font-medium leading-relaxed max-w-xl mx-auto lg:mx-0">
+                  7 dias de teste + implantação e cadastro inicial grátis + primeiro mês grátis após o teste. Sem cartão para testar e sem fidelidade.
+                </p>
               </div>
 
               {/* Hero Commercial Showcase Image */}
@@ -677,7 +1114,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   <div className="relative w-full max-w-[520px] rounded-2xl overflow-hidden bg-[#03173C]">
                     <img
                       src={HERO_MERCHANT_IMAGE}
-                      alt="Empreendedora utilizando o Up Vendas PDV em notebook com leitor de código de barras e impressora térmica"
+                      alt="Empreendedora utilizando o UP Vendas PDV em notebook com leitor de código de barras e impressora térmica"
                       referrerPolicy="no-referrer"
                       onError={() => setHeroImgFailed(true)}
                       className="w-full h-auto object-cover"
@@ -687,13 +1124,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   <div className="w-full max-w-[440px] aspect-[4/3] rounded-2xl border border-white/15 bg-[#071F4D] flex flex-col items-center justify-center gap-4 p-8 text-center">
                     <img
                       src="/logo.jpg"
-                      alt="Up Vendas"
+                      alt="UP Vendas"
                       className="w-20 h-20 rounded-2xl object-cover border-2 border-[#2563EB]"
                     />
                     <div>
-                      <p className="font-display text-xl font-extrabold text-white">Up Vendas PDV</p>
+                      <p className="font-display text-xl font-extrabold text-white">UP Vendas PDV</p>
                       <p className="mt-1 text-sm text-blue-200">
-                        Frente de caixa, estoque, crediário e relatórios no mesmo lugar.
+                        Frente de caixa, estoque, fiado e relatórios no mesmo lugar.
                       </p>
                     </div>
                   </div>
@@ -703,7 +1140,44 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           </div>
         </section>
 
-        {/* CAPABILITIES / FUNCIONALIDADES */}
+        {/* 2. OFFER SECTION — "A gente deixa sua loja pronta para você" */}
+        <section
+          id="oferta"
+          className="bg-[#0B1F4D] text-white border-b border-white/10 py-14 lg:py-16"
+        >
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div className="max-w-2xl">
+              <p className="text-xs font-bold uppercase tracking-wider text-teal-300">
+                Comece sem trabalho inicial
+              </p>
+              <h2 className="mt-2 font-display text-2xl sm:text-3xl font-extrabold tracking-normal text-white [text-wrap:balance]">
+                A gente deixa sua loja pronta para você
+              </h2>
+              <p className="mt-3 text-base text-blue-100/90 leading-relaxed">
+                Na implantação, nossa equipe cria sua empresa no sistema, aplica sua logo e cores e cadastra seus produtos iniciais a partir da lista ou das fotos que você enviar. Você só começa a vender.
+              </p>
+            </div>
+
+            <div className="mt-9 grid grid-cols-1 md:grid-cols-3 gap-5">
+              {OFFER_HIGHLIGHTS.map((item) => (
+                <div
+                  key={item.title}
+                  className="p-6 rounded-2xl border border-white/15 bg-white/5"
+                >
+                  <span className="font-mono text-sm font-bold text-teal-300">{item.index}</span>
+                  <h3 className="mt-2 font-display text-lg font-bold tracking-normal text-white">
+                    {item.title}
+                  </h3>
+                  <p className="mt-2 text-sm text-blue-100/85 leading-relaxed">
+                    {item.description}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* CAPABILITIES / RECURSOS */}
         <section
           id="recursos"
           className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 py-16 lg:py-20"
@@ -717,81 +1191,48 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 Tudo que o balcão precisa para vender sem fila e sem planilhas.
               </h2>
               <p className="mt-3 text-base text-slate-600 dark:text-slate-300 leading-relaxed">
-                Atenda no balcão pelo computador ou celular, leia códigos de barras com leitor USB ou câmera traseira,
-                controle vendas no crediário e acompanhe o caixa da loja em tempo real.
+                Atenda no balcão pelo computador ou celular, leia códigos de barras com leitor USB ou câmera traseira, controle vendas no crediário e acompanhe o caixa da loja em tempo real.
               </p>
             </div>
 
             <div className="mt-10 grid grid-cols-1 lg:grid-cols-12 gap-5">
               <div className="lg:col-span-7 p-6 sm:p-7 rounded-2xl border border-slate-200 dark:border-slate-800 bg-[#F4F7FB] dark:bg-slate-950/60">
-                <span className="font-mono text-sm font-bold text-[#2563EB] dark:text-blue-400">01.</span>
-                <h3 className="mt-2 font-display text-lg sm:text-xl font-bold text-[#0B1F4D] dark:text-slate-100">
+                <span className="font-mono text-sm font-bold text-teal-600 dark:text-teal-400">01.</span>
+                <h3 className="mt-2 font-display text-lg sm:text-xl font-bold tracking-normal text-[#0B1F4D] dark:text-slate-100">
                   Frente de Caixa Ágil com Pagamento Misto e Desconto
                 </h3>
                 <p className="mt-2 text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
-                  Combine PIX, dinheiro com troco automático e cartões na mesma venda, aplique descontos em reais e emita o
-                  comprovante pronto para impressora térmica ou folha A4.
+                  Combine PIX, dinheiro com troco automático e cartões na mesma venda, aplique descontos em reais e emita o comprovante sem valor fiscal pronto para impressora térmica ou folha A4.
                 </p>
               </div>
 
               <div className="lg:col-span-5 p-6 sm:p-7 rounded-2xl border border-slate-200 dark:border-slate-800 bg-[#F4F7FB] dark:bg-slate-950/60">
-                <span className="font-mono text-sm font-bold text-[#2563EB] dark:text-blue-400">02.</span>
-                <h3 className="mt-2 font-display text-lg sm:text-xl font-bold text-[#0B1F4D] dark:text-slate-100">
+                <span className="font-mono text-sm font-bold text-teal-600 dark:text-teal-400">02.</span>
+                <h3 className="mt-2 font-display text-lg sm:text-xl font-bold tracking-normal text-[#0B1F4D] dark:text-slate-100">
                   Cadastro Contínuo por Código de Barras
                 </h3>
                 <p className="mt-2 text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
-                  Use leitor físico ou a câmera traseira do celular com bip sonoro, checagem instantânea de item já
-                  cadastrado e reposição em segundos.
+                  Use leitor físico USB ou, a partir do plano Profissional, a câmera traseira do celular com bip sonoro para checagem instantânea e reposição rápida.
                 </p>
               </div>
 
               <div className="lg:col-span-5 p-6 sm:p-7 rounded-2xl border border-slate-200 dark:border-slate-800 bg-[#F4F7FB] dark:bg-slate-950/60">
-                <span className="font-mono text-sm font-bold text-[#2563EB] dark:text-blue-400">03.</span>
-                <h3 className="mt-2 font-display text-lg sm:text-xl font-bold text-[#0B1F4D] dark:text-slate-100">
+                <span className="font-mono text-sm font-bold text-teal-600 dark:text-teal-400">03.</span>
+                <h3 className="mt-2 font-display text-lg sm:text-xl font-bold tracking-normal text-[#0B1F4D] dark:text-slate-100">
                   Clientes e Crediário (Fiado) Organizado
                 </h3>
                 <p className="mt-2 text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
-                  Vincule compras ao cliente no ato da venda, consulte histórico de visitas e acompanhe contas em aberto
-                  sem caderninhos perdidos.
+                  Vincule compras ao cliente no ato da venda, consulte histórico de visitas e acompanhe contas em aberto sem caderninhos perdidos.
                 </p>
               </div>
 
               <div className="lg:col-span-7 p-6 sm:p-7 rounded-2xl border border-slate-200 dark:border-slate-800 bg-[#F4F7FB] dark:bg-slate-950/60">
-                <span className="font-mono text-sm font-bold text-[#2563EB] dark:text-blue-400">04.</span>
-                <h3 className="mt-2 font-display text-lg sm:text-xl font-bold text-[#0B1F4D] dark:text-slate-100">
+                <span className="font-mono text-sm font-bold text-teal-600 dark:text-teal-400">04.</span>
+                <h3 className="mt-2 font-display text-lg sm:text-xl font-bold tracking-normal text-[#0B1F4D] dark:text-slate-100">
                   Controle de Caixa, Sangria e Relatórios
                 </h3>
                 <p className="mt-2 text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
-                  Acompanhe abertura de turno, suprimentos, sangrias e faturamento líquido por forma de pagamento em
-                  painel único, com histórico completo de vendas.
-                </p>
-              </div>
-            </div>
-
-            {/* Preserved 3 Operational Highlights */}
-            <div className="mt-10 pt-8 border-t border-slate-200 dark:border-slate-800 grid grid-cols-1 md:grid-cols-3 gap-6">
-              <div>
-                <h3 className="font-display text-base font-bold text-[#0B1F4D] dark:text-white">
-                  Simulador Aberto
-                </h3>
-                <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                  Teste vendas, desconto, pagamento misto e comprovante sem criar conta.
-                </p>
-              </div>
-              <div>
-                <h3 className="font-display text-base font-bold text-[#0B1F4D] dark:text-white">
-                  Leitor USB e Câmera
-                </h3>
-                <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                  Cadastro contínuo de produtos direto pelo código de barras com bip.
-                </p>
-              </div>
-              <div>
-                <h3 className="font-display text-base font-bold text-[#0B1F4D] dark:text-white">
-                  Multiusuário Isolado
-                </h3>
-                <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                  Permissões por operador, abertura e fechamento de caixa diário.
+                  Acompanhe abertura de turno, suprimentos, sangrias e faturamento líquido por forma de pagamento em painel único, com histórico completo de vendas.
                 </p>
               </div>
             </div>
@@ -810,10 +1251,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   Segmentos Empresariais
                 </p>
                 <h2 className="mt-2 font-display text-2xl sm:text-3xl font-extrabold tracking-normal text-[#0B1F4D] dark:text-white [text-wrap:balance]">
-                  Um sistema universal pronto para {TOTAL_SEGMENTS_COUNT} segmentos de mercado.
+                  Atende {TOTAL_SEGMENTS_COUNT} segmentos de comércio e serviços.
                 </h2>
                 <p className="mt-2 text-base text-slate-600 dark:text-slate-300 leading-relaxed">
-                  De mercadinhos e restaurantes a oficinas, salões de beleza e assistência técnica — cada empresa opera em ambiente isolado com configurações ajustadas ao seu ramo.
+                  De mercadinhos e restaurantes a oficinas, salões de beleza e assistência técnica — cada loja opera em ambiente isolado com configurações ajustadas ao seu ramo.
                 </p>
               </div>
 
@@ -822,7 +1263,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 onClick={() => setTrialModalOpen(true)}
                 className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-bold transition-colors self-start lg:self-auto whitespace-nowrap cursor-pointer"
               >
-                <span>Testar no meu segmento</span>
+                <span>Começar teste grátis</span>
                 <ArrowRight className="w-4 h-4 shrink-0" />
               </button>
             </div>
@@ -887,382 +1328,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           </div>
         </section>
 
-        {/* LOGIN & ACCESS SECTION (100% Preserved Auth Flows) */}
-        <section
-          id="acesso"
-          className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 py-16 lg:py-20"
-        >
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
-              {/* Left: Existing Client / Partner Guide */}
-              <div className="lg:col-span-6 space-y-6">
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-wider text-[#2563EB] dark:text-blue-400">
-                    Acesso ao Sistema
-                  </p>
-                  <h2 className="mt-2 font-display text-2xl sm:text-3xl font-extrabold tracking-normal text-[#0B1F4D] dark:text-white [text-wrap:balance]">
-                    Já é cliente, revendedor ou administrador? Entre na sua conta.
-                  </h2>
-                  <p className="mt-3 text-base text-slate-600 dark:text-slate-300 leading-relaxed">
-                    Acesse o painel da sua empresa para operar o PDV, o portal de revendedores para acompanhar sua carteira ou o painel administrativo Master.
-                  </p>
-                </div>
-
-                <div className="space-y-3 pt-2 border-t border-slate-200 dark:border-slate-800">
-                  <button
-                    type="button"
-                    onClick={onOpenDemo}
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-lg bg-[#0B1F4D] dark:bg-slate-800 hover:bg-[#102A66] dark:hover:bg-slate-700 text-white text-sm font-bold transition-colors cursor-pointer"
-                  >
-                    <Play className="w-4 h-4 fill-current text-[#60A5FA]" />
-                    <span>Testar Simulador PDV sem Cadastro</span>
-                  </button>
-                  <p className="text-sm text-slate-600 dark:text-slate-400">
-                    Ainda não tem usuário e senha?{' '}
-                    <button
-                      type="button"
-                      onClick={() => setTrialModalOpen(true)}
-                      className="font-bold text-[#2563EB] dark:text-blue-400 hover:underline cursor-pointer"
-                    >
-                      Solicite 7 dias grátis aqui
-                    </button>
-                    .
-                  </p>
-                </div>
-              </div>
-
-              {/* Right: Preserved Login Card */}
-              <div className="lg:col-span-6 p-6 sm:p-8 rounded-2xl border border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950 shadow-sm">
-                <div className="flex items-center gap-3 mb-5 pb-4 border-b border-slate-200 dark:border-slate-800">
-                  <img
-                    src="/logo.jpg"
-                    alt="Up Vendas"
-                    className="w-10 h-10 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
-                  />
-                  <div className="min-w-0">
-                    <div className="font-display font-extrabold text-base text-[#0B1F4D] dark:text-white truncate">
-                      Up Vendas
-                    </div>
-                    <div className="text-xs font-medium text-slate-600 dark:text-slate-400 truncate">
-                      Acesso ao Sistema PDV &amp; Gestão
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg mb-6">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTab('company');
-                      setError('');
-                      setErrorMeta(null);
-                    }}
-                    className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-md text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
-                      tab === 'company'
-                        ? 'bg-white dark:bg-slate-900 text-[#0B1F4D] dark:text-slate-100 shadow-xs'
-                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                    }`}
-                  >
-                    <Building2 className="w-4 h-4 shrink-0" />
-                    <span>Empresa</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTab('reseller');
-                      setError('');
-                      setErrorMeta(null);
-                    }}
-                    className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-md text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
-                      tab === 'reseller'
-                        ? 'bg-white dark:bg-slate-900 text-[#0B1F4D] dark:text-slate-100 shadow-xs'
-                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                    }`}
-                  >
-                    <Handshake className="w-4 h-4 shrink-0" />
-                    <span>Revendedor</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTab('master');
-                      setError('');
-                      setErrorMeta(null);
-                    }}
-                    className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-md text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
-                      tab === 'master'
-                        ? 'bg-white dark:bg-slate-900 text-[#0B1F4D] dark:text-slate-100 shadow-xs'
-                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                    }`}
-                  >
-                    <KeyRound className="w-4 h-4 shrink-0" />
-                    <span>Master</span>
-                  </button>
-                </div>
-
-                {mpReturn && (
-                  <div className="mb-5 p-3.5 rounded-lg border border-blue-200 dark:border-blue-900/60 bg-blue-50 dark:bg-blue-950/30 text-sm text-[#0B1F4D] dark:text-blue-200">
-                    Retorno do Mercado Pago detectado
-                    {mpReturn.invoiceId ? ` (fatura ${mpReturn.invoiceId})` : ''}. Entre com a conta da empresa para verificar o status e concluir a atualização da assinatura.
-                  </div>
-                )}
-
-                {error && (
-                  <div
-                    role="alert"
-                    className="mb-5 p-3.5 rounded-lg border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 text-sm font-medium text-red-700 dark:text-red-300 space-y-1.5"
-                  >
-                    <p className="font-semibold">{error}</p>
-                    {errorMeta?.hint && (
-                      <p className="text-xs text-red-600 dark:text-red-300/90 leading-relaxed">{errorMeta.hint}</p>
-                    )}
-                    {errorMeta?.code && (
-                      <p className="text-[11px] font-mono uppercase tracking-wide text-red-600/90 dark:text-red-400">
-                        Código: {errorMeta.code}
-                      </p>
-                    )}
-                  </div>
-                )}
-
-                {tab === 'company' ? (
-                  <form onSubmit={handleCompanySubmit} className="space-y-4">
-                    <div>
-                      <h3 className="font-display text-xl font-bold text-[#0B1F4D] dark:text-slate-50">
-                        Entrar na Empresa
-                      </h3>
-                      <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
-                        Informe o usuário e senha fornecidos para sua loja.
-                      </p>
-                    </div>
-
-                    <div>
-                      <label className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1.5">
-                        Usuário de acesso
-                      </label>
-                      <div className="relative">
-                        <User className="w-4 h-4 text-slate-500 dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                        <input
-                          type="text"
-                          required
-                          value={username}
-                          onChange={(e) => setUsername(e.target.value)}
-                          placeholder="ex: mercado.admin"
-                          className="w-full pl-9 pr-3 py-2.5 text-base sm:text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30 focus:border-[#2563EB]"
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1.5">
-                        Senha
-                      </label>
-                      <div className="relative">
-                        <Lock className="w-4 h-4 text-slate-500 dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                        <input
-                          type="password"
-                          required
-                          value={password}
-                          onChange={(e) => setPassword(e.target.value)}
-                          placeholder="••••••••"
-                          className="w-full pl-9 pr-3 py-2.5 text-base sm:text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30 focus:border-[#2563EB]"
-                        />
-                      </div>
-                    </div>
-
-                    <button
-                      type="submit"
-                      disabled={loading}
-                      className="w-full py-3 px-4 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-60 text-white text-sm sm:text-base font-bold transition-colors cursor-pointer"
-                    >
-                      {loading ? 'Autenticando...' : 'Acessar Painel da Empresa'}
-                    </button>
-
-                    <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 text-sm text-slate-600 dark:text-slate-300">
-                      <span>Ainda não tem acesso?</span>
-                      <button
-                        type="button"
-                        onClick={() => scrollToSection('planos')}
-                        className="font-bold text-[#2563EB] dark:text-blue-400 hover:underline cursor-pointer"
-                      >
-                        Escolher plano
-                      </button>
-                    </div>
-                  </form>
-                ) : tab === 'reseller' ? (
-                  <form onSubmit={handleResellerSubmit} className="space-y-4">
-                    <div>
-                      <h3 className="font-display text-xl font-bold text-[#0B1F4D] dark:text-slate-50">
-                        Portal do Revendedor
-                      </h3>
-                      <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
-                        Acompanhe sua carteira de lojas vinculadas, código de indicação e comissões.
-                      </p>
-                    </div>
-
-                    <div>
-                      <label className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1.5">
-                        E-mail do revendedor
-                      </label>
-                      <div className="relative">
-                        <User className="w-4 h-4 text-slate-500 dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                        <input
-                          type="email"
-                          required
-                          value={resellerEmail}
-                          onChange={(e) => setResellerEmail(e.target.value)}
-                          placeholder="voce@empresa.com"
-                          className="w-full pl-9 pr-3 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30 focus:border-[#2563EB]"
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1.5">
-                        Senha
-                      </label>
-                      <div className="relative">
-                        <Lock className="w-4 h-4 text-slate-500 dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                        <input
-                          type="password"
-                          required
-                          value={resellerPassword}
-                          onChange={(e) => setResellerPassword(e.target.value)}
-                          placeholder="Sua senha de revendedor"
-                          className="w-full pl-9 pr-3 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30 focus:border-[#2563EB]"
-                        />
-                      </div>
-                    </div>
-
-                    <button
-                      type="submit"
-                      disabled={loading}
-                      className="w-full py-3 px-4 rounded-lg bg-[#0B1F4D] dark:bg-[#2563EB] hover:bg-[#102A66] dark:hover:bg-[#1D4ED8] disabled:opacity-60 text-white text-sm font-bold transition-colors cursor-pointer"
-                    >
-                      {loading ? 'Autenticando...' : 'Acessar Painel do Revendedor'}
-                    </button>
-                  </form>
-                ) : masterStatusLoading && !masterStatus ? (
-                  <div className="space-y-3 py-4">
-                    <p className="text-sm font-medium text-slate-600 dark:text-slate-300">
-                      Verificando status da Configuração Inicial Master...
-                    </p>
-                  </div>
-                ) : masterStatusError && !masterStatus ? (
-                  <div className="space-y-4">
-                    <div
-                      role="alert"
-                      className="p-4 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 text-sm text-slate-900 dark:text-amber-100 space-y-2"
-                    >
-                      <p className="font-bold">Não foi possível consultar a Configuração Inicial Master</p>
-                      <p className="text-sm text-slate-700 dark:text-amber-200">{masterStatusError.message}</p>
-                      {masterStatusError.hint && (
-                        <p className="text-xs text-slate-700 dark:text-amber-300/90 leading-relaxed">
-                          {masterStatusError.hint}
-                        </p>
-                      )}
-                      {masterStatusError.code && (
-                        <p className="text-[11px] font-mono uppercase tracking-wide text-amber-800 dark:text-amber-300">
-                          Código: {masterStatusError.code}
-                        </p>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void loadMasterStatus()}
-                      className="w-full py-2.5 px-4 rounded-lg bg-[#0B1F4D] dark:bg-[#2563EB] hover:bg-[#102A66] dark:hover:bg-[#1D4ED8] text-white text-sm font-bold transition-colors cursor-pointer"
-                    >
-                      Verificar conexão novamente
-                    </button>
-                  </div>
-                ) : (
-                  <form onSubmit={handleMasterSubmit} className="space-y-4">
-                    <div>
-                      <h3 className="font-display text-xl font-bold text-[#0B1F4D] dark:text-slate-50">
-                        {needsMasterClaim ? 'Configuração Inicial Master' : 'Painel Administrativo Master'}
-                      </h3>
-                      <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
-                        {needsMasterClaim
-                          ? 'Primeiro acesso detectado. Defina o e-mail e a senha do proprietário da plataforma para proteger o controle geral.'
-                          : 'Acesso exclusivo para o Administrador Master e equipe interna autorizada da Up Vendas.'}
-                      </p>
-                    </div>
-
-                    <div>
-                      <label className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1.5">
-                        {needsMasterClaim
-                          ? 'E-mail do Administrador Master'
-                          : masterStatus?.envConfigured && !masterStatus?.requireEmail
-                            ? 'E-mail de acesso (obrigatório para equipe interna)'
-                            : 'E-mail de acesso'}
-                      </label>
-                      <input
-                        type="email"
-                        required={Boolean(needsMasterClaim || !masterStatus?.envConfigured || masterStatus?.requireEmail)}
-                        value={masterEmail}
-                        onChange={(e) => setMasterEmail(e.target.value)}
-                        placeholder={
-                          masterStatus?.envConfigured && !masterStatus?.requireEmail && !needsMasterClaim
-                            ? 'equipe@upvendas.com (ou deixe vazio para Master)'
-                            : 'equipe@upvendas.com'
-                        }
-                        className="w-full px-3 py-2.5 text-base sm:text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30 focus:border-[#2563EB]"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1.5">
-                        {needsMasterClaim ? 'Defina a Senha Master (mín. 6 caracteres)' : 'Senha de acesso'}
-                      </label>
-                      <input
-                        type="password"
-                        required
-                        minLength={needsMasterClaim ? 6 : 1}
-                        value={masterPassword}
-                        onChange={(e) => setMasterPassword(e.target.value)}
-                        placeholder="••••••••"
-                        className="w-full px-3 py-2.5 text-base sm:text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30 focus:border-[#2563EB]"
-                      />
-                    </div>
-
-                    {needsMasterClaim && (
-                      <div>
-                        <label className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1.5">
-                          Confirme a Senha Master
-                        </label>
-                        <input
-                          type="password"
-                          required
-                          minLength={6}
-                          value={masterConfirm}
-                          onChange={(e) => setMasterConfirm(e.target.value)}
-                          placeholder="••••••••"
-                          className="w-full px-3 py-2.5 text-base sm:text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30 focus:border-[#2563EB]"
-                        />
-                      </div>
-                    )}
-
-                    <button
-                      type="submit"
-                      disabled={loading}
-                      className="w-full py-3 px-4 rounded-lg bg-[#0B1F4D] dark:bg-[#2563EB] hover:bg-[#102A66] dark:hover:bg-[#1D4ED8] disabled:opacity-60 text-white text-sm sm:text-base font-bold transition-colors cursor-pointer"
-                    >
-                      {loading
-                        ? 'Processando...'
-                        : needsMasterClaim
-                          ? 'Registrar Acesso Master e Entrar'
-                          : 'Entrar no Painel Master'}
-                    </button>
-                  </form>
-                )}
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* PLANS COMPARISON (Exact existing plans, prices, and rules) */}
+        {/* 3. PLANS COMPARISON */}
         <section
           id="planos"
-          className="py-16 lg:py-20 border-b border-slate-200 dark:border-slate-800 bg-[#F4F7FB] dark:bg-slate-950"
+          className="py-16 lg:py-20 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
         >
           <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -1274,7 +1343,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   Escolha o plano ideal para o momento da sua loja.
                 </h2>
                 <p className="mt-2 text-base text-slate-600 dark:text-slate-300 leading-relaxed">
-                  Todos os planos têm ciclo de 30 dias, sem taxa de implantação ou fidelidade. Escolha o plano ideal e faça a ativação do seu acesso diretamente pelo WhatsApp.
+                  Todos os planos têm ciclo de 30 dias, sem taxa de implantação ou fidelidade.
                 </p>
               </div>
               <button
@@ -1283,7 +1352,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-bold text-[#0B1F4D] dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors self-start sm:self-auto whitespace-nowrap cursor-pointer"
               >
                 <Play className="w-4 h-4 text-[#2563EB] dark:text-blue-400" />
-                <span>Simular PDV antes de assinar</span>
+                <span>Simular PDV sem cadastro</span>
               </button>
             </div>
 
@@ -1291,7 +1360,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               {PUBLIC_PLANS.map((plan) => (
                 <div
                   key={plan.id}
-                  className={`relative flex flex-col justify-between p-7 rounded-2xl bg-white dark:bg-slate-900 ${
+                  className={`relative flex flex-col justify-between p-7 rounded-2xl bg-[#F8FAFC] dark:bg-slate-950 ${
                     plan.recommended
                       ? 'border-2 border-[#2563EB] dark:border-blue-500 shadow-sm'
                       : 'border border-slate-200 dark:border-slate-800'
@@ -1299,10 +1368,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 >
                   <div>
                     <div className="flex items-baseline justify-between gap-3">
-                      <h3 className="font-display text-xl font-bold text-[#0B1F4D] dark:text-white">{plan.name}</h3>
+                      <h3 className="font-display text-xl font-bold tracking-normal text-[#0B1F4D] dark:text-white">
+                        {plan.name}
+                      </h3>
                       {plan.recommended && (
                         <span className="text-xs font-bold uppercase tracking-wider text-[#2563EB] dark:text-blue-400 whitespace-nowrap">
-                          Mais escolhido
+                          Recomendado
                         </span>
                       )}
                     </div>
@@ -1350,7 +1421,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                           }`}
                         >
                           {feat.included ? (
-                            <Check className="w-4 h-4 text-[#2563EB] dark:text-blue-400 shrink-0 mt-0.5" />
+                            <Check className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0 mt-0.5" />
                           ) : (
                             <X className="w-4 h-4 text-slate-400 dark:text-slate-600 shrink-0 mt-0.5" />
                           )}
@@ -1363,7 +1434,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   <div className="mt-7 pt-4">
                     <a
                       href={buildWhatsAppHref(
-                        `Olá! Quero contratar o plano ${plan.name} (${plan.price}/30 dias) do Up Vendas para receber meu usuário e senha.`
+                        `Olá! Quero começar o teste grátis no plano ${plan.name} (${plan.price}/30 dias) do UP Vendas.`
                       )}
                       target="_blank"
                       rel="noopener noreferrer"
@@ -1380,13 +1451,26 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 </div>
               ))}
             </div>
+
+            {/* Offer repetition below plans */}
+            <p className="mt-7 text-center text-sm sm:text-base font-semibold text-[#0B1F4D] dark:text-slate-100 max-w-3xl mx-auto leading-relaxed">
+              Todos os planos com implantação e cadastro inicial grátis, 7 dias de teste e primeiro mês grátis após o teste. Sem taxa de implantação e sem fidelidade.
+            </p>
+
+            {/* Visible Fiscal Notice */}
+            <div className="mt-5 p-4 sm:p-5 rounded-xl border border-amber-300 dark:border-amber-800/80 bg-amber-50 dark:bg-amber-950/30 text-sm text-amber-950 dark:text-amber-100 flex items-start gap-3 max-w-4xl mx-auto">
+              <Info className="w-5 h-5 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
+              <p className="leading-relaxed">
+                <strong>Importante:</strong> o UP Vendas emite cupom/comprovante de venda sem valor fiscal e não emite NFC-e/NF-e. É ideal para quem vende com cupom não fiscal ou emite a nota por outro meio.
+              </p>
+            </div>
           </div>
         </section>
 
-        {/* FAQ SECTION (Preserved exact copy) */}
+        {/* 4. FAQ SECTION */}
         <section
           id="faq"
-          className="bg-white dark:bg-slate-900 py-16 lg:py-20"
+          className="bg-[#F4F7FB] dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 py-16 lg:py-20"
         >
           <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="text-center max-w-2xl mx-auto">
@@ -1398,7 +1482,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </h2>
             </div>
 
-            <div className="mt-10 divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-2xl bg-[#F8FAFC] dark:bg-slate-950 overflow-hidden">
+            <div className="mt-10 divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-2xl bg-white dark:bg-slate-900 overflow-hidden">
               {FAQ_ITEMS.map((item, idx) => {
                 const isOpen = openFaqIdx === idx;
                 return (
@@ -1407,7 +1491,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       type="button"
                       aria-expanded={isOpen}
                       onClick={() => setOpenFaqIdx(isOpen ? null : idx)}
-                      className="w-full px-6 py-4.5 flex items-center justify-between gap-4 text-left hover:bg-white dark:hover:bg-slate-900 transition-colors cursor-pointer"
+                      className="w-full px-6 py-4.5 flex items-center justify-between gap-4 text-left hover:bg-[#F8FAFC] dark:hover:bg-slate-800/60 transition-colors cursor-pointer"
                     >
                       <span className="text-base font-bold text-[#0B1F4D] dark:text-slate-100">
                         {item.q}
@@ -1430,79 +1514,109 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           </div>
         </section>
 
-        {/* CLOSING CTA BAND (Deep Navy) */}
-        <section className="bg-[#061A42] text-white py-14 lg:py-16 border-t border-white/10">
-          <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-            <h2 className="font-display text-2xl sm:text-3xl font-extrabold tracking-normal text-white [text-wrap:balance]">
-              Pronto para organizar as vendas e o estoque da sua empresa?
-            </h2>
-            <p className="mt-3 text-base text-blue-100/90 max-w-2xl mx-auto">
-              Solicite 7 dias de teste grátis, instale a versão oficial no seu aparelho ou fale direto com nosso atendimento comercial.
-            </p>
-            <div className="mt-7 flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3">
+        {/* INSTALL SECTION (Renamed "Instalar no celular ou computador", no app store) */}
+        <section
+          id="instalar"
+          className="bg-[#061A42] text-white py-14 lg:py-16 border-t border-white/10"
+        >
+          <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col lg:flex-row items-center justify-between gap-6 text-center lg:text-left">
+            <div className="max-w-2xl">
+              <h2 className="font-display text-2xl sm:text-3xl font-extrabold tracking-normal text-white [text-wrap:balance]">
+                Use direto na tela inicial, sem loja de aplicativos
+              </h2>
+              <p className="mt-2 text-base text-blue-100/90 leading-relaxed">
+                O UP Vendas pode ser instalado direto pelo navegador no celular, tablet ou computador — leve, rápido e com atualização automática.
+              </p>
+            </div>
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
               <button
                 type="button"
                 onClick={() => setTrialModalOpen(true)}
-                className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-extrabold tracking-wide transition-colors whitespace-nowrap cursor-pointer min-h-[48px]"
+                className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-extrabold transition-colors whitespace-nowrap cursor-pointer min-h-[48px]"
               >
-                <span>TESTAR GRÁTIS</span>
+                <span>Começar teste grátis</span>
                 <ArrowRight className="w-4 h-4 shrink-0" />
               </button>
               <button
                 type="button"
                 onClick={handleDownloadClick}
-                className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full border border-white/30 bg-white/10 hover:bg-white/15 text-white text-sm font-bold tracking-wide transition-colors whitespace-nowrap cursor-pointer min-h-[48px]"
+                className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full border border-white/30 bg-white/10 hover:bg-white/15 text-white text-sm font-bold transition-colors whitespace-nowrap cursor-pointer min-h-[48px]"
               >
-                <Download className="w-4 h-4 shrink-0 text-[#93C5FD]" />
-                <span>{isInstalled ? 'APP INSTALADO' : 'BAIXAR UP VENDAS'}</span>
+                <Download className="w-4 h-4 shrink-0 text-teal-300" />
+                <span>{isInstalled ? 'App já instalado' : 'Instalar no celular ou computador'}</span>
               </button>
-              <a
-                href={COMMERCIAL_WHATSAPP_SUPPORT_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full border border-[#60A5FA]/50 hover:bg-[#2563EB]/20 text-white text-sm font-bold tracking-wide transition-colors whitespace-nowrap min-h-[48px]"
-              >
-                <MessageCircle className="w-4 h-4 shrink-0 text-[#60A5FA]" />
-                <span>FALAR NO WHATSAPP</span>
-              </a>
             </div>
           </div>
         </section>
       </main>
 
-      {/* FOOTER (Deep Navy, Preserving All Links & Policies) */}
+      {/* 6. FOOTER — Company Identification & Links */}
       <footer className="border-t border-white/10 bg-[#03122E] text-blue-100/85 py-10 pb-24 sm:pb-12">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 text-xs sm:text-sm">
-            <div className="flex items-center gap-2.5">
-              <img
-                src="/logo.jpg"
-                alt="Up Vendas"
-                className="w-7 h-7 rounded-md object-cover border border-white/15 shrink-0"
-              />
-              <span className="font-display font-bold text-white">Up Vendas</span>
-              <span className="text-blue-200/75">· Sistema PDV e Gestão Comercial</span>
+          <div className="flex flex-col md:flex-row md:items-start justify-between gap-6">
+            <div className="space-y-2 text-xs sm:text-sm">
+              <div className="flex items-center gap-2.5">
+                <img
+                  src="/logo.jpg"
+                  alt="UP Vendas"
+                  className="w-7 h-7 rounded-md object-cover border border-white/15 shrink-0"
+                />
+                <span className="font-display font-bold text-white text-base">UP Vendas</span>
+              </div>
+              <p className="text-blue-100/90 leading-relaxed">
+                UP Vendas — Sistema de PDV e gestão para o pequeno comércio
+              </p>
+              <p className="text-blue-200/80 leading-relaxed">
+                WhatsApp:{' '}
+                <a
+                  href={COMMERCIAL_WHATSAPP_SUPPORT_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:text-white underline underline-offset-2"
+                >
+                  (92) 99516-2483
+                </a>{' '}
+                · E-mail:{' '}
+                <a
+                  href="mailto:contato.upvendasapp@gmail.com"
+                  className="hover:text-white underline underline-offset-2"
+                >
+                  contato.upvendasapp@gmail.com
+                </a>{' '}
+                · Suporte: 24 horas
+              </p>
             </div>
 
-            <div className="flex flex-wrap items-center justify-center gap-5 font-medium">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs sm:text-sm font-medium">
+              <button
+                type="button"
+                onClick={openLoginScreen}
+                className="hover:text-white transition-colors cursor-pointer"
+              >
+                Entrar
+              </button>
               <button
                 type="button"
                 onClick={onOpenDemo}
                 className="hover:text-white transition-colors cursor-pointer"
               >
-                Demonstração
+                Simulador PDV
               </button>
-              <a href="#recursos" className="hover:text-white transition-colors">
-                Funcionalidades
-              </a>
-              <a href="#segmentos" className="hover:text-white transition-colors">
-                Segmentos
-              </a>
-              <a href="#planos" className="hover:text-white transition-colors">
-                Planos
-              </a>
-              <a href="#faq" className="hover:text-white transition-colors">
-                Dúvidas
+              <button
+                type="button"
+                onClick={handleDownloadClick}
+                className="hover:text-white transition-colors cursor-pointer"
+              >
+                Instalar no celular ou computador
+              </button>
+              <a
+                href={INSTAGRAM_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-teal-300 hover:text-white transition-colors"
+              >
+                <Instagram className="w-4 h-4 shrink-0" />
+                <span>@upvendas_pdv</span>
               </a>
             </div>
           </div>
@@ -1518,10 +1632,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => openLegalPolicy('cookies')}
+                onClick={() => openLegalPolicy('deletion')}
                 className="hover:text-white transition-colors cursor-pointer"
               >
-                Política de Cookies
+                Política de Privacidade
               </button>
               <button
                 type="button"
@@ -1529,6 +1643,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 className="hover:text-white transition-colors cursor-pointer"
               >
                 Cancelamento e Reembolso
+              </button>
+              <button
+                type="button"
+                onClick={() => openLegalPolicy('cookies')}
+                className="hover:text-white transition-colors cursor-pointer"
+              >
+                Política de Cookies
               </button>
               <button
                 type="button"
@@ -1543,13 +1664,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 className="hover:text-white transition-colors cursor-pointer"
               >
                 Renovação e Inadimplência
-              </button>
-              <button
-                type="button"
-                onClick={() => openLegalPolicy('deletion')}
-                className="hover:text-white transition-colors cursor-pointer"
-              >
-                Exclusão de Contas e Dados
               </button>
             </div>
             <span className="font-medium text-blue-200/75">Transparência LGPD e Cobrança</span>
@@ -1585,27 +1699,27 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         </div>
       )}
 
-      {/* Floating Commercial WhatsApp Helper (Dismissible, Sapphire Blue) */}
+      {/* Floating Commercial WhatsApp Helper (Dismissible) */}
       {!whatsappWidgetDismissed && (
-        <div className="fixed bottom-4 right-4 z-40 flex items-center gap-1 rounded-xl bg-[#2563EB] text-white shadow-lg print:hidden">
+        <div className="fixed bottom-4 right-4 z-40 flex items-center gap-1 rounded-xl bg-teal-600 text-white shadow-lg print:hidden">
           <a
             href={COMMERCIAL_WHATSAPP_SUPPORT_URL}
             target="_blank"
             rel="noopener noreferrer"
             aria-label="Falar com comercial no WhatsApp"
-            className="inline-flex items-center gap-2.5 pl-3.5 pr-2 py-2.5 hover:bg-[#1D4ED8] rounded-l-xl transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-2.5 pl-3.5 pr-2 py-2.5 hover:bg-teal-700 rounded-l-xl transition-colors whitespace-nowrap"
           >
             <MessageCircle className="w-5 h-5 shrink-0" />
             <span className="hidden sm:flex flex-col text-left leading-tight">
-              <span className="text-xs font-extrabold">Precisa de ajuda?</span>
-              <span className="text-[11px] font-medium text-blue-100">Fale pelo WhatsApp</span>
+              <span className="text-xs font-extrabold">Falar no WhatsApp</span>
+              <span className="text-[11px] font-medium text-teal-50">(92) 99516-2483</span>
             </span>
           </a>
           <button
             type="button"
             onClick={() => setWhatsappWidgetDismissed(true)}
             aria-label="Ocultar botão do WhatsApp"
-            className="pr-2.5 pl-1 py-2.5 text-blue-100 hover:text-white rounded-r-xl transition-colors cursor-pointer"
+            className="pr-2.5 pl-1 py-2.5 text-teal-50 hover:text-white rounded-r-xl transition-colors cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>

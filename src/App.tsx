@@ -74,7 +74,14 @@ export default function App() {
   });
 
   const [session, setSession] = useState<AuthSession | null>(null);
-  const [restoringSession, setRestoringSession] = useState<boolean>(true);
+  const [restoringSession, setRestoringSession] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return window.localStorage.getItem('upvendas_has_session') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [demoOpen, setDemoOpen] = useState<boolean>(false);
   const [mpReturn, setMpReturn] = useState<MpReturnContext | null>(() => parseMpReturnFromUrl());
 
@@ -164,10 +171,20 @@ export default function App() {
             company: res.company,
           });
         }
+        try {
+          window.localStorage.setItem('upvendas_has_session', '1');
+        } catch {
+          // Ignore storage errors
+        }
       })
       .catch(() => {
         if (cancelled) return;
         setAuthToken(null);
+        try {
+          window.localStorage.removeItem('upvendas_has_session');
+        } catch {
+          // Ignore storage errors
+        }
       })
       .finally(() => {
         if (!cancelled) {
@@ -192,6 +209,11 @@ export default function App() {
         // Ignore storage errors
       }
     }
+    try {
+      window.localStorage.setItem('upvendas_has_session', '1');
+    } catch {
+      // Ignore storage errors
+    }
     setAuthToken(nextSession.token);
     setDemoOpen(false);
     setSession(nextSession);
@@ -206,6 +228,11 @@ export default function App() {
       } catch {
         // Ignore storage errors
       }
+    }
+    try {
+      window.localStorage.removeItem('upvendas_has_session');
+    } catch {
+      // Ignore storage errors
     }
     setAuthToken(null);
     setSession(null);

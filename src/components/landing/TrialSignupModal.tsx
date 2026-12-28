@@ -28,10 +28,6 @@ function formatBrazilPhone(raw: string): string {
   return `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7)}`;
 }
 
-function isValidEmailAddress(value: string): boolean {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value.trim());
-}
-
 export const TrialSignupModal: React.FC<TrialSignupModalProps> = ({
   open,
   onClose,
@@ -40,11 +36,10 @@ export const TrialSignupModal: React.FC<TrialSignupModalProps> = ({
   whatsappNumber,
   heroThumbSrc,
 }) => {
-  const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [email, setEmail] = useState('');
+  const [ownerName, setOwnerName] = useState('');
+  const [storeName, setStoreName] = useState('');
   const [segment, setSegment] = useState<BusinessSegment | ''>('');
-  const [companyName, setCompanyName] = useState('');
+  const [whatsapp, setWhatsapp] = useState('');
   const [formError, setFormError] = useState('');
   const [submitted, setSubmitted] = useState(false);
   const [thumbFailed, setThumbFailed] = useState(false);
@@ -61,26 +56,26 @@ export const TrialSignupModal: React.FC<TrialSignupModalProps> = ({
   if (!open) return null;
 
   const selectedSegmentLabel = segment ? SEGMENT_LABELS[segment] : '';
-  const phoneDigits = phone.replace(/\D/g, '');
+  const phoneDigits = whatsapp.replace(/\D/g, '');
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setFormError('');
 
-    if (name.trim().length < 2) {
-      setFormError('Informe seu nome completo para continuar.');
+    if (ownerName.trim().length < 2) {
+      setFormError('Informe o nome do responsável para continuar.');
       return;
     }
-    if (phoneDigits.length < 10) {
-      setFormError('Informe um telefone/WhatsApp válido com DDD.');
-      return;
-    }
-    if (!isValidEmailAddress(email)) {
-      setFormError('Informe um e-mail válido para receber seu acesso.');
+    if (storeName.trim().length < 2) {
+      setFormError('Informe o nome da sua loja.');
       return;
     }
     if (!segment) {
-      setFormError('Selecione o segmento da sua empresa.');
+      setFormError('Selecione o segmento da sua loja.');
+      return;
+    }
+    if (phoneDigits.length < 10) {
+      setFormError('Informe um WhatsApp válido com DDD.');
       return;
     }
 
@@ -89,15 +84,12 @@ export const TrialSignupModal: React.FC<TrialSignupModalProps> = ({
 
   function buildTrialWhatsAppUrl(): string {
     const lines = [
-      'Olá! Quero iniciar meu teste grátis de 7 dias no Up Vendas.',
-      `Nome: ${name.trim()}`,
-      `WhatsApp: ${phone.trim()}`,
-      `E-mail: ${email.trim()}`,
+      'Olá! Quero começar meu teste grátis de 7 dias no UP Vendas (com implantação e cadastro inicial grátis + 1º mês grátis).',
+      `Responsável: ${ownerName.trim()}`,
+      `Loja: ${storeName.trim()}`,
       `Segmento: ${selectedSegmentLabel}`,
+      `WhatsApp: ${whatsapp.trim()}`,
     ];
-    if (companyName.trim()) {
-      lines.push(`Empresa: ${companyName.trim()}`);
-    }
     return `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(lines.join('\n'))}`;
   }
 
@@ -123,11 +115,11 @@ export const TrialSignupModal: React.FC<TrialSignupModalProps> = ({
 
         {/* Compact Header Visual */}
         <div className="flex flex-col items-center text-center">
-          <div className="w-20 h-20 rounded-full overflow-hidden border-2 border-[#2563EB]/30 bg-[#03173C] shadow-sm flex items-center justify-center mb-4">
+          <div className="w-16 h-16 rounded-full overflow-hidden border-2 border-[#2563EB]/30 bg-[#03173C] shadow-sm flex items-center justify-center mb-3.5">
             {heroThumbSrc && !thumbFailed ? (
               <img
                 src={heroThumbSrc}
-                alt="Up Vendas PDV"
+                alt="UP Vendas PDV"
                 referrerPolicy="no-referrer"
                 onError={() => setThumbFailed(true)}
                 className="w-full h-full object-cover scale-125"
@@ -135,7 +127,7 @@ export const TrialSignupModal: React.FC<TrialSignupModalProps> = ({
             ) : (
               <img
                 src="/logo.jpg"
-                alt="Up Vendas"
+                alt="UP Vendas"
                 className="w-full h-full object-cover"
               />
             )}
@@ -147,26 +139,25 @@ export const TrialSignupModal: React.FC<TrialSignupModalProps> = ({
                 id="trial-modal-title"
                 className="font-display text-2xl font-extrabold tracking-normal text-[#0B1F4D] dark:text-white leading-tight [text-wrap:balance]"
               >
-                Teste grátis agora mesmo{' '}
-                <span className="text-[#2563EB] dark:text-blue-400">sem compromisso!</span>
+                Comece seu teste grátis
               </h2>
               <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 leading-relaxed max-w-sm">
-                Preencha suas informações para solicitar 7 dias de teste e conhecer o Up Vendas no seu negócio.
+                7 dias de teste + implantação e cadastro inicial grátis + primeiro mês grátis. Sem cartão.
               </p>
             </>
           ) : (
             <>
-              <div className="w-11 h-11 rounded-full bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 flex items-center justify-center mb-2">
-                <CheckCircle2 className="w-6 h-6 text-[#2563EB] dark:text-blue-400" />
+              <div className="w-11 h-11 rounded-full bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800 flex items-center justify-center mb-2">
+                <CheckCircle2 className="w-6 h-6 text-teal-600 dark:text-teal-400" />
               </div>
               <h2
                 id="trial-modal-title"
                 className="font-display text-2xl font-extrabold tracking-normal text-[#0B1F4D] dark:text-white leading-tight"
               >
-                Solicitação pronta!
+                Pedido pronto!
               </h2>
               <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 leading-relaxed max-w-sm">
-                Envie seus dados para nossa equipe liberar seu acesso de 7 dias no WhatsApp ou teste o simulador PDV agora mesmo.
+                Envie seus dados para nossa equipe liberar seu usuário e senha pelo WhatsApp com atendimento 24 horas.
               </p>
             </>
           )}
@@ -185,17 +176,17 @@ export const TrialSignupModal: React.FC<TrialSignupModalProps> = ({
 
             <div>
               <label
-                htmlFor="trial-name"
+                htmlFor="trial-owner-name"
                 className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1.5"
               >
-                Nome
+                Nome do responsável
               </label>
               <input
-                id="trial-name"
+                id="trial-owner-name"
                 type="text"
                 required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
+                value={ownerName}
+                onChange={(e) => setOwnerName(e.target.value)}
                 placeholder="Digite seu nome"
                 className="w-full px-3.5 py-2.5 text-base sm:text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30 focus:border-[#2563EB]"
               />
@@ -203,36 +194,18 @@ export const TrialSignupModal: React.FC<TrialSignupModalProps> = ({
 
             <div>
               <label
-                htmlFor="trial-phone"
+                htmlFor="trial-store-name"
                 className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1.5"
               >
-                Telefone / WhatsApp
+                Nome da loja
               </label>
               <input
-                id="trial-phone"
-                type="tel"
+                id="trial-store-name"
+                type="text"
                 required
-                value={phone}
-                onChange={(e) => setPhone(formatBrazilPhone(e.target.value))}
-                placeholder="(00) 00000-0000"
-                className="w-full px-3.5 py-2.5 text-base sm:text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30 focus:border-[#2563EB] tabular-nums"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="trial-email"
-                className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1.5"
-              >
-                E-mail
-              </label>
-              <input
-                id="trial-email"
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="Digite seu e-mail"
+                value={storeName}
+                onChange={(e) => setStoreName(e.target.value)}
+                placeholder="Ex: Mercadinho Bom Preço"
                 className="w-full px-3.5 py-2.5 text-base sm:text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30 focus:border-[#2563EB]"
               />
             </div>
@@ -242,7 +215,7 @@ export const TrialSignupModal: React.FC<TrialSignupModalProps> = ({
                 htmlFor="trial-segment"
                 className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1.5"
               >
-                Segmento da empresa
+                Segmento
               </label>
               <select
                 id="trial-segment"
@@ -251,7 +224,7 @@ export const TrialSignupModal: React.FC<TrialSignupModalProps> = ({
                 onChange={(e) => setSegment(e.target.value as BusinessSegment | '')}
                 className="w-full px-3.5 py-2.5 text-base sm:text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30 focus:border-[#2563EB]"
               >
-                <option value="">Selecione seu segmento...</option>
+                <option value="">Selecione o segmento da loja...</option>
                 {SEGMENT_GROUPS.map((group) => (
                   <optgroup key={group.label} label={group.label}>
                     {group.segments.map((segKey) => (
@@ -266,18 +239,19 @@ export const TrialSignupModal: React.FC<TrialSignupModalProps> = ({
 
             <div>
               <label
-                htmlFor="trial-company"
+                htmlFor="trial-whatsapp"
                 className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1.5"
               >
-                Nome da empresa (opcional)
+                WhatsApp
               </label>
               <input
-                id="trial-company"
-                type="text"
-                value={companyName}
-                onChange={(e) => setCompanyName(e.target.value)}
-                placeholder="Ex: Mercado Bom Preço"
-                className="w-full px-3.5 py-2.5 text-base sm:text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30 focus:border-[#2563EB]"
+                id="trial-whatsapp"
+                type="tel"
+                required
+                value={whatsapp}
+                onChange={(e) => setWhatsapp(formatBrazilPhone(e.target.value))}
+                placeholder="(00) 00000-0000"
+                className="w-full px-3.5 py-2.5 text-base sm:text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30 focus:border-[#2563EB] tabular-nums"
               />
             </div>
 
@@ -285,47 +259,42 @@ export const TrialSignupModal: React.FC<TrialSignupModalProps> = ({
               type="submit"
               className="w-full py-3.5 px-5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm sm:text-base font-bold transition-colors cursor-pointer shadow-sm"
             >
-              Começar 7 dias grátis
+              Quero testar grátis
             </button>
 
-            <p className="text-center text-xs text-slate-600 dark:text-slate-400 leading-relaxed pt-1">
-              Ao solicitar o período de testes, você concorda com nossos{' '}
-              <button
-                type="button"
-                onClick={() => onOpenLegalPolicy('terms')}
-                className="font-semibold text-[#2563EB] dark:text-blue-400 hover:underline cursor-pointer"
-              >
-                Termos de Uso
-              </button>{' '}
-              e{' '}
-              <button
-                type="button"
-                onClick={() => onOpenLegalPolicy('cookies')}
-                className="font-semibold text-[#2563EB] dark:text-blue-400 hover:underline cursor-pointer"
-              >
-                Política de Cookies
-              </button>
-              .
-            </p>
+            <div className="text-center text-xs text-slate-600 dark:text-slate-400 leading-relaxed space-y-1 pt-0.5">
+              <p>Liberamos seu acesso pelo WhatsApp com atendimento 24 horas. Sem compromisso e sem fidelidade.</p>
+              <p>
+                Ao continuar, você concorda com nossos{' '}
+                <button
+                  type="button"
+                  onClick={() => onOpenLegalPolicy('terms')}
+                  className="font-semibold text-[#2563EB] dark:text-blue-400 hover:underline cursor-pointer"
+                >
+                  Termos de Uso
+                </button>{' '}
+                e{' '}
+                <button
+                  type="button"
+                  onClick={() => onOpenLegalPolicy('deletion')}
+                  className="font-semibold text-[#2563EB] dark:text-blue-400 hover:underline cursor-pointer"
+                >
+                  Política de Privacidade
+                </button>
+                .
+              </p>
+            </div>
           </form>
         ) : (
           <div className="mt-6 space-y-4">
             <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50 dark:bg-slate-950 text-sm space-y-1.5">
               <div className="flex justify-between gap-2">
-                <span className="text-slate-600 dark:text-slate-400">Nome</span>
-                <span className="font-semibold text-slate-900 dark:text-slate-100 text-right">{name.trim()}</span>
+                <span className="text-slate-600 dark:text-slate-400">Responsável</span>
+                <span className="font-semibold text-slate-900 dark:text-slate-100 text-right">{ownerName.trim()}</span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-slate-600 dark:text-slate-400">WhatsApp</span>
-                <span className="font-semibold text-slate-900 dark:text-slate-100 tabular-nums text-right">
-                  {phone.trim()}
-                </span>
-              </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-600 dark:text-slate-400">E-mail</span>
-                <span className="font-semibold text-slate-900 dark:text-slate-100 break-all text-right">
-                  {email.trim()}
-                </span>
+                <span className="text-slate-600 dark:text-slate-400">Loja</span>
+                <span className="font-semibold text-slate-900 dark:text-slate-100 text-right">{storeName.trim()}</span>
               </div>
               <div className="flex justify-between gap-2">
                 <span className="text-slate-600 dark:text-slate-400">Segmento</span>
@@ -333,14 +302,12 @@ export const TrialSignupModal: React.FC<TrialSignupModalProps> = ({
                   {selectedSegmentLabel}
                 </span>
               </div>
-              {companyName.trim() && (
-                <div className="flex justify-between gap-2">
-                  <span className="text-slate-600 dark:text-slate-400">Empresa</span>
-                  <span className="font-semibold text-slate-900 dark:text-slate-100 text-right">
-                    {companyName.trim()}
-                  </span>
-                </div>
-              )}
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-600 dark:text-slate-400">WhatsApp</span>
+                <span className="font-semibold text-slate-900 dark:text-slate-100 tabular-nums text-right">
+                  {whatsapp.trim()}
+                </span>
+              </div>
             </div>
 
             <div className="space-y-2.5">
@@ -351,7 +318,7 @@ export const TrialSignupModal: React.FC<TrialSignupModalProps> = ({
                 className="w-full py-3 px-4 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors"
               >
                 <MessageCircle className="w-4 h-4 shrink-0" />
-                <span>Receber acesso de 7 dias no WhatsApp</span>
+                <span>Enviar no WhatsApp e liberar acesso</span>
               </a>
               <button
                 type="button"
@@ -362,7 +329,7 @@ export const TrialSignupModal: React.FC<TrialSignupModalProps> = ({
                 className="w-full py-3 px-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
                 <Play className="w-4 h-4 fill-current text-[#2563EB] dark:text-blue-400" />
-                <span>Testar simulador PDV agora</span>
+                <span>Simular PDV sem cadastro</span>
               </button>
             </div>
 

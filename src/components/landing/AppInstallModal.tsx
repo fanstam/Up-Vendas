@@ -92,10 +92,10 @@ export const AppInstallModal: React.FC<AppInstallModalProps> = ({
               id="install-modal-title"
               className="font-display text-xl font-extrabold text-[#0B1F4D] dark:text-white leading-tight"
             >
-              Instalar Up Vendas (PWA)
+              Instalar no celular ou computador
             </h2>
             <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
-              Versão oficial instalável direto pelo navegador
+              Direto pelo navegador, sem loja de aplicativos (PWA)
             </p>
           </div>
         </div>
