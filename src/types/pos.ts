@@ -115,6 +115,19 @@ export interface Plan {
   company_count?: number;
 }
 
+/**
+ * Single source of truth for public plan pricing used by the site, Master fallback and DB seed.
+ */
+export const UNIFIED_PLAN_PRICES: Readonly<Record<string, { name: string; price_monthly: number; cycle_days: number }>> = {
+  plan_essencial: { name: 'Essencial', price_monthly: 39.9, cycle_days: 30 },
+  plan_profissional: { name: 'Profissional', price_monthly: 79.9, cycle_days: 30 },
+  plan_enterprise: { name: 'Master / Empresarial', price_monthly: 129.9, cycle_days: 30 },
+};
+
+export function formatUnifiedPlanPriceBRL(price: number): string {
+  return price.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+}
+
 export type SubscriptionStatus = 'active' | 'trial' | 'past_due' | 'cancelled' | 'pending';
 
 export interface SubscriptionInvoice {
@@ -169,11 +182,18 @@ export interface Company {
   sidebar_order: SidebarConfigItem[];
   niche_settings: NicheSettings;
   internal_notes?: string;
+  is_sample?: boolean;
+  grace_suspended_at?: string | null;
+  limit_override_reason?: string;
+  last_billing_notice_stage?: string;
+  last_billing_notice_at?: string | null;
+  last_billing_notice_for_expiry?: string | null;
   reseller_id?: string | null;
   reseller_name?: string | null;
   created_by_reseller_id?: string | null;
   credit_plan?: ResellerCreditPlanSlug | null;
   last_access_at: string | null;
+  last_sale_at?: string | null;
   created_at: string;
   // Computed stats in Master view
   users_count?: number;
@@ -424,6 +444,7 @@ export interface PlatformTeamPermissions {
   companies_delete: boolean;
   users_read: boolean;
   users_write: boolean;
+  users_reset_password: boolean;
   plans_read: boolean;
   plans_write: boolean;
   billing_read: boolean;
@@ -439,6 +460,7 @@ export interface PlatformTeamMember {
   role: PlatformTeamRole;
   permissions: PlatformTeamPermissions;
   active: boolean;
+  totp_enabled?: boolean;
   last_login_at: string | null;
   created_at: string;
   updated_at: string;
@@ -452,6 +474,7 @@ export const FULL_PLATFORM_TEAM_PERMISSIONS: PlatformTeamPermissions = {
   companies_delete: true,
   users_read: true,
   users_write: true,
+  users_reset_password: true,
   plans_read: true,
   plans_write: true,
   billing_read: true,
@@ -473,6 +496,7 @@ export function defaultPermissionsForTeamRole(role: PlatformTeamRole): PlatformT
         companies_delete: false,
         users_read: true,
         users_write: true,
+        users_reset_password: false,
         plans_read: true,
         plans_write: true,
         billing_read: true,
@@ -490,6 +514,7 @@ export function defaultPermissionsForTeamRole(role: PlatformTeamRole): PlatformT
         companies_delete: false,
         users_read: true,
         users_write: false,
+        users_reset_password: false,
         plans_read: true,
         plans_write: false,
         billing_read: true,
@@ -707,6 +732,8 @@ export interface AuthSession {
   mode: 'master' | 'company' | 'reseller';
   token: string;
   impersonating?: boolean;
+  impersonatedBy?: string;
+  impersonationReason?: string;
   masterTokenBackup?: string;
   masterEmail?: string;
   isRootMaster?: boolean;

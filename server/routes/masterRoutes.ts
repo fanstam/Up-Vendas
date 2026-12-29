@@ -48,12 +48,25 @@ import {
   mapUserRow,
 } from '../db.js';
 import {
+  getBillingConfigState,
+  runBillingSweep,
+  updateBillingGraceDays,
+} from '../services/billingAutomation.js';
+import {
   seedSampleCatalogForCompany,
   seedSampleCompaniesBySegment,
 } from '../services/sampleCompaniesSeed.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { sanitizeCompanyLogoInput } from '../utils/companyLogo.js';
 import { isValidEmail } from '../utils/safeLog.js';
+import {
+  buildOtpauthUri,
+  generateRecoveryCodes,
+  generateTotpSecret,
+  hashRecoveryCode,
+  verifyAndConsumeRecoveryCode,
+  verifyTotpCode,
+} from '../utils/totp.js';
 
 export const masterRouter = Router();
 masterRouter.use(requireAuth, requireMaster);
@@ -166,6 +179,10 @@ function sanitizeTeamPermissions(
     companies_delete: typeof obj.companies_delete === 'boolean' ? obj.companies_delete : defaults.companies_delete,
     users_read: typeof obj.users_read === 'boolean' ? obj.users_read : defaults.users_read,
     users_write: typeof obj.users_write === 'boolean' ? obj.users_write : defaults.users_write,
+    users_reset_password:
+      typeof obj.users_reset_password === 'boolean'
+        ? obj.users_reset_password
+        : defaults.users_reset_password,
     plans_read: typeof obj.plans_read === 'boolean' ? obj.plans_read : defaults.plans_read,
     plans_write: typeof obj.plans_write === 'boolean' ? obj.plans_write : defaults.plans_write,
     billing_read: typeof obj.billing_read === 'boolean' ? obj.billing_read : defaults.billing_read,
@@ -413,42 +430,56 @@ masterRouter.get(
   '/overview',
   requireMasterPermission('overview'),
   asyncHandler(async (_req, res) => {
-    const [companyCounts, userCounts, salesTotals, mrrRow, bySegment, dailySales, topCompanies, recentLogs] =
+    const nowMs = Date.now();
+    const sevenDaysMs = nowMs + 7 * 24 * 60 * 60 * 1000;
+    const fourteenDaysAgoMs = nowMs - 14 * 24 * 60 * 60 * 1000;
+
+    const [realCompaniesRows, sampleCountRow, userCounts, salesTotals, bySegment, dailySales, topCompanies, recentLogs] =
       await Promise.all([
-        db.get<{ total: number; active: number; suspended: number; blocked: number }>(
-          `SELECT
-            COUNT(*) as total,
-            SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) as active,
-            SUM(CASE WHEN status = 'suspended' THEN 1 ELSE 0 END) as suspended,
-            SUM(CASE WHEN status = 'blocked' THEN 1 ELSE 0 END) as blocked
-           FROM companies`
+        db.all<{
+          id: string;
+          status: string;
+          subscription_status: string;
+          subscription_expires_at: string | null;
+          last_access_at: string | null;
+          last_sale_at: string | null;
+          created_at: string;
+          price_monthly: number | null;
+        }>(
+          `SELECT c.id, c.status, c.subscription_status, c.subscription_expires_at,
+                  c.last_access_at, c.created_at, p.price_monthly,
+                  (SELECT MAX(s.created_at) FROM sales s WHERE s.company_id = c.id AND s.status = 'completed') as last_sale_at
+           FROM companies c
+           LEFT JOIN plans p ON c.plan_id = p.id
+           WHERE COALESCE(c.is_sample, 0) = 0`
         ),
+        db.get<{ c: number }>('SELECT COUNT(*) as c FROM companies WHERE COALESCE(is_sample, 0) = 1'),
         db.get<{ total: number; active: number }>(
-          `SELECT COUNT(*) as total, SUM(CASE WHEN active = 1 THEN 1 ELSE 0 END) as active
-           FROM users`
+          `SELECT COUNT(*) as total, SUM(CASE WHEN u.active = 1 THEN 1 ELSE 0 END) as active
+           FROM users u
+           JOIN companies c ON u.company_id = c.id
+           WHERE COALESCE(c.is_sample, 0) = 0`
         ),
         db.get<{ total_sales: number; total_gmv: number }>(
-          `SELECT COUNT(*) as total_sales, COALESCE(SUM(total), 0) as total_gmv
-           FROM sales WHERE status = 'completed'`
-        ),
-        db.get<{ mrr: number }>(
-          `SELECT COALESCE(SUM(p.price_monthly), 0) as mrr
-           FROM companies c
-           JOIN plans p ON c.plan_id = p.id
-           WHERE c.status = 'active'`
+          `SELECT COUNT(*) as total_sales, COALESCE(SUM(s.total), 0) as total_gmv
+           FROM sales s
+           JOIN companies c ON s.company_id = c.id
+           WHERE s.status = 'completed' AND COALESCE(c.is_sample, 0) = 0`
         ),
         db.all<{ segment: BusinessSegment; companies_count: number; revenue: number }>(
           `SELECT c.segment, COUNT(DISTINCT c.id) as companies_count, COALESCE(SUM(s.total), 0) as revenue
            FROM companies c
            LEFT JOIN sales s ON s.company_id = c.id AND s.status = 'completed'
+           WHERE COALESCE(c.is_sample, 0) = 0
            GROUP BY c.segment
            ORDER BY revenue DESC`
         ),
         db.all<{ date: string; count: number; revenue: number }>(
-          `SELECT substr(created_at, 1, 10) as date, COUNT(*) as count, COALESCE(SUM(total), 0) as revenue
-           FROM sales
-           WHERE status = 'completed'
-           GROUP BY substr(created_at, 1, 10)
+          `SELECT substr(s.created_at, 1, 10) as date, COUNT(*) as count, COALESCE(SUM(s.total), 0) as revenue
+           FROM sales s
+           JOIN companies c ON s.company_id = c.id
+           WHERE s.status = 'completed' AND COALESCE(c.is_sample, 0) = 0
+           GROUP BY substr(s.created_at, 1, 10)
            ORDER BY date DESC
            LIMIT 14`
         ),
@@ -459,6 +490,7 @@ masterRouter.get(
            FROM companies c
            LEFT JOIN plans p ON c.plan_id = p.id
            LEFT JOIN sales s ON s.company_id = c.id
+           WHERE COALESCE(c.is_sample, 0) = 0
            GROUP BY c.id
            ORDER BY revenue DESC
            LIMIT 8`
@@ -472,17 +504,75 @@ masterRouter.get(
         ),
       ]);
 
+    // Disjoint status buckets for real (non-sample) companies: sum ALWAYS equals totalCompanies
+    let activeCompanies = 0;
+    let trialCompanies = 0;
+    let expiredCompanies = 0;
+    let cancelledCompanies = 0;
+    let suspendedCompanies = 0;
+    let blockedCompanies = 0;
+    let expiringIn7Days = 0;
+    let inactive14Days = 0;
+    let realMrr = 0;
+
+    for (const c of realCompaniesRows) {
+      const expMs = c.subscription_expires_at ? Date.parse(c.subscription_expires_at) : NaN;
+      const isExpired = Number.isFinite(expMs) && expMs < nowMs;
+      const isExpiringSoon = Number.isFinite(expMs) && expMs >= nowMs && expMs <= sevenDaysMs;
+
+      if (c.status === 'suspended') {
+        suspendedCompanies += 1;
+      } else if (c.status === 'blocked') {
+        blockedCompanies += 1;
+      } else if (c.subscription_status === 'cancelled') {
+        cancelledCompanies += 1;
+      } else if (c.subscription_status === 'past_due' || isExpired) {
+        expiredCompanies += 1;
+      } else if (c.subscription_status === 'trial') {
+        trialCompanies += 1;
+      } else {
+        // Active paying (within validity or pending with valid date)
+        activeCompanies += 1;
+        if (c.subscription_status === 'active' && !isExpired) {
+          realMrr += Number(c.price_monthly || 0);
+        }
+      }
+
+      if (isExpiringSoon && c.status === 'active' && c.subscription_status !== 'cancelled') {
+        expiringIn7Days += 1;
+      }
+
+      // Inactive 14 days: no login AND no completed sale in last 14 days
+      const lastAccessMs = c.last_access_at ? Date.parse(c.last_access_at) : NaN;
+      const lastSaleMs = c.last_sale_at ? Date.parse(c.last_sale_at) : NaN;
+      const createdMs = c.created_at ? Date.parse(c.created_at) : NaN;
+      const lastActivityMs = Math.max(
+        Number.isFinite(lastAccessMs) ? lastAccessMs : 0,
+        Number.isFinite(lastSaleMs) ? lastSaleMs : 0
+      );
+      const effectiveRefMs = lastActivityMs > 0 ? lastActivityMs : Number.isFinite(createdMs) ? createdMs : nowMs;
+      if (effectiveRefMs < fourteenDaysAgoMs && c.status === 'active' && c.subscription_status !== 'cancelled') {
+        inactive14Days += 1;
+      }
+    }
+
     res.json({
       metrics: {
-        totalCompanies: Number(companyCounts?.total || 0),
-        activeCompanies: Number(companyCounts?.active || 0),
-        suspendedCompanies: Number(companyCounts?.suspended || 0),
-        blockedCompanies: Number(companyCounts?.blocked || 0),
+        totalCompanies: realCompaniesRows.length,
+        activeCompanies,
+        trialCompanies,
+        expiredCompanies,
+        cancelledCompanies,
+        suspendedCompanies,
+        blockedCompanies,
+        sampleCompanies: Number(sampleCountRow?.c || 0),
+        expiringIn7Days,
+        inactive14Days,
         totalUsers: Number(userCounts?.total || 0),
         activeUsers: Number(userCounts?.active || 0),
         totalSales: Number(salesTotals?.total_sales || 0),
         totalGmv: Number(salesTotals?.total_gmv || 0),
-        mrr: Number(mrrRow?.mrr || 0),
+        mrr: Math.round(realMrr * 100) / 100,
       },
       bySegment: bySegment.map((s) => ({
         ...s,
@@ -620,7 +710,8 @@ masterRouter.get(
         (SELECT COUNT(*) FROM users u WHERE u.company_id = c.id) as users_count,
         (SELECT COUNT(*) FROM products pr WHERE pr.company_id = c.id) as products_count,
         (SELECT COUNT(*) FROM sales s WHERE s.company_id = c.id AND s.status = 'completed') as sales_count,
-        (SELECT COALESCE(SUM(s.total), 0) FROM sales s WHERE s.company_id = c.id AND s.status = 'completed') as total_revenue
+        (SELECT COALESCE(SUM(s.total), 0) FROM sales s WHERE s.company_id = c.id AND s.status = 'completed') as total_revenue,
+        (SELECT MAX(s.created_at) FROM sales s WHERE s.company_id = c.id AND s.status = 'completed') as last_sale_at
        FROM companies c
        LEFT JOIN plans p ON c.plan_id = p.id
        LEFT JOIN resellers r ON c.reseller_id = r.id
@@ -854,14 +945,21 @@ masterRouter.post(
         ? rawCreditPlan
         : null;
 
+    const is_sample = Boolean(req.body?.is_sample);
+    const limit_override_reason =
+      typeof req.body?.limit_override_reason === 'string'
+        ? req.body.limit_override_reason.trim().slice(0, 240)
+        : '';
+
     await db.transaction(async (tx) => {
       await tx.run(
         `INSERT INTO companies (
           id, name, trade_name, document, segment, email, phone, address, status, plan_id,
           subscription_status, subscription_expires_at,
           max_users, max_products, features_json, theme_color, logo_initials, logo_url,
-          payment_methods_json, receipt_footer, sidebar_order_json, niche_settings_json, internal_notes, reseller_id, credit_plan, last_access_at, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
+          payment_methods_json, receipt_footer, sidebar_order_json, niche_settings_json, internal_notes,
+          is_sample, limit_override_reason, reseller_id, credit_plan, last_access_at, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
         companyId,
         name,
         trade_name,
@@ -884,6 +982,8 @@ masterRouter.post(
         JSON.stringify(DEFAULT_SIDEBAR_ORDER),
         JSON.stringify(defaultNicheForSegment(segment)),
         internal_notes,
+        is_sample ? 1 : 0,
+        limit_override_reason,
         reseller_id,
         credit_plan,
         now
@@ -1102,21 +1202,35 @@ masterRouter.patch(
       }
     }
 
+    const is_sample =
+      req.body?.is_sample !== undefined ? Boolean(req.body.is_sample) : Boolean(current.is_sample);
+    const limit_override_reason =
+      typeof req.body?.limit_override_reason === 'string'
+        ? req.body.limit_override_reason.trim().slice(0, 240)
+        : current.limit_override_reason || '';
+
     const billingChanged =
       status !== current.status ||
       plan_id !== current.plan_id ||
       max_users !== current.max_users ||
       max_products !== current.max_products ||
       subscription_status !== (current.subscription_status || 'active') ||
-      subscription_expires_at !== (current.subscription_expires_at || null);
+      subscription_expires_at !== (current.subscription_expires_at || null) ||
+      is_sample !== Boolean(current.is_sample);
+
+    const clearGrace = status === 'active' && current.status !== 'active';
 
     await db.run(
       `UPDATE companies
        SET name = ?, trade_name = ?, document = ?, segment = ?, email = ?, phone = ?, address = ?,
            status = ?, plan_id = ?, subscription_status = ?, subscription_expires_at = ?,
+           grace_suspended_at = CASE WHEN ? = 1 THEN NULL ELSE grace_suspended_at END,
+           last_billing_notice_stage = CASE WHEN ? = 1 THEN '' ELSE last_billing_notice_stage END,
+           last_billing_notice_at = CASE WHEN ? = 1 THEN NULL ELSE last_billing_notice_at END,
+           last_billing_notice_for_expiry = CASE WHEN ? = 1 THEN NULL ELSE last_billing_notice_for_expiry END,
            subscription_synced_at = CASE WHEN ? = 1 THEN NULL ELSE subscription_synced_at END,
            max_users = ?, max_products = ?, features_json = ?, theme_color = ?, logo_url = ?,
-           internal_notes = ?, reseller_id = ?, credit_plan = ?
+           internal_notes = ?, is_sample = ?, limit_override_reason = ?, reseller_id = ?, credit_plan = ?
        WHERE id = ?`,
       name,
       trade_name,
@@ -1129,6 +1243,10 @@ masterRouter.patch(
       plan_id,
       subscription_status,
       subscription_expires_at,
+      clearGrace ? 1 : 0,
+      clearGrace ? 1 : 0,
+      clearGrace ? 1 : 0,
+      clearGrace ? 1 : 0,
       billingChanged ? 1 : 0,
       max_users,
       max_products,
@@ -1136,18 +1254,23 @@ masterRouter.patch(
       theme_color,
       logo_url,
       internal_notes,
+      is_sample ? 1 : 0,
+      limit_override_reason,
       reseller_id,
       credit_plan,
       id
     );
 
+    const limitsChanged = max_users !== current.max_users || max_products !== current.max_products;
     const actor = getActorMeta(req);
     await logAudit(
       id,
       actor.name,
       actor.role,
-      'Empresa Atualizada',
-      `Configurações/status (${status}) atualizados para "${trade_name}".`
+      limitsChanged ? 'Empresa Atualizada (Limites)' : 'Empresa Atualizada',
+      `Configurações/status (${status}) atualizados para "${trade_name}"${
+        is_sample ? ' [EXEMPLO]' : ''
+      }${limitsChanged ? ` · limites: ${max_users} usuários / ${max_products} itens${limit_override_reason ? ` (motivo: ${limit_override_reason})` : ''}` : ''}.`
     );
 
     const updatedRow = await db.get<Record<string, unknown>>(
@@ -1155,7 +1278,8 @@ masterRouter.patch(
         (SELECT COUNT(*) FROM users u WHERE u.company_id = c.id) as users_count,
         (SELECT COUNT(*) FROM products pr WHERE pr.company_id = c.id) as products_count,
         (SELECT COUNT(*) FROM sales s WHERE s.company_id = c.id AND s.status = 'completed') as sales_count,
-        (SELECT COALESCE(SUM(s.total), 0) FROM sales s WHERE s.company_id = c.id AND s.status = 'completed') as total_revenue
+        (SELECT COALESCE(SUM(s.total), 0) FROM sales s WHERE s.company_id = c.id AND s.status = 'completed') as total_revenue,
+        (SELECT MAX(s.created_at) FROM sales s WHERE s.company_id = c.id AND s.status = 'completed') as last_sale_at
        FROM companies c LEFT JOIN plans p ON c.plan_id = p.id LEFT JOIN resellers r ON c.reseller_id = r.id WHERE c.id = ?`,
       id
     );
@@ -1245,6 +1369,15 @@ masterRouter.post(
   requireMasterPermission('companies_impersonate'),
   asyncHandler(async (req: AuthenticatedRequest, res) => {
     const { id } = req.params;
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 240) : '';
+    if (reason.length < 5) {
+      res.status(400).json({
+        error: 'Informe um motivo curto (mínimo 5 caracteres) para acessar esta empresa em modo suporte.',
+        code: 'IMPERSONATION_REASON_REQUIRED',
+      });
+      return;
+    }
+
     const companyRow = await db.get<Record<string, unknown>>(
       `SELECT c.*, p.name as plan_name
        FROM companies c LEFT JOIN plans p ON c.plan_id = p.id WHERE c.id = ?`,
@@ -1276,7 +1409,7 @@ masterRouter.post(
       actor.name,
       actor.role,
       'Acesso Suporte (Impersonation)',
-      `${actor.name} acessou o painel de "${company.trade_name}" como ${user.name}.`
+      `${actor.name} acessou o painel de "${company.trade_name}" como ${user.name}. Motivo: ${reason}`
     );
 
     const token = signToken({
@@ -1286,6 +1419,8 @@ masterRouter.post(
       userId: user.id,
       role: user.role,
       impersonating: true,
+      impersonatedBy: actor.name,
+      impersonationReason: reason,
       email: req.auth?.email,
     });
 
@@ -1293,6 +1428,8 @@ masterRouter.post(
     res.json({
       mode: 'company',
       impersonating: true,
+      impersonatedBy: actor.name,
+      impersonationReason: reason,
       token,
       user,
       company,
@@ -1429,6 +1566,14 @@ masterRouter.patch(
 
     let newPasswordPlain: string | undefined;
     if (req.body?.resetPassword === true || (typeof req.body?.password === 'string' && req.body.password.trim())) {
+      const ctx = req.masterContext;
+      if (!ctx?.isRootMaster && !ctx?.permissions.users_reset_password) {
+        res.status(403).json({
+          error: 'Seu perfil não possui permissão para gerar ou redefinir senhas de usuários.',
+          code: 'PASSWORD_RESET_DENIED',
+        });
+        return;
+      }
       const passwordToHash =
         typeof req.body?.password === 'string' && req.body.password.trim()
           ? req.body.password.trim()
@@ -1746,15 +1891,145 @@ masterRouter.delete(
 masterRouter.get(
   '/audit-logs',
   requireMasterPermission('audit_read'),
-  asyncHandler(async (_req, res) => {
+  asyncHandler(async (req, res) => {
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
+    const actor = typeof req.query.actor === 'string' ? req.query.actor.trim().toLowerCase() : '';
+    const companyId = typeof req.query.companyId === 'string' ? req.query.companyId.trim() : '';
+    const action = typeof req.query.action === 'string' ? req.query.action.trim().toLowerCase() : '';
+    const from = typeof req.query.from === 'string' ? req.query.from.trim() : '';
+    const to = typeof req.query.to === 'string' ? req.query.to.trim() : '';
+    const rawLimit = Number(req.query.limit || 200);
+    const limit = Number.isFinite(rawLimit) ? Math.min(1000, Math.max(1, Math.trunc(rawLimit))) : 200;
+
+    const conditions: string[] = [];
+    const params: unknown[] = [];
+
+    if (companyId && companyId !== 'all') {
+      if (companyId === 'platform') {
+        conditions.push('a.company_id IS NULL');
+      } else {
+        conditions.push('a.company_id = ?');
+        params.push(companyId);
+      }
+    }
+    if (actor) {
+      conditions.push('lower(a.actor_name) LIKE ?');
+      params.push(`%${actor}%`);
+    }
+    if (action) {
+      conditions.push('lower(a.action) LIKE ?');
+      params.push(`%${action}%`);
+    }
+    if (from && /^\d{4}-\d{2}-\d{2}$/.test(from)) {
+      conditions.push('substr(a.created_at, 1, 10) >= ?');
+      params.push(from);
+    }
+    if (to && /^\d{4}-\d{2}-\d{2}$/.test(to)) {
+      conditions.push('substr(a.created_at, 1, 10) <= ?');
+      params.push(to);
+    }
+    if (q) {
+      conditions.push(
+        "(lower(a.action) LIKE ? OR lower(a.details) LIKE ? OR lower(a.actor_name) LIKE ? OR lower(COALESCE(c.trade_name, '')) LIKE ?)"
+      );
+      const pattern = `%${q}%`;
+      params.push(pattern, pattern, pattern, pattern);
+    }
+
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
     const rows = await db.all<Record<string, unknown>>(
       `SELECT a.*, c.trade_name as company_name
        FROM audit_logs a
        LEFT JOIN companies c ON a.company_id = c.id
+       ${whereClause}
        ORDER BY a.created_at DESC
-       LIMIT 60`
+       LIMIT ?`,
+      ...params,
+      limit
     );
     res.json(rows);
+  })
+);
+
+function escapeCsvCell(value: unknown): string {
+  const raw = value === null || value === undefined ? '' : String(value);
+  // Prevent CSV formula injection (=, +, -, @, tab, CR)
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
+masterRouter.get(
+  '/audit-logs/export',
+  requireMasterPermission('audit_read'),
+  asyncHandler(async (req, res) => {
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
+    const actor = typeof req.query.actor === 'string' ? req.query.actor.trim().toLowerCase() : '';
+    const companyId = typeof req.query.companyId === 'string' ? req.query.companyId.trim() : '';
+    const action = typeof req.query.action === 'string' ? req.query.action.trim().toLowerCase() : '';
+    const from = typeof req.query.from === 'string' ? req.query.from.trim() : '';
+    const to = typeof req.query.to === 'string' ? req.query.to.trim() : '';
+
+    const conditions: string[] = [];
+    const params: unknown[] = [];
+
+    if (companyId && companyId !== 'all') {
+      if (companyId === 'platform') {
+        conditions.push('a.company_id IS NULL');
+      } else {
+        conditions.push('a.company_id = ?');
+        params.push(companyId);
+      }
+    }
+    if (actor) {
+      conditions.push('lower(a.actor_name) LIKE ?');
+      params.push(`%${actor}%`);
+    }
+    if (action) {
+      conditions.push('lower(a.action) LIKE ?');
+      params.push(`%${action}%`);
+    }
+    if (from && /^\d{4}-\d{2}-\d{2}$/.test(from)) {
+      conditions.push('substr(a.created_at, 1, 10) >= ?');
+      params.push(from);
+    }
+    if (to && /^\d{4}-\d{2}-\d{2}$/.test(to)) {
+      conditions.push('substr(a.created_at, 1, 10) <= ?');
+      params.push(to);
+    }
+    if (q) {
+      conditions.push(
+        "(lower(a.action) LIKE ? OR lower(a.details) LIKE ? OR lower(a.actor_name) LIKE ? OR lower(COALESCE(c.trade_name, '')) LIKE ?)"
+      );
+      const pattern = `%${q}%`;
+      params.push(pattern, pattern, pattern, pattern);
+    }
+
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    const rows = await db.all<Record<string, unknown>>(
+      `SELECT a.created_at, COALESCE(c.trade_name, 'Plataforma Master') as company_name,
+              a.actor_name, a.actor_role, a.action, a.details
+       FROM audit_logs a
+       LEFT JOIN companies c ON a.company_id = c.id
+       ${whereClause}
+       ORDER BY a.created_at DESC
+       LIMIT 2000`,
+      ...params
+    );
+
+    const header = ['Data/Hora', 'Empresa', 'Responsavel', 'Perfil', 'Acao', 'Detalhes']
+      .map(escapeCsvCell)
+      .join(';');
+    const lines = rows.map((r) =>
+      [r.created_at, r.company_name, r.actor_name, r.actor_role, r.action, r.details]
+        .map(escapeCsvCell)
+        .join(';')
+    );
+
+    const csv = `\uFEFF${header}\n${lines.join('\n')}`;
+    const filename = `auditoria_upvendas_${new Date().toISOString().slice(0, 10)}.csv`;
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.send(csv);
   })
 );
 
@@ -1993,6 +2268,14 @@ masterRouter.patch(
     let passwordHash = String(existingRow.password_hash);
     let passwordSalt = String(existingRow.password_salt);
     if (shouldReset) {
+      const ctx = req.masterContext;
+      if (!ctx?.isRootMaster && !ctx?.permissions.users_reset_password) {
+        res.status(403).json({
+          error: 'Seu perfil não possui permissão para redefinir senhas.',
+          code: 'PASSWORD_RESET_DENIED',
+        });
+        return;
+      }
       if (suppliedPassword && suppliedPassword.length < 6) {
         res.status(400).json({ error: 'A nova senha deve ter pelo menos 6 caracteres.' });
         return;
@@ -2669,4 +2952,294 @@ masterRouter.post(
     }
   })
 );
+
+// ---------------------------------------------------------------------------
+// Billing Automation & Plan Limit Standardization
+// ---------------------------------------------------------------------------
+
+masterRouter.get(
+  '/billing/settings',
+  requireMasterPermission('billing_read'),
+  asyncHandler(async (_req, res) => {
+    res.json(await getBillingConfigState());
+  })
+);
+
+masterRouter.patch(
+  '/billing/settings',
+  requireMasterPermission('billing_sync'),
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const rawGrace = Number(req.body?.billing_grace_days);
+    if (!Number.isFinite(rawGrace) || rawGrace < 0 || rawGrace > 60) {
+      res.status(400).json({ error: 'Informe um prazo de carência entre 0 e 60 dias.' });
+      return;
+    }
+    const saved = await updateBillingGraceDays(rawGrace);
+    const actor = getActorMeta(req);
+    await logAudit(
+      null,
+      actor.name,
+      actor.role,
+      'Carência de cobrança atualizada',
+      `Prazo de carência antes da suspensão automática ajustado para ${saved} dia(s).`
+    );
+    res.json({ billing_grace_days: saved });
+  })
+);
+
+masterRouter.post(
+  '/billing/run-sweep',
+  requireMasterPermission('billing_sync'),
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const dryRun = req.body?.dryRun !== false;
+    const actor = getActorMeta(req);
+    const result = await runBillingSweep({
+      dryRun,
+      actorName: actor.name,
+      actorRole: actor.role,
+    });
+    if (!dryRun) {
+      await logAudit(
+        null,
+        actor.name,
+        actor.role,
+        'Rotina de vencimento executada',
+        `Verificadas ${result.checked_companies} empresa(s): ${result.marked_past_due} vencida(s), ${result.suspended_after_grace} suspensa(s), ${result.notices_registered} aviso(s) registrado(s).`
+      );
+    }
+    res.json(result);
+  })
+);
+
+masterRouter.post(
+  '/plans/:id/standardize-limits',
+  requireMasterPermission('plans_write'),
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const { id } = req.params;
+    const planRow = await db.get<Record<string, unknown>>('SELECT * FROM plans WHERE id = ?', id);
+    if (!planRow) {
+      res.status(404).json({ error: 'Plano não encontrado.' });
+      return;
+    }
+    const plan = mapPlanRow(planRow);
+    const result = await db.run(
+      `UPDATE companies
+       SET max_users = ?, max_products = ?, subscription_synced_at = NULL
+       WHERE plan_id = ? AND (limit_override_reason IS NULL OR TRIM(limit_override_reason) = '')`,
+      plan.max_users,
+      plan.max_products,
+      plan.id
+    );
+    const actor = getActorMeta(req);
+    await logAudit(
+      null,
+      actor.name,
+      actor.role,
+      'Limites padronizados por plano',
+      `Plano "${plan.name}": ${result.changes} empresa(s) sem exceção manual atualizada(s) para ${plan.max_users} usuários e ${plan.max_products} itens.`
+    );
+    res.json({
+      ok: true,
+      plan_id: plan.id,
+      plan_name: plan.name,
+      updated_companies: result.changes,
+    });
+  })
+);
+
+// ---------------------------------------------------------------------------
+// 2FA (TOTP) for Root Master & Internal Team Members
+// ---------------------------------------------------------------------------
+
+masterRouter.get(
+  '/security/2fa/status',
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const ctx = req.masterContext;
+    if (!ctx) {
+      res.status(403).json({ error: 'Não autorizado.' });
+      return;
+    }
+    if (ctx.isRootMaster) {
+      const row = await db.get<{ master_totp_enabled?: number; master_totp_recovery_json?: string }>(
+        'SELECT master_totp_enabled, master_totp_recovery_json FROM platform_config WHERE id = 1'
+      );
+      let recoveryCount = 0;
+      try {
+        const list = JSON.parse(String(row?.master_totp_recovery_json || '[]'));
+        recoveryCount = Array.isArray(list) ? list.length : 0;
+      } catch {}
+      res.json({
+        enabled: Boolean(Number(row?.master_totp_enabled || 0)),
+        recovery_codes_remaining: recoveryCount,
+        account_label: req.auth?.email || 'Master Principal',
+      });
+      return;
+    }
+
+    const row = await db.get<{ totp_enabled?: number; totp_recovery_json?: string }>(
+      'SELECT totp_enabled, totp_recovery_json FROM platform_team_members WHERE id = ?',
+      ctx.teamMember!.id
+    );
+    let recoveryCount = 0;
+    try {
+      const list = JSON.parse(String(row?.totp_recovery_json || '[]'));
+      recoveryCount = Array.isArray(list) ? list.length : 0;
+    } catch {}
+    res.json({
+      enabled: Boolean(Number(row?.totp_enabled || 0)),
+      recovery_codes_remaining: recoveryCount,
+      account_label: ctx.teamMember!.email,
+    });
+  })
+);
+
+masterRouter.post(
+  '/security/2fa/setup',
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const ctx = req.masterContext;
+    if (!ctx) {
+      res.status(403).json({ error: 'Não autorizado.' });
+      return;
+    }
+    const secret = generateTotpSecret();
+    const accountName = ctx.isRootMaster ? req.auth?.email || 'master@upvendas.com' : ctx.teamMember!.email;
+    const otpauthUri = buildOtpauthUri({ secret, accountName, issuer: 'UP Vendas' });
+
+    // Store pending secret with totp_enabled = 0 until verified
+    if (ctx.isRootMaster) {
+      await db.run(
+        'UPDATE platform_config SET master_totp_secret = ?, master_totp_enabled = 0 WHERE id = 1',
+        secret
+      );
+    } else {
+      await db.run(
+        'UPDATE platform_team_members SET totp_secret = ?, totp_enabled = 0 WHERE id = ?',
+        secret,
+        ctx.teamMember!.id
+      );
+    }
+
+    res.json({
+      secret,
+      otpauth_uri: otpauthUri,
+      account_label: accountName,
+    });
+  })
+);
+
+masterRouter.post(
+  '/security/2fa/enable',
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const ctx = req.masterContext;
+    if (!ctx) {
+      res.status(403).json({ error: 'Não autorizado.' });
+      return;
+    }
+    const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+    if (!/^\d{6}$/.test(code)) {
+      res.status(400).json({ error: 'Informe o código de 6 dígitos gerado pelo aplicativo autenticador.' });
+      return;
+    }
+
+    let secret = '';
+    if (ctx.isRootMaster) {
+      const row = await db.get<{ master_totp_secret?: string }>(
+        'SELECT master_totp_secret FROM platform_config WHERE id = 1'
+      );
+      secret = String(row?.master_totp_secret || '');
+    } else {
+      const row = await db.get<{ totp_secret?: string }>(
+        'SELECT totp_secret FROM platform_team_members WHERE id = ?',
+        ctx.teamMember!.id
+      );
+      secret = String(row?.totp_secret || '');
+    }
+
+    if (!secret || !verifyTotpCode(secret, code)) {
+      res.status(400).json({ error: 'Código 2FA inválido. Confira o horário do aparelho e tente novamente.' });
+      return;
+    }
+
+    const recoveryCodes = generateRecoveryCodes(8);
+    const hashedCodes = JSON.stringify(recoveryCodes.map(hashRecoveryCode));
+
+    if (ctx.isRootMaster) {
+      await db.run(
+        'UPDATE platform_config SET master_totp_enabled = 1, master_totp_recovery_json = ? WHERE id = 1',
+        hashedCodes
+      );
+    } else {
+      await db.run(
+        'UPDATE platform_team_members SET totp_enabled = 1, totp_recovery_json = ? WHERE id = ?',
+        hashedCodes,
+        ctx.teamMember!.id
+      );
+    }
+
+    const actor = getActorMeta(req);
+    await logAudit(null, actor.name, actor.role, '2FA ativado', 'Autenticação em dois fatores (TOTP) ativada para esta conta.');
+
+    res.json({
+      enabled: true,
+      recovery_codes: recoveryCodes,
+    });
+  })
+);
+
+masterRouter.post(
+  '/security/2fa/disable',
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const ctx = req.masterContext;
+    if (!ctx) {
+      res.status(403).json({ error: 'Não autorizado.' });
+      return;
+    }
+    const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+    if (!code) {
+      res.status(400).json({ error: 'Informe um código 2FA ou código de recuperação para desativar.' });
+      return;
+    }
+
+    let secret = '';
+    let recoveryJson = '[]';
+    if (ctx.isRootMaster) {
+      const row = await db.get<{ master_totp_secret?: string; master_totp_recovery_json?: string }>(
+        'SELECT master_totp_secret, master_totp_recovery_json FROM platform_config WHERE id = 1'
+      );
+      secret = String(row?.master_totp_secret || '');
+      recoveryJson = String(row?.master_totp_recovery_json || '[]');
+    } else {
+      const row = await db.get<{ totp_secret?: string; totp_recovery_json?: string }>(
+        'SELECT totp_secret, totp_recovery_json FROM platform_team_members WHERE id = ?',
+        ctx.teamMember!.id
+      );
+      secret = String(row?.totp_secret || '');
+      recoveryJson = String(row?.totp_recovery_json || '[]');
+    }
+
+    const validTotp = verifyTotpCode(secret, code);
+    const validRecovery = !validTotp && verifyAndConsumeRecoveryCode(recoveryJson, code).valid;
+    if (!validTotp && !validRecovery) {
+      res.status(401).json({ error: 'Código 2FA ou de recuperação inválido.' });
+      return;
+    }
+
+    if (ctx.isRootMaster) {
+      await db.run(
+        "UPDATE platform_config SET master_totp_enabled = 0, master_totp_secret = '', master_totp_recovery_json = '[]' WHERE id = 1"
+      );
+    } else {
+      await db.run(
+        "UPDATE platform_team_members SET totp_enabled = 0, totp_secret = '', totp_recovery_json = '[]' WHERE id = ?",
+        ctx.teamMember!.id
+      );
+    }
+
+    const actor = getActorMeta(req);
+    await logAudit(null, actor.name, actor.role, '2FA desativado', 'Autenticação em dois fatores (TOTP) desativada para esta conta.');
+
+    res.json({ enabled: false });
+  })
+);
+
 

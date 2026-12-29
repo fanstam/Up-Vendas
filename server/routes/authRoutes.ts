@@ -9,6 +9,7 @@ import {
   signToken,
   timingSafeStringEqual,
   verifyPassword,
+  verifyToken,
 } from '../auth.js';
 import {
   classifyDatabaseError,
@@ -23,6 +24,7 @@ import {
 import { createRateLimiter } from '../middleware/security.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { isValidEmail, safeLogError, safeLogInfo, safeLogWarn } from '../utils/safeLog.js';
+import { verifyAndConsumeRecoveryCode, verifyTotpCode } from '../utils/totp.js';
 
 export const authRouter = Router();
 
@@ -31,6 +33,40 @@ const authRateLimiter = createRateLimiter({
   windowMs: 5 * 60_000,
   maxRequests: 20,
 });
+
+authRouter.get(
+  '/public-plans',
+  asyncHandler(async (_req, res) => {
+    const rows = await db.all<{
+      id: string;
+      name: string;
+      slug: string;
+      price_monthly: number;
+      max_users: number;
+      max_products: number;
+      max_monthly_sales: number;
+      description: string;
+    }>(
+      `SELECT id, name, slug, price_monthly, max_users, max_products, max_monthly_sales, description
+       FROM plans
+       WHERE id IN ('plan_essencial', 'plan_profissional', 'plan_enterprise')
+       ORDER BY price_monthly ASC`
+    );
+    res.json(
+      rows.map((r) => ({
+        id: r.id,
+        name: r.name,
+        slug: r.slug,
+        price_monthly: Number(r.price_monthly || 0),
+        cycle_days: 30,
+        max_users: Number(r.max_users || 0),
+        max_products: Number(r.max_products || 0),
+        max_monthly_sales: Number(r.max_monthly_sales || 0),
+        description: r.description || '',
+      }))
+    );
+  })
+);
 
 function normalizeEnvCredential(raw: string | undefined, keyName?: string): string {
   let cleaned = (raw || '').trim();
@@ -319,6 +355,30 @@ authRouter.post(
             return;
           }
 
+          const teamTotpEnabled = Boolean(Number(teamRow.totp_enabled || 0)) && Boolean(teamRow.totp_secret);
+          if (teamTotpEnabled) {
+            const challengeToken = signToken(
+              {
+                sub: String(teamRow.id),
+                mode: 'master',
+                role: 'team',
+                isRootMaster: false,
+                teamMemberId: String(teamRow.id),
+                teamRole: (String(teamRow.role || 'suporte') as 'suporte' | 'operacao' | 'admin_equipe'),
+                email: String(teamRow.email || email).toLowerCase(),
+                totpPending: true,
+              },
+              5 / 60
+            );
+            res.json({
+              requires2FA: true,
+              challengeToken,
+              masterEmail: String(teamRow.email || email).toLowerCase(),
+              isRootMaster: false,
+            });
+            return;
+          }
+
           const now = new Date().toISOString();
           await db.run('UPDATE platform_team_members SET last_login_at = ? WHERE id = ?', now, String(teamRow.id));
           const teamMember = mapPlatformTeamMemberRow({ ...teamRow, last_login_at: now });
@@ -388,6 +448,31 @@ authRouter.post(
       }
 
       const resolvedEmail = email || cfg.envEmail || cfg.storedEmail || 'master@upvendas.com';
+
+      const root2fa = await db.get<{ master_totp_enabled?: number; master_totp_secret?: string }>(
+        'SELECT master_totp_enabled, master_totp_secret FROM platform_config WHERE id = 1'
+      );
+      if (Boolean(Number(root2fa?.master_totp_enabled || 0)) && Boolean(root2fa?.master_totp_secret)) {
+        const challengeToken = signToken(
+          {
+            sub: 'master',
+            mode: 'master',
+            role: 'master',
+            isRootMaster: true,
+            email: resolvedEmail,
+            totpPending: true,
+          },
+          5 / 60
+        );
+        res.json({
+          requires2FA: true,
+          challengeToken,
+          masterEmail: resolvedEmail,
+          isRootMaster: true,
+        });
+        return;
+      }
+
       try {
         await logAudit(null, resolvedEmail, 'master', 'Login Master', 'Acesso autenticado ao Painel Administrativo Master.');
       } catch (auditErr) {
@@ -418,6 +503,145 @@ authRouter.post(
     } catch (err) {
       respondMasterRouteError(res, err, 'AUTH_MASTER_LOGIN_ERROR');
     }
+  })
+);
+
+authRouter.post(
+  '/master-login-2fa',
+  authRateLimiter,
+  asyncHandler(async (req, res) => {
+    const challengeToken = typeof req.body?.challengeToken === 'string' ? req.body.challengeToken.trim() : '';
+    const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+    if (!challengeToken || !code) {
+      res.status(400).json({ error: 'Informe o token de desafio e o código 2FA.' });
+      return;
+    }
+
+    const payload = verifyToken(challengeToken);
+    if (!payload || !payload.totpPending || payload.mode !== 'master') {
+      res.status(401).json({ error: 'Desafio 2FA expirado ou inválido. Faça login novamente.' });
+      return;
+    }
+
+    if (payload.role === 'team' && payload.teamMemberId) {
+      const teamRow = await db.get<Record<string, unknown>>(
+        'SELECT * FROM platform_team_members WHERE id = ?',
+        payload.teamMemberId
+      );
+      if (!teamRow || !teamRow.active) {
+        res.status(403).json({ error: 'Conta da equipe desativada ou não encontrada.' });
+        return;
+      }
+
+      const secret = String(teamRow.totp_secret || '');
+      let valid = verifyTotpCode(secret, code);
+      let usedRecovery = false;
+      if (!valid) {
+        const rec = verifyAndConsumeRecoveryCode(String(teamRow.totp_recovery_json || '[]'), code);
+        if (rec.valid) {
+          valid = true;
+          usedRecovery = true;
+          await db.run(
+            'UPDATE platform_team_members SET totp_recovery_json = ? WHERE id = ?',
+            rec.remainingHashesJson,
+            String(teamRow.id)
+          );
+        }
+      }
+      if (!valid) {
+        res.status(401).json({ error: 'Código 2FA ou código de recuperação inválido.' });
+        return;
+      }
+
+      const now = new Date().toISOString();
+      await db.run('UPDATE platform_team_members SET last_login_at = ? WHERE id = ?', now, String(teamRow.id));
+      const teamMember = mapPlatformTeamMemberRow({ ...teamRow, last_login_at: now });
+
+      await logAudit(
+        null,
+        `${teamMember.name} (${teamMember.email})`,
+        `team:${teamMember.role}`,
+        'Login Equipe Up Vendas (2FA)',
+        usedRecovery
+          ? 'Login concluído com código de recuperação 2FA.'
+          : 'Login concluído com autenticação em dois fatores (TOTP).'
+      );
+
+      const token = signToken({
+        sub: teamMember.id,
+        mode: 'master',
+        role: 'team',
+        isRootMaster: false,
+        teamMemberId: teamMember.id,
+        teamRole: teamMember.role,
+        email: teamMember.email,
+      });
+
+      setSessionCookie(res, token);
+      res.json({
+        mode: 'master',
+        token,
+        masterEmail: teamMember.email,
+        isRootMaster: false,
+        teamMember,
+        masterPermissions: teamMember.permissions,
+      });
+      return;
+    }
+
+    // Root Master 2FA
+    const cfg = await db.get<{
+      master_totp_secret?: string;
+      master_totp_recovery_json?: string;
+    }>('SELECT master_totp_secret, master_totp_recovery_json FROM platform_config WHERE id = 1');
+
+    const secret = String(cfg?.master_totp_secret || '');
+    let valid = verifyTotpCode(secret, code);
+    let usedRecovery = false;
+    if (!valid) {
+      const rec = verifyAndConsumeRecoveryCode(String(cfg?.master_totp_recovery_json || '[]'), code);
+      if (rec.valid) {
+        valid = true;
+        usedRecovery = true;
+        await db.run(
+          'UPDATE platform_config SET master_totp_recovery_json = ? WHERE id = 1',
+          rec.remainingHashesJson
+        );
+      }
+    }
+    if (!valid) {
+      res.status(401).json({ error: 'Código 2FA ou código de recuperação inválido.' });
+      return;
+    }
+
+    const resolvedEmail = payload.email || 'master@upvendas.com';
+    await logAudit(
+      null,
+      resolvedEmail,
+      'master',
+      'Login Master (2FA)',
+      usedRecovery
+        ? 'Login Master concluído com código de recuperação 2FA.'
+        : 'Login Master concluído com autenticação em dois fatores (TOTP).'
+    );
+
+    const token = signToken({
+      sub: 'master',
+      mode: 'master',
+      role: 'master',
+      isRootMaster: true,
+      email: resolvedEmail,
+    });
+
+    setSessionCookie(res, token);
+    res.json({
+      mode: 'master',
+      token,
+      masterEmail: resolvedEmail,
+      isRootMaster: true,
+      teamMember: null,
+      masterPermissions: { ...FULL_PLATFORM_TEAM_PERMISSIONS },
+    });
   })
 );
 
@@ -469,8 +693,16 @@ authRouter.post(
     }
 
     if (companyRow.status === 'suspended') {
+      const isOverdue =
+        companyRow.subscription_status === 'past_due' || Boolean(companyRow.grace_suspended_at);
       res.status(403).json({
-        error: 'Acesso temporariamente suspenso. Entre em contato com a administração da plataforma.',
+        error: isOverdue
+          ? 'Acesso suspenso por pendência financeira. Todos os dados da sua loja estão preservados — regularize a assinatura para reativar imediatamente.'
+          : 'Acesso temporariamente suspenso. Entre em contato com a administração da plataforma.',
+        code: isOverdue ? 'SUBSCRIPTION_SUSPENDED' : 'COMPANY_SUSPENDED',
+        hint: isOverdue
+          ? 'Fale com o suporte UP Vendas no WhatsApp (92) 99516-2483 para receber o PIX de reativação. Assim que confirmado, sua loja volta ao ar automaticamente.'
+          : 'Entre em contato com o suporte UP Vendas para regularizar o acesso.',
       });
       return;
     }
@@ -690,6 +922,8 @@ authRouter.get(
     res.json({
       mode: 'company',
       impersonating: Boolean(auth.impersonating),
+      impersonatedBy: auth.impersonatedBy || undefined,
+      impersonationReason: auth.impersonationReason || undefined,
       user: mapUserRow(userRow),
       company: mapCompanyRow(companyRow),
     });

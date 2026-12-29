@@ -636,61 +636,76 @@ export const MasterResellersTab: React.FC<MasterResellersTabProps> = ({
 
       {/* KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
-        <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 shadow-xs">
-          <div className="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-300">
-            Revendedores
-          </div>
-          <div className="mt-1 font-mono text-2xl font-extrabold text-slate-900 dark:text-slate-100">
-            {summary.total}
-          </div>
-          <div className="text-xs font-medium text-slate-700 dark:text-slate-300 mt-0.5">
-            {summary.active} ativo(s)
-          </div>
-        </div>
-        <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-teal-200 dark:border-teal-800/80 shadow-xs">
-          <div className="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-300">
-            Créditos em Carteira
-          </div>
-          <div className="mt-1 font-mono text-2xl font-extrabold text-teal-800 dark:text-teal-300">
-            {summary.totalCredits}
-          </div>
-          <div className="text-xs font-medium text-slate-700 dark:text-slate-300 mt-0.5">
-            {activePackages.length} pacote(s) ativo(s)
-          </div>
-        </div>
-        <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 shadow-xs">
-          <div className="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-300">
-            Lojas Vinculadas
-          </div>
-          <div className="mt-1 font-mono text-2xl font-extrabold text-slate-900 dark:text-slate-100">
-            {summary.linkedStores}
-          </div>
-          <div className="text-xs font-medium text-slate-700 dark:text-slate-300 mt-0.5">
-            de {companies.length} no total
-          </div>
-        </div>
-        <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 shadow-xs">
-          <div className="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-300">
-            Comissões Pendentes
-          </div>
-          <div className="mt-1 font-mono text-2xl font-extrabold text-amber-700 dark:text-amber-300">
-            {formatBRL(summary.pendingTotal)}
-          </div>
-          <div className="text-xs font-medium text-slate-700 dark:text-slate-300 mt-0.5">
-            Aguardando pagamento PIX
-          </div>
-        </div>
-        <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 shadow-xs">
-          <div className="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-300">
-            Comissões Pagas
-          </div>
-          <div className="mt-1 font-mono text-2xl font-extrabold text-emerald-700 dark:text-emerald-300">
-            {formatBRL(summary.paidTotal)}
-          </div>
-          <div className="text-xs font-medium text-slate-700 dark:text-slate-300 mt-0.5">
-            Repasses concluídos
-          </div>
-        </div>
+        {loading && resellers.length === 0 ? (
+          Array.from({ length: 5 }).map((_, i) => (
+            <div
+              key={i}
+              className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 shadow-xs animate-pulse"
+            >
+              <div className="h-3 w-24 bg-slate-200 dark:bg-slate-700 rounded" />
+              <div className="mt-2.5 h-7 w-16 bg-slate-200 dark:bg-slate-700 rounded" />
+              <div className="mt-2 h-3 w-20 bg-slate-100 dark:bg-slate-800 rounded" />
+            </div>
+          ))
+        ) : (
+          <>
+            <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 shadow-xs">
+              <div className="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-300">
+                Revendedores
+              </div>
+              <div className="mt-1 font-mono text-2xl font-extrabold text-slate-900 dark:text-slate-100">
+                {summary.total}
+              </div>
+              <div className="text-xs font-medium text-slate-700 dark:text-slate-300 mt-0.5">
+                {summary.active} ativo(s)
+              </div>
+            </div>
+            <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-teal-200 dark:border-teal-800/80 shadow-xs">
+              <div className="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-300">
+                Créditos em Carteira
+              </div>
+              <div className="mt-1 font-mono text-2xl font-extrabold text-teal-800 dark:text-teal-300">
+                {summary.totalCredits}
+              </div>
+              <div className="text-xs font-medium text-slate-700 dark:text-slate-300 mt-0.5">
+                {activePackages.length} pacote(s) ativo(s)
+              </div>
+            </div>
+            <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 shadow-xs">
+              <div className="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-300">
+                Lojas Vinculadas
+              </div>
+              <div className="mt-1 font-mono text-2xl font-extrabold text-slate-900 dark:text-slate-100">
+                {summary.linkedStores}
+              </div>
+              <div className="text-xs font-medium text-slate-700 dark:text-slate-300 mt-0.5">
+                de {companies.length} no total
+              </div>
+            </div>
+            <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 shadow-xs">
+              <div className="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-300">
+                Comissões Pendentes
+              </div>
+              <div className="mt-1 font-mono text-2xl font-extrabold text-amber-700 dark:text-amber-300">
+                {formatBRL(summary.pendingTotal)}
+              </div>
+              <div className="text-xs font-medium text-slate-700 dark:text-slate-300 mt-0.5">
+                Aguardando pagamento PIX
+              </div>
+            </div>
+            <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 shadow-xs">
+              <div className="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-300">
+                Comissões Pagas
+              </div>
+              <div className="mt-1 font-mono text-2xl font-extrabold text-emerald-700 dark:text-emerald-300">
+                {formatBRL(summary.paidTotal)}
+              </div>
+              <div className="text-xs font-medium text-slate-700 dark:text-slate-300 mt-0.5">
+                Repasses concluídos
+              </div>
+            </div>
+          </>
+        )}
       </div>
 
       {/* Resellers Table */}
@@ -727,6 +742,9 @@ export const MasterResellersTab: React.FC<MasterResellersTabProps> = ({
             )}
           </div>
         </div>
+        <div className="sm:hidden px-4 py-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/40 border-b border-slate-200 dark:border-slate-700/80">
+          Arraste a tabela para o lado →
+        </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
@@ -743,15 +761,17 @@ export const MasterResellersTab: React.FC<MasterResellersTabProps> = ({
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-700/80 text-sm">
               {loading && resellers.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="py-8 px-4 text-center text-slate-700 dark:text-slate-300 font-medium">
-                    Carregando revendedores...
-                  </td>
-                </tr>
+                Array.from({ length: 3 }).map((_, idx) => (
+                  <tr key={idx} className="animate-pulse">
+                    <td colSpan={8} className="py-3.5 px-4">
+                      <div className="h-4 w-full bg-slate-200 dark:bg-slate-700/70 rounded" />
+                    </td>
+                  </tr>
+                ))
               ) : resellers.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-8 px-4 text-center text-slate-700 dark:text-slate-300 font-medium">
-                    Nenhum revendedor cadastrado ainda.
+                    Nenhum revendedor cadastrado ainda. Use &quot;Novo revendedor&quot; para cadastrar parceiros comerciais.
                   </td>
                 </tr>
               ) : (
@@ -872,6 +892,9 @@ export const MasterResellersTab: React.FC<MasterResellersTabProps> = ({
             {linkedCompanies.length} loja{linkedCompanies.length === 1 ? '' : 's'}
           </span>
         </div>
+        <div className="sm:hidden px-4 py-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/40 border-b border-slate-200 dark:border-slate-700/80">
+          Arraste a tabela para o lado →
+        </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
@@ -884,16 +907,32 @@ export const MasterResellersTab: React.FC<MasterResellersTabProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-700/80 text-sm">
-              {linkedCompanies.length === 0 ? (
+              {loading && linkedCompanies.length === 0 ? (
+                Array.from({ length: 2 }).map((_, idx) => (
+                  <tr key={idx} className="animate-pulse">
+                    <td colSpan={5} className="py-3.5 px-4">
+                      <div className="h-4 w-full bg-slate-200 dark:bg-slate-700/70 rounded" />
+                    </td>
+                  </tr>
+                ))
+              ) : linkedCompanies.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="py-8 px-4 text-center font-medium text-slate-700 dark:text-slate-300">
-                    Nenhuma loja vinculada a revendedores ainda.
+                    Nenhuma loja vinculada a revendedores ainda. Vincule uma loja pela coluna Ações acima.
                   </td>
                 </tr>
               ) : (
                 linkedCompanies.map((comp) => {
                   const createdByReseller = Boolean(comp.created_by_reseller_id);
-                  const planDef = resolveResellerCreditPlan(comp.credit_plan);
+                  const hasCreditPlan = Boolean(comp.credit_plan);
+                  const planDef = hasCreditPlan ? resolveResellerCreditPlan(comp.credit_plan) : null;
+                  const planDisplayLabel = comp.plan_name
+                    ? planDef
+                      ? `${comp.plan_name} (${planDef.credit_cost} cr)`
+                      : comp.plan_name
+                    : planDef
+                      ? `${planDef.label} (${planDef.credit_cost} cr)`
+                      : 'Sem plano definido';
                   const subLabel =
                     comp.subscription_status === 'active'
                       ? 'Ativa'
@@ -929,7 +968,7 @@ export const MasterResellersTab: React.FC<MasterResellersTabProps> = ({
                         </span>
                       </td>
                       <td className="py-3 px-4 text-xs font-bold text-slate-900 dark:text-slate-100">
-                        {planDef.label} ({planDef.credit_cost} cr)
+                        {planDisplayLabel}
                       </td>
                       <td className="py-3 px-4 text-xs font-medium text-slate-700 dark:text-slate-300">
                         <span className="font-bold text-slate-900 dark:text-slate-100">{subLabel}</span>

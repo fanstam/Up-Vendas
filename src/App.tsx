@@ -142,7 +142,14 @@ export default function App() {
           teamMember?: PlatformTeamMember | null;
           masterPermissions?: PlatformTeamPermissions;
         }
-      | { mode: 'company'; impersonating?: boolean; user: CompanyUser; company: Company }
+      | {
+          mode: 'company';
+          impersonating?: boolean;
+          impersonatedBy?: string;
+          impersonationReason?: string;
+          user: CompanyUser;
+          company: Company;
+        }
       | { mode: 'reseller'; reseller: Reseller }
     >('/api/auth/me')
       .then((res) => {
@@ -167,6 +174,8 @@ export default function App() {
             mode: 'company',
             token: '',
             impersonating: Boolean(res.impersonating),
+            impersonatedBy: res.impersonatedBy,
+            impersonationReason: res.impersonationReason,
             user: res.user,
             company: res.company,
           });
@@ -241,13 +250,21 @@ export default function App() {
     });
   }
 
-  function handleImpersonate(payload: { token: string; user: CompanyUser; company: Company }) {
+  function handleImpersonate(payload: {
+    token: string;
+    user: CompanyUser;
+    company: Company;
+    impersonatedBy?: string;
+    impersonationReason?: string;
+  }) {
     if (!session || session.mode !== 'master') return;
     setAuthToken(payload.token);
     setSession({
       mode: 'company',
       token: payload.token,
       impersonating: true,
+      impersonatedBy: payload.impersonatedBy || session.masterEmail,
+      impersonationReason: payload.impersonationReason,
       masterTokenBackup: session.token,
       masterEmail: session.masterEmail,
       isRootMaster: session.isRootMaster,

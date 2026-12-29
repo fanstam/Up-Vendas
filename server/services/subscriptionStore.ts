@@ -53,6 +53,18 @@ export interface MasterSyncQueuePayload {
   plans: Plan[];
   companies: Company[];
   invoices: SubscriptionInvoice[];
+  summary?: {
+    total: number;
+    approved: number;
+    pending: number;
+    rejected: number;
+    cancelled: number;
+    refunded: number;
+    rejected_cancelled: number;
+    unsynced: number;
+    last_sync_at: string | null;
+    last_sync_error: string;
+  };
 }
 
 export interface SubscriptionStore {
@@ -671,6 +683,10 @@ class CloudSqlSubscriptionStore implements SubscriptionStore {
                  status = 'active',
                  subscription_status = ?,
                  subscription_expires_at = ?,
+                 grace_suspended_at = NULL,
+                 last_billing_notice_stage = '',
+                 last_billing_notice_at = NULL,
+                 last_billing_notice_for_expiry = NULL,
                  mp_preapproval_id = COALESCE(NULLIF(?, ''), mp_preapproval_id),
                  mp_last_payment_id = COALESCE(NULLIF(?, ''), mp_last_payment_id),
                  subscription_synced_at = NULL
@@ -812,10 +828,49 @@ class CloudSqlSubscriptionStore implements SubscriptionStore {
       'SELECT * FROM subscription_invoices WHERE firestore_synced = 0 ORDER BY updated_at DESC LIMIT 200'
     );
 
+    const summaryRows = await db.all<{ status: string; c: number; unsynced: number }>(
+      `SELECT status, COUNT(*) as c, SUM(CASE WHEN firestore_synced = 0 THEN 1 ELSE 0 END) as unsynced
+       FROM subscription_invoices
+       GROUP BY status`
+    );
+    const cfgRow = await db.get<{ last_sync_at?: string | null; last_sync_error?: string | null }>(
+      'SELECT last_sync_at, last_sync_error FROM platform_config WHERE id = 1'
+    );
+
+    let total = 0;
+    let approved = 0;
+    let pending = 0;
+    let rejected = 0;
+    let cancelled = 0;
+    let refunded = 0;
+    let unsynced = 0;
+    for (const r of summaryRows) {
+      const count = Number(r.c || 0);
+      total += count;
+      unsynced += Number(r.unsynced || 0);
+      if (r.status === 'approved') approved += count;
+      else if (r.status === 'pending') pending += count;
+      else if (r.status === 'rejected') rejected += count;
+      else if (r.status === 'cancelled') cancelled += count;
+      else if (r.status === 'refunded') refunded += count;
+    }
+
     return {
       plans,
       companies: companyRows.map(mapCompanyRow),
       invoices: invoiceRows.map(mapInvoiceRow),
+      summary: {
+        total,
+        approved,
+        pending,
+        rejected,
+        cancelled,
+        refunded,
+        rejected_cancelled: rejected + cancelled + refunded,
+        unsynced,
+        last_sync_at: cfgRow?.last_sync_at ? String(cfgRow.last_sync_at) : null,
+        last_sync_error: cfgRow?.last_sync_error ? String(cfgRow.last_sync_error) : '',
+      },
     };
   }
 
@@ -880,6 +935,10 @@ class CloudSqlSubscriptionStore implements SubscriptionStore {
       for (const iid of invoiceIds) {
         await tx.run('UPDATE subscription_invoices SET firestore_synced = 1 WHERE id = ?', iid);
       }
+      await tx.run(
+        "UPDATE platform_config SET last_sync_at = ?, last_sync_error = '' WHERE id = 1",
+        now
+      );
     });
   }
 }

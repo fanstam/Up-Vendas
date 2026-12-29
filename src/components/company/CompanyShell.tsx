@@ -680,14 +680,22 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
     <div className="min-h-screen lg:h-screen lg:overflow-hidden print:h-auto print:overflow-visible flex flex-col bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       {/* Master Support Impersonation Bar */}
       {session.impersonating && onReturnToMaster && (
-        <div className="px-4 lg:px-6 py-2 bg-slate-900 text-white text-xs sm:text-sm font-medium flex items-center justify-between gap-4 no-print">
-          <span className="truncate">
-            Modo Suporte Master · Visualizando <strong>{company.trade_name}</strong>
-          </span>
+        <div className="px-4 lg:px-6 py-2.5 bg-[#0B1F4D] border-b-2 border-amber-400 text-white text-xs sm:text-sm font-medium flex flex-wrap items-center justify-between gap-3 no-print">
+          <div className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <span className="inline-flex items-center px-2 py-0.5 rounded bg-amber-400 text-[#0B1F4D] text-[11px] font-extrabold uppercase tracking-wide shrink-0">
+              Suporte
+            </span>
+            <span>
+              <strong>Você está acessando como suporte UP Vendas</strong> · Loja:{' '}
+              <strong>{company.trade_name}</strong>
+              {session.impersonatedBy ? ` · Operador: ${session.impersonatedBy}` : ''}
+              {session.impersonationReason ? ` · Motivo: ${session.impersonationReason}` : ''}
+            </span>
+          </div>
           <button
             type="button"
             onClick={onReturnToMaster}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-white text-[#0F172A] font-bold hover:bg-slate-100 transition-colors whitespace-nowrap cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-white text-[#0B1F4D] font-bold hover:bg-slate-100 transition-colors whitespace-nowrap cursor-pointer shrink-0"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Voltar ao Painel Master</span>

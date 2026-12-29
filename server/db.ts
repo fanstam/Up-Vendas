@@ -33,12 +33,13 @@ import { UNLIMITED_PLAN_LIMIT } from '../src/lib/planLimits.js';
 import { hashPassword, hasEnvSessionSecret, setPersistedSessionSecret } from './auth.js';
 import { safeLogInfo, safeLogWarn } from './utils/safeLog.js';
 
-const CURRENT_SCHEMA_VERSION = 12;
+const CURRENT_SCHEMA_VERSION = 13;
 let companyLogoColumnReady = false;
 let companyInternalNotesColumnReady = false;
 let companyPlanOrdersSchemaReady = false;
 let companyResellerColumnReady = false;
 let resellerCreditsSchemaReady = false;
+let masterPanelV13SchemaReady = false;
 
 export class DatabaseConfigError extends Error {
   status: number;
@@ -1058,6 +1059,7 @@ export async function initSchema(): Promise<void> {
     await ensureCompanyResellerColumn();
     await ensureResellerCreditsSchema();
     await ensureCompanyPlanOrdersSchema();
+    await ensureMasterPanelV13Schema();
     await seedInitialData();
     await ensurePlanCatalogV4();
     await ensurePersistedSessionSecret();
@@ -1084,6 +1086,70 @@ async function ensurePlatformColumns(): Promise<void> {
   if (!existing.has('schema_version')) {
     await db.exec('ALTER TABLE platform_config ADD COLUMN schema_version INTEGER NOT NULL DEFAULT 0');
   }
+}
+
+export async function ensureMasterPanelV13Schema(): Promise<void> {
+  if (masterPanelV13SchemaReady) return;
+
+  const safeAddColumn = async (table: string, colSet: Set<string>, colName: string, definition: string) => {
+    if (colSet.has(colName)) return;
+    try {
+      await db.exec(`ALTER TABLE ${table} ADD COLUMN ${colName} ${definition}`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!/duplicate column|already exists/i.test(msg)) throw err;
+    }
+  };
+
+  // companies columns
+  const compCols = await db.all<{ name: string }>("PRAGMA table_info('companies')");
+  const compSet = new Set(compCols.map((c) => c.name));
+  await safeAddColumn('companies', compSet, 'is_sample', 'INTEGER NOT NULL DEFAULT 0');
+  await safeAddColumn('companies', compSet, 'grace_suspended_at', 'TEXT');
+  await safeAddColumn('companies', compSet, 'limit_override_reason', "TEXT NOT NULL DEFAULT ''");
+  await safeAddColumn('companies', compSet, 'last_billing_notice_stage', "TEXT NOT NULL DEFAULT ''");
+  await safeAddColumn('companies', compSet, 'last_billing_notice_at', 'TEXT');
+  await safeAddColumn('companies', compSet, 'last_billing_notice_for_expiry', 'TEXT');
+
+  // platform_config columns (billing grace period, sync metadata, root Master 2FA)
+  const platCols = await db.all<{ name: string }>("PRAGMA table_info('platform_config')");
+  const platSet = new Set(platCols.map((c) => c.name));
+  await safeAddColumn('platform_config', platSet, 'billing_grace_days', 'INTEGER NOT NULL DEFAULT 5');
+  await safeAddColumn('platform_config', platSet, 'last_sync_at', 'TEXT');
+  await safeAddColumn('platform_config', platSet, 'last_sync_error', "TEXT NOT NULL DEFAULT ''");
+  await safeAddColumn('platform_config', platSet, 'master_totp_secret', "TEXT NOT NULL DEFAULT ''");
+  await safeAddColumn('platform_config', platSet, 'master_totp_enabled', 'INTEGER NOT NULL DEFAULT 0');
+  await safeAddColumn('platform_config', platSet, 'master_totp_recovery_json', "TEXT NOT NULL DEFAULT '[]'");
+
+  // platform_team_members columns (team 2FA)
+  const teamCols = await db.all<{ name: string }>("PRAGMA table_info('platform_team_members')");
+  const teamSet = new Set(teamCols.map((c) => c.name));
+  await safeAddColumn('platform_team_members', teamSet, 'totp_secret', "TEXT NOT NULL DEFAULT ''");
+  await safeAddColumn('platform_team_members', teamSet, 'totp_enabled', 'INTEGER NOT NULL DEFAULT 0');
+  await safeAddColumn('platform_team_members', teamSet, 'totp_recovery_json', "TEXT NOT NULL DEFAULT '[]'");
+
+  // Flag existing sample/example companies WITHOUT deleting any records
+  await db.run(
+    `UPDATE companies
+     SET is_sample = 1
+     WHERE is_sample = 0 AND (
+       id LIKE 'comp_sample_%'
+       OR internal_notes LIKE '%[SEED_EXEMPLO]%'
+       OR name LIKE '[Exemplo]%'
+       OR trade_name LIKE '[Exemplo]%'
+       OR id IN ('comp_bompreco', 'comp_villanova', 'comp_vidaplena')
+     )`
+  );
+
+  // Useful indexes for Master queries & audit filters
+  await db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_companies_is_sample ON companies(is_sample);
+    CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON audit_logs(action);
+    CREATE INDEX IF NOT EXISTS idx_audit_logs_company ON audit_logs(company_id);
+  `);
+
+  masterPanelV13SchemaReady = true;
 }
 
 export async function ensureCompanyResellerColumn(): Promise<void> {
@@ -1921,11 +1987,18 @@ export function mapCompanyRow(row: Record<string, unknown>): Company {
     sidebar_order: sidebarOrder,
     niche_settings: nicheSettings,
     internal_notes: typeof row.internal_notes === 'string' ? row.internal_notes : '',
+    is_sample: Boolean(Number(row.is_sample || 0)),
+    grace_suspended_at: row.grace_suspended_at ? String(row.grace_suspended_at) : null,
+    limit_override_reason: typeof row.limit_override_reason === 'string' ? row.limit_override_reason : '',
+    last_billing_notice_stage: typeof row.last_billing_notice_stage === 'string' ? row.last_billing_notice_stage : '',
+    last_billing_notice_at: row.last_billing_notice_at ? String(row.last_billing_notice_at) : null,
+    last_billing_notice_for_expiry: row.last_billing_notice_for_expiry ? String(row.last_billing_notice_for_expiry) : null,
     reseller_id: row.reseller_id ? String(row.reseller_id) : null,
     reseller_name: row.reseller_name ? String(row.reseller_name) : null,
     created_by_reseller_id: row.created_by_reseller_id ? String(row.created_by_reseller_id) : null,
     credit_plan: row.credit_plan ? (resolveResellerCreditPlan(String(row.credit_plan)).slug as ResellerCreditPlanSlug) : null,
     last_access_at: row.last_access_at ? String(row.last_access_at) : null,
+    last_sale_at: row.last_sale_at ? String(row.last_sale_at) : null,
     created_at: String(row.created_at),
     users_count: row.users_count !== undefined ? Number(row.users_count) : undefined,
     products_count: row.products_count !== undefined ? Number(row.products_count) : undefined,
@@ -1995,6 +2068,10 @@ export function mapPlatformTeamMemberRow(row: Record<string, unknown>): Platform
         typeof parsed.companies_delete === 'boolean' ? parsed.companies_delete : basePermissions.companies_delete,
       users_read: typeof parsed.users_read === 'boolean' ? parsed.users_read : basePermissions.users_read,
       users_write: typeof parsed.users_write === 'boolean' ? parsed.users_write : basePermissions.users_write,
+      users_reset_password:
+        typeof parsed.users_reset_password === 'boolean'
+          ? parsed.users_reset_password
+          : basePermissions.users_reset_password,
       plans_read: typeof parsed.plans_read === 'boolean' ? parsed.plans_read : basePermissions.plans_read,
       plans_write: typeof parsed.plans_write === 'boolean' ? parsed.plans_write : basePermissions.plans_write,
       billing_read: typeof parsed.billing_read === 'boolean' ? parsed.billing_read : basePermissions.billing_read,
@@ -2013,6 +2090,7 @@ export function mapPlatformTeamMemberRow(row: Record<string, unknown>): Platform
     role,
     permissions,
     active: Boolean(row.active),
+    totp_enabled: Boolean(Number(row.totp_enabled || 0)),
     last_login_at: row.last_login_at ? String(row.last_login_at) : null,
     created_at: String(row.created_at),
     updated_at: String(row.updated_at || row.created_at),

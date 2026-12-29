@@ -43,6 +43,9 @@ export interface TokenPayload {
   resellerId?: string;
   role: string;
   impersonating?: boolean;
+  impersonatedBy?: string;
+  impersonationReason?: string;
+  totpPending?: boolean;
   email?: string;
   isRootMaster?: boolean;
   teamMemberId?: string;
@@ -239,7 +242,7 @@ export function requireAuth(req: AuthenticatedRequest, res: Response, next: Next
   }
 
   const payload = verifyToken(token);
-  if (!payload) {
+  if (!payload || payload.totpPending) {
     res.status(401).json({ error: 'Sessão expirada ou inválida. Faça login novamente.' });
     return;
   }

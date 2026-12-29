@@ -738,6 +738,28 @@ mercadoPagoRouter.post(
       ? req.body.invoiceIds.filter((id: unknown): id is string => isValidEntityId(id))
       : [];
     await subscriptionStore.markSyncedToFirestore(companyIds, invoiceIds);
-    res.json({ ok: true, syncedCompanies: companyIds.length, syncedInvoices: invoiceIds.length });
+    res.json({
+      ok: true,
+      syncedCompanies: companyIds.length,
+      syncedInvoices: invoiceIds.length,
+      last_sync_at: new Date().toISOString(),
+    });
+  })
+);
+
+mercadoPagoRouter.post(
+  '/master/sync-error',
+  requireAuth,
+  requireMaster,
+  requireMasterPermission('billing_sync'),
+  asyncHandler(async (req, res) => {
+    const message = typeof req.body?.error === 'string' ? req.body.error.trim().slice(0, 400) : '';
+    const now = new Date().toISOString();
+    await db.run(
+      'UPDATE platform_config SET last_sync_at = COALESCE(last_sync_at, ?), last_sync_error = ? WHERE id = 1',
+      now,
+      message
+    );
+    res.json({ ok: true });
   })
 );

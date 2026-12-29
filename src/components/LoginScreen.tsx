@@ -29,6 +29,8 @@ import {
   type PlatformTeamPermissions,
   SEGMENT_GROUPS,
   SEGMENT_LABELS,
+  UNIFIED_PLAN_PRICES,
+  formatUnifiedPlanPriceBRL,
 } from '../types/pos';
 import { FullscreenButton } from './FullscreenButton';
 import { LegalPoliciesModal } from './LegalPoliciesModal';
@@ -74,8 +76,8 @@ const PUBLIC_PLANS: PublicPlanCard[] = [
   {
     id: 'plan_essencial',
     name: 'Essencial',
-    price: 'R$ 39,90',
-    period: '/ 30 dias',
+    price: formatUnifiedPlanPriceBRL(UNIFIED_PLAN_PRICES.plan_essencial.price_monthly),
+    period: `/ ${UNIFIED_PLAN_PRICES.plan_essencial.cycle_days} dias`,
     subtitle: 'Ideal para pequenos comércios, bancas e mercadinhos em início de operação.',
     limits: {
       users: '1 usuário',
@@ -95,8 +97,8 @@ const PUBLIC_PLANS: PublicPlanCard[] = [
   {
     id: 'plan_profissional',
     name: 'Profissional',
-    price: 'R$ 79,90',
-    period: '/ 30 dias',
+    price: formatUnifiedPlanPriceBRL(UNIFIED_PLAN_PRICES.plan_profissional.price_monthly),
+    period: `/ ${UNIFIED_PLAN_PRICES.plan_profissional.cycle_days} dias`,
     subtitle: 'Operação completa com múltiplos caixas, serviços, relatórios e identidade própria.',
     recommended: true,
     limits: {
@@ -117,8 +119,8 @@ const PUBLIC_PLANS: PublicPlanCard[] = [
   {
     id: 'plan_enterprise',
     name: 'Master / Empresarial',
-    price: 'R$ 129,90',
-    period: '/ 30 dias',
+    price: formatUnifiedPlanPriceBRL(UNIFIED_PLAN_PRICES.plan_enterprise.price_monthly),
+    period: `/ ${UNIFIED_PLAN_PRICES.plan_enterprise.cycle_days} dias`,
     subtitle: 'Escala ilimitada para redes, supermercados, farmácias e operações multi-turnos.',
     limits: {
       users: 'Usuários ilimitados',
@@ -221,6 +223,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [errorMeta, setErrorMeta] = useState<{ code?: string; hint?: string } | null>(null);
+  const [publicPlans, setPublicPlans] = useState<PublicPlanCard[]>(PUBLIC_PLANS);
+  const [totpChallengeToken, setTotpChallengeToken] = useState('');
+  const [totpCode, setTotpCode] = useState('');
+  const [totpEmail, setTotpEmail] = useState('');
+  const [totpIsRootMaster, setTotpIsRootMaster] = useState(false);
 
   const [legalModalOpen, setLegalModalOpen] = useState(false);
   const [legalInitialTab, setLegalInitialTab] = useState<LegalPolicyId>('terms');
@@ -349,6 +356,41 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    apiFetch<
+      Array<{
+        id: string;
+        name: string;
+        price_monthly: number;
+        cycle_days: number;
+      }>
+    >('/api/auth/public-plans')
+      .then((res) => {
+        if (cancelled || !Array.isArray(res) || res.length === 0) return;
+        const byId = new Map(res.map((p) => [p.id, p]));
+        setPublicPlans(
+          PUBLIC_PLANS.map((card) => {
+            const live = byId.get(card.id);
+            if (!live || typeof live.price_monthly !== 'number' || !Number.isFinite(live.price_monthly)) {
+              return card;
+            }
+            return {
+              ...card,
+              price: formatUnifiedPlanPriceBRL(live.price_monthly),
+              period: live.cycle_days ? `/ ${live.cycle_days} dias` : card.period,
+            };
+          })
+        );
+      })
+      .catch(() => {
+        // Keep unified defaults if API is temporarily unreachable
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   async function handleCompanySubmit(e: React.FormEvent) {
     e.preventDefault();
     setError('');
@@ -449,23 +491,32 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             password: masterPassword,
           };
       const res = await apiFetch<{
-        mode: 'master';
-        token: string;
-        masterEmail: string;
+        mode?: 'master';
+        token?: string;
+        masterEmail?: string;
         isRootMaster?: boolean;
         teamMember?: PlatformTeamMember | null;
         masterPermissions?: PlatformTeamPermissions;
+        requires2FA?: boolean;
+        challengeToken?: string;
       }>(endpoint, {
         method: 'POST',
         body: JSON.stringify(payload),
       });
+      if (res?.requires2FA && res.challengeToken) {
+        setTotpChallengeToken(res.challengeToken);
+        setTotpEmail(res.masterEmail || masterEmail);
+        setTotpIsRootMaster(Boolean(res.isRootMaster));
+        setTotpCode('');
+        return;
+      }
       if (!res || typeof res.token !== 'string' || !res.token) {
         throw new ApiError('Resposta de autenticação Master inválida do servidor.', 502);
       }
       onAuthenticated({
         mode: 'master',
         token: res.token,
-        masterEmail: res.masterEmail,
+        masterEmail: res.masterEmail || masterEmail,
         isRootMaster: res.isRootMaster,
         teamMember: res.teamMember ?? null,
         masterPermissions: res.masterPermissions,
@@ -479,6 +530,56 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         }
       } else {
         setError('Não foi possível comunicar com o servidor para concluir a autenticação Master.');
+      }
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleMaster2FASubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError('');
+    setErrorMeta(null);
+    const cleaned = totpCode.trim();
+    if (!cleaned) {
+      setError('Informe o código de 6 dígitos do aplicativo autenticador ou um código de recuperação.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await apiFetch<{
+        mode: 'master';
+        token: string;
+        masterEmail: string;
+        isRootMaster?: boolean;
+        teamMember?: PlatformTeamMember | null;
+        masterPermissions?: PlatformTeamPermissions;
+      }>('/api/auth/master-login-2fa', {
+        method: 'POST',
+        body: JSON.stringify({
+          challengeToken: totpChallengeToken,
+          code: cleaned,
+        }),
+      });
+      if (!res || typeof res.token !== 'string' || !res.token) {
+        throw new ApiError('Resposta de validação 2FA inválida do servidor.', 502);
+      }
+      setTotpChallengeToken('');
+      setTotpCode('');
+      onAuthenticated({
+        mode: 'master',
+        token: res.token,
+        masterEmail: res.masterEmail,
+        isRootMaster: res.isRootMaster,
+        teamMember: res.teamMember ?? null,
+        masterPermissions: res.masterPermissions,
+      });
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.message);
+        setErrorMeta(err.code || err.hint ? { code: err.code, hint: err.hint } : null);
+      } else {
+        setError('Não foi possível validar o código 2FA.');
       }
     } finally {
       setLoading(false);
@@ -627,7 +728,29 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </div>
             )}
 
-            {error && (
+            {error && errorMeta?.code === 'SUBSCRIPTION_SUSPENDED' ? (
+              <div
+                role="alert"
+                className="mb-5 p-4 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-sm text-amber-950 dark:text-amber-100 space-y-2.5"
+              >
+                <p className="font-extrabold">Assinatura suspensa para regularização</p>
+                <p className="text-xs sm:text-sm leading-relaxed">{error}</p>
+                <p className="text-xs text-amber-900/90 dark:text-amber-200/90 leading-relaxed">
+                  Todos os produtos, clientes, vendas e relatórios da sua loja permanecem preservados. Assim que o pagamento for confirmado, o acesso é reativado automaticamente.
+                </p>
+                <a
+                  href={buildWhatsAppHref(
+                    `Olá! Preciso regularizar minha assinatura do UP Vendas para reativar a conta ${username ? `(${username})` : ''}.`
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-2 w-full py-2.5 px-3 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs sm:text-sm font-bold transition-colors"
+                >
+                  <MessageCircle className="w-4 h-4 shrink-0" />
+                  <span>Solicitar link PIX no WhatsApp</span>
+                </a>
+              </div>
+            ) : error ? (
               <div
                 role="alert"
                 className="mb-5 p-3.5 rounded-lg border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 text-sm font-medium text-red-700 dark:text-red-300 space-y-1.5"
@@ -642,7 +765,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   </p>
                 )}
               </div>
-            )}
+            ) : null}
 
             {tab === 'company' ? (
               <form onSubmit={handleCompanySubmit} className="space-y-4">
@@ -794,6 +917,55 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   Verificar conexão novamente
                 </button>
               </div>
+            ) : totpChallengeToken ? (
+              <form onSubmit={handleMaster2FASubmit} className="space-y-4">
+                <div>
+                  <h2 className="font-display text-xl font-bold tracking-normal text-[#0B1F4D] dark:text-slate-50">
+                    Verificação em 2 Etapas (2FA)
+                  </h2>
+                  <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
+                    Conta {totpIsRootMaster ? 'Master' : 'Equipe'}: <strong>{totpEmail}</strong>. Digite o código de 6 dígitos do seu aplicativo autenticador ou um código de recuperação.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1.5">
+                    Código 2FA ou recuperação
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    autoFocus
+                    autoComplete="one-time-code"
+                    value={totpCode}
+                    onChange={(e) => setTotpCode(e.target.value)}
+                    placeholder="000000 ou XXXX-XXXX"
+                    className="w-full px-3 py-2.5 text-center font-mono text-lg font-bold tracking-widest rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30 focus:border-[#2563EB]"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-2">
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full py-3 px-4 rounded-lg bg-[#0B1F4D] dark:bg-[#2563EB] hover:bg-[#102A66] dark:hover:bg-[#1D4ED8] disabled:opacity-60 text-white text-sm sm:text-base font-bold transition-colors cursor-pointer"
+                  >
+                    {loading ? 'Validando...' : 'Validar código e entrar'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTotpChallengeToken('');
+                      setTotpCode('');
+                      setError('');
+                      setErrorMeta(null);
+                    }}
+                    className="w-full py-2 px-4 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    Voltar ao login
+                  </button>
+                </div>
+              </form>
             ) : (
               <form onSubmit={handleMasterSubmit} className="space-y-4">
                 <div>
@@ -1357,7 +1529,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             </div>
 
             <div className="mt-10 grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
-              {PUBLIC_PLANS.map((plan) => (
+              {publicPlans.map((plan) => (
                 <div
                   key={plan.id}
                   className={`relative flex flex-col justify-between p-7 rounded-2xl bg-[#F8FAFC] dark:bg-slate-950 ${

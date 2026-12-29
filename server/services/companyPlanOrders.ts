@@ -216,6 +216,10 @@ export async function settleCompanyPlanPayment(paymentId: string): Promise<Settl
                  status = 'active',
                  subscription_status = 'active',
                  subscription_expires_at = ?,
+                 grace_suspended_at = NULL,
+                 last_billing_notice_stage = '',
+                 last_billing_notice_at = NULL,
+                 last_billing_notice_for_expiry = NULL,
                  mp_last_payment_id = ?,
                  subscription_synced_at = NULL
              WHERE id = ?`,
