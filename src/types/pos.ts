@@ -88,6 +88,12 @@ export interface NicheSettings {
   track_warranty_serial: boolean;
   enable_table_reference: boolean;
   default_tax_note: string;
+  pix_key?: string;
+  printer_paper_width?: '58' | '80';
+  auto_print_receipt?: boolean;
+  allow_discount?: boolean;
+  max_discount_percent?: number;
+  require_customer_on_sale?: boolean;
 }
 
 export interface SidebarConfigItem {

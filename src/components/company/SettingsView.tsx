@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowDown, ArrowUp, Check, Eye, EyeOff, FileText, Plus, Save, Shield, Trash2, X } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, Check, Eye, EyeOff, FileText, Plus, Printer, Save, Shield, Trash2 } from 'lucide-react';
 import React, { useState } from 'react';
 import { ApiError, apiFetch } from '../../lib/api';
 import { LEGAL_POLICIES, type LegalPolicyId } from '../../lib/legalPolicies';
@@ -11,8 +11,10 @@ import {
   SEGMENT_LABELS,
   type SidebarConfigItem,
 } from '../../types/pos';
+import { CompanyReceiptLogo } from '../CompanyLogo';
 import { CompanyLogoField } from '../CompanyLogoField';
 import { LegalPoliciesModal } from '../LegalPoliciesModal';
+import { ModalDialog } from '../ui/ModalDialog';
 
 interface SettingsViewProps {
   company: Company;
@@ -65,6 +67,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [deletePassword, setDeletePassword] = useState('');
   const [deletingAccount, setDeletingAccount] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const [testPrintOpen, setTestPrintOpen] = useState(false);
+
+  const paperWidth: '58' | '80' =
+    niche.printer_paper_width === '58' || niche.printer_paper_width === '80'
+      ? niche.printer_paper_width
+      : typeof window !== 'undefined' && window.localStorage.getItem('upvendas_thermal_width') === '58'
+        ? '58'
+        : '80';
 
   function openLegalPolicy(tab: LegalPolicyId) {
     setLegalTab(tab);
@@ -178,6 +188,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         }),
       });
       onCompanyUpdated(updated);
+      try {
+        window.localStorage.setItem('upvendas_thermal_width', paperWidth);
+      } catch {
+        // Ignore storage errors
+      }
       setSavedNotice(true);
       setTimeout(() => setSavedNotice(false), 3000);
     } catch (err) {
@@ -195,98 +210,140 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         onClose={() => setLegalModalOpen(false)}
       />
 
-      {deleteModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60">
-          <div className="w-full max-w-md rounded-xl border border-red-300 dark:border-red-900/60 bg-white dark:bg-slate-900 p-6 space-y-4 shadow-lg">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-start gap-2.5">
-                <AlertTriangle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
-                <div>
-                  <h3 className="font-display text-lg font-extrabold text-red-700 dark:text-red-400">
-                    Excluir Conta e Dados
-                  </h3>
-                  <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400 mt-0.5">
-                    Ação irreversível para <strong className="text-[#0F172A] dark:text-slate-200">{company.trade_name}</strong>
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDeleteModalOpen(false)}
-                className="p-1.5 rounded-lg text-[#334155] hover:text-[#0F172A] dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                aria-label="Fechar"
-              >
-                <X className="w-4 h-4" />
-              </button>
+      <ModalDialog
+        open={deleteModalOpen}
+        onClose={() => !deletingAccount && setDeleteModalOpen(false)}
+        disableClose={deletingAccount}
+        size="md"
+        icon={<AlertTriangle className="w-5 h-5 text-red-600" />}
+        title={<span className="text-red-700 dark:text-red-400">Excluir Conta e Dados</span>}
+        subtitle={`Ação irreversível para ${company.trade_name}`}
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={deletingAccount}
+              onClick={() => setDeleteModalOpen(false)}
+              className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              form="delete-account-form"
+              disabled={deletingAccount}
+              className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-xs sm:text-sm font-bold cursor-pointer"
+            >
+              {deletingAccount ? 'Excluindo...' : 'Excluir Definitivamente'}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <div className="p-3.5 rounded-lg border border-red-300 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 text-xs sm:text-sm font-medium text-red-900 dark:text-red-200 space-y-1 leading-relaxed">
+            <p>
+              Todos os usuários, produtos, clientes, vendas, caixas e faturas locais da empresa serão apagados permanentemente, além do cache offline neste navegador.
+            </p>
+            <p>
+              Transações já liquidadas no Mercado Pago seguem os prazos mínimos legais de guarda da operadora.
+            </p>
+          </div>
+
+          {deleteError && (
+            <div className="p-3 rounded-lg border border-red-300 bg-red-50 dark:bg-red-950/40 text-xs sm:text-sm font-medium text-red-800 dark:text-red-300">
+              {deleteError}
+            </div>
+          )}
+
+          <form id="delete-account-form" onSubmit={handleDeleteAccount} className="space-y-3.5">
+            <div>
+              <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
+                Digite <span className="font-mono font-extrabold">EXCLUIR</span> para confirmar *
+              </label>
+              <input
+                type="text"
+                required
+                value={deleteConfirmText}
+                onChange={(e) => setDeleteConfirmText(e.target.value)}
+                placeholder="EXCLUIR"
+                className="w-full px-3 py-2 text-sm font-bold text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 font-mono focus:outline-none focus:ring-2 focus:ring-red-600"
+              />
             </div>
 
-            <div className="p-3.5 rounded-lg border border-red-300 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 text-xs sm:text-sm font-medium text-red-900 dark:text-red-200 space-y-1 leading-relaxed">
-              <p>
-                Todos os usuários, produtos, clientes, vendas, caixas e faturas locais da empresa serão apagados permanentemente, além do cache offline neste navegador.
-              </p>
-              <p>
-                Transações já liquidadas no Mercado Pago seguem os prazos mínimos legais de guarda da operadora.
-              </p>
+            <div>
+              <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
+                Senha do Proprietário *
+              </label>
+              <input
+                type="password"
+                required
+                value={deletePassword}
+                onChange={(e) => setDeletePassword(e.target.value)}
+                placeholder="••••••••"
+                className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-red-600"
+              />
             </div>
+          </form>
+        </div>
+      </ModalDialog>
 
-            {deleteError && (
-              <div className="p-3 rounded-lg border border-red-300 bg-red-50 dark:bg-red-950/40 text-xs sm:text-sm font-medium text-red-800 dark:text-red-300">
-                {deleteError}
-              </div>
-            )}
-
-            <form onSubmit={handleDeleteAccount} className="space-y-3.5">
-              <div>
-                <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
-                  Digite <span className="font-mono font-extrabold">EXCLUIR</span> para confirmar *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={deleteConfirmText}
-                  onChange={(e) => setDeleteConfirmText(e.target.value)}
-                  placeholder="EXCLUIR"
-                  className="w-full px-3 py-2 text-sm font-bold text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 font-mono focus:outline-none focus:ring-2 focus:ring-red-600"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
-                  Senha do Proprietário *
-                </label>
-                <input
-                  type="password"
-                  required
-                  value={deletePassword}
-                  onChange={(e) => setDeletePassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-red-600"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  disabled={deletingAccount}
-                  onClick={() => setDeleteModalOpen(false)}
-                  className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={deletingAccount}
-                  className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-xs sm:text-sm font-bold cursor-pointer"
-                >
-                  {deletingAccount ? 'Excluindo...' : 'Excluir Definitivamente'}
-                </button>
-              </div>
-            </form>
+      <ModalDialog
+        open={testPrintOpen}
+        onClose={() => setTestPrintOpen(false)}
+        size="sm"
+        printFullscreen
+        title="Cupom de Teste"
+        subtitle={`Pré-visualização para bobina térmica ${paperWidth}mm (sem valor fiscal).`}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setTestPrintOpen(false)}
+              className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              Fechar
+            </button>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-white text-xs sm:text-sm font-bold cursor-pointer"
+            >
+              <Printer className="w-4 h-4" />
+              <span>Imprimir teste ({paperWidth}mm)</span>
+            </button>
+          </>
+        }
+      >
+        <div
+          className={`mx-auto p-4 rounded-lg bg-[#F8FAFC] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 font-mono text-xs text-[#0F172A] dark:text-slate-100 space-y-2 ${
+            paperWidth === '58' ? 'thermal-print-58' : 'thermal-print-80'
+          }`}
+        >
+          <div className="text-center border-b border-dashed border-slate-300 dark:border-slate-700 pb-2">
+            <CompanyReceiptLogo logoUrl={logoUrl || company.logo_url} tradeName={tradeName || company.trade_name} />
+            <div className="font-bold text-sm">{tradeName || company.trade_name}</div>
+            {document && <div>CNPJ/CPF: {document}</div>}
+            {phone && <div>Tel/WhatsApp: {phone}</div>}
+            {address && <div>{address}</div>}
+            <div className="mt-1 font-bold">*** IMPRESSÃO DE TESTE ***</div>
+            <div>Largura configurada: {paperWidth}mm</div>
+          </div>
+          <div className="space-y-1 border-b border-dashed border-slate-300 dark:border-slate-700 pb-2">
+            <div className="flex justify-between"><span>1 UN x Item Exemplo A</span><span>R$ 10,00</span></div>
+            <div className="flex justify-between"><span>2 UN x Item Exemplo B</span><span>R$ 25,00</span></div>
+          </div>
+          <div className="flex justify-between font-bold text-sm">
+            <span>TOTAL</span>
+            <span>R$ 35,00</span>
+          </div>
+          <div className="text-center pt-2 border-t border-dashed border-slate-300 dark:border-slate-700 text-[11px] text-[#334155] dark:text-slate-400 print:text-black">
+            <div>{receiptFooter || 'Obrigado pela preferência!'}</div>
+            <div className="font-bold mt-1">COMPROVANTE SEM VALOR FISCAL</div>
           </div>
         </div>
-      )}
+      </ModalDialog>
 
-    <form onSubmit={handleSave} className="space-y-6">
+    <form onSubmit={handleSave} className={testPrintOpen ? 'space-y-6 no-print' : 'space-y-6'}>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[#0F172A] dark:text-slate-100">
@@ -374,10 +431,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             />
           </div>
           <div>
-            <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Telefone</label>
+            <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Telefone / WhatsApp</label>
             <input
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
+              placeholder="(11) 99999-9999"
+              className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Chave Pix da Loja</label>
+            <input
+              value={niche.pix_key || ''}
+              onChange={(e) => setNiche({ ...niche, pix_key: e.target.value })}
+              placeholder="CPF, CNPJ, telefone, e-mail ou chave aleatória"
               className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
           </div>
@@ -522,12 +589,60 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 (restaurantes e lanchonetes).
               </span>
             </label>
+
+            <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3">
+              <label className="flex items-start gap-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={niche.allow_discount !== false}
+                  onChange={(e) => setNiche({ ...niche, allow_discount: e.target.checked })}
+                  className="mt-1 accent-emerald-600"
+                />
+                <span>
+                  <strong className="text-[#0F172A] dark:text-slate-100">Permitir desconto no PDV</strong> — habilita desconto em R$ ou % na frente de caixa.
+                </span>
+              </label>
+
+              {niche.allow_discount !== false && (
+                <div className="pl-7 flex items-center gap-3">
+                  <label className="text-xs font-bold text-[#0F172A] dark:text-slate-200">
+                    Desconto máximo permitido (%):
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="1"
+                    value={niche.max_discount_percent ?? 100}
+                    onChange={(e) =>
+                      setNiche({
+                        ...niche,
+                        max_discount_percent: Math.min(100, Math.max(0, Number(e.target.value || 0))),
+                      })
+                    }
+                    className="w-24 px-2.5 py-1.5 text-sm font-mono font-bold text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950"
+                  />
+                </div>
+              )}
+
+              <label className="flex items-start gap-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(niche.require_customer_on_sale)}
+                  onChange={(e) => setNiche({ ...niche, require_customer_on_sale: e.target.checked })}
+                  className="mt-1 accent-emerald-600"
+                />
+                <span>
+                  <strong className="text-[#0F172A] dark:text-slate-100">Exigir cliente na venda</strong> — obriga selecionar um cliente cadastrado antes de finalizar qualquer venda.
+                </span>
+              </label>
+            </div>
           </div>
         </section>
 
         <section className="p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-4 shadow-xs">
           <h2 className="font-display text-base font-extrabold text-[#0F172A] dark:text-slate-100">
-            Formas de Pagamento e Cupom
+            Formas de Pagamento
           </h2>
           <div className="flex gap-2">
             <input
@@ -567,19 +682,89 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             ))}
           </div>
-
-          <div>
-            <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
-              Rodapé do Comprovante de Venda
-            </label>
-            <input
-              value={receiptFooter}
-              onChange={(e) => setReceiptFooter(e.target.value)}
-              className="w-full px-3 py-2 text-xs sm:text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-            />
-          </div>
         </section>
       </div>
+
+      {/* Impressora e cupom */}
+      <section className="p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-4 shadow-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="font-display text-base font-extrabold text-[#0F172A] dark:text-slate-100 flex items-center gap-2">
+              <Printer className="w-4 h-4 text-[#2563EB]" />
+              <span>Impressora e cupom</span>
+            </h2>
+            <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400 mt-0.5">
+              A impressão é feita pelo navegador para a impressora instalada no computador ou celular. Emite apenas comprovante sem valor fiscal (não emite NFC-e/NF-e).
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setTestPrintOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-blue-300 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 text-[#2563EB] dark:text-blue-300 text-xs sm:text-sm font-bold hover:bg-blue-100 dark:hover:bg-blue-900/40 cursor-pointer self-start shrink-0"
+          >
+            <Printer className="w-4 h-4" />
+            <span>Imprimir cupom de teste</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="p-4 rounded-lg border border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60 space-y-2.5">
+            <div className="text-xs font-bold text-[#0F172A] dark:text-slate-200">Largura da bobina térmica</div>
+            <div className="grid grid-cols-2 gap-2">
+              {(['58', '80'] as const).map((w) => (
+                <button
+                  key={w}
+                  type="button"
+                  onClick={() => {
+                    setNiche({ ...niche, printer_paper_width: w });
+                    try {
+                      window.localStorage.setItem('upvendas_thermal_width', w);
+                    } catch {
+                      // ignore storage error
+                    }
+                  }}
+                  className={`py-2.5 px-3 rounded-lg border text-sm font-mono font-bold transition-colors cursor-pointer ${
+                    paperWidth === w
+                      ? 'border-[#2563EB] bg-[#2563EB] text-white'
+                      : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  {w}mm
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="p-4 rounded-lg border border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/60 flex items-center">
+            <label className="flex items-start gap-3 cursor-pointer text-xs sm:text-sm text-[#334155] dark:text-slate-300">
+              <input
+                type="checkbox"
+                checked={Boolean(niche.auto_print_receipt)}
+                onChange={(e) => setNiche({ ...niche, auto_print_receipt: e.target.checked })}
+                className="mt-1 accent-emerald-600"
+              />
+              <span>
+                <strong className="text-[#0F172A] dark:text-slate-100 block">
+                  Imprimir automaticamente ao finalizar venda
+                </strong>
+                Abre a janela de impressão do navegador assim que uma venda é concluída no PDV.
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
+            Rodapé do comprovante / observação (também usado no envio pelo WhatsApp)
+          </label>
+          <input
+            value={receiptFooter}
+            onChange={(e) => setReceiptFooter(e.target.value)}
+            placeholder="Ex: Obrigado pela preferência! Volte sempre."
+            className="w-full px-3 py-2 text-xs sm:text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+          />
+        </div>
+      </section>
 
       {/* Customizable Sidebar Menu */}
       <section className="p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-4 shadow-xs">
@@ -646,7 +831,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     </form>
 
       {/* Legal Documents & LGPD Account Deletion */}
-      <section className="p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-5 shadow-xs">
+      <section className={`p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-5 shadow-xs ${testPrintOpen ? 'no-print' : ''}`}>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h2 className="font-display text-base font-extrabold text-[#0F172A] dark:text-slate-100 flex items-center gap-2">

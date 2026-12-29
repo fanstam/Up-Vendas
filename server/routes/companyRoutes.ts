@@ -469,6 +469,160 @@ companyRouter.post(
   })
 );
 
+companyRouter.post(
+  '/products/import',
+  requirePerm('products'),
+  asyncHandler<ScopedRequest>(async (req, res) => {
+    const company = req.company!;
+    const rawRows = Array.isArray(req.body?.rows) ? req.body.rows.slice(0, 500) : [];
+    if (rawRows.length === 0) {
+      res.status(400).json({ error: 'Nenhuma linha recebida para importação.' });
+      return;
+    }
+
+    const [existingProducts, existingCategories, countRow] = await Promise.all([
+      db.all<{ barcode: string }>(
+        'SELECT barcode FROM products WHERE company_id = ? AND barcode IS NOT NULL AND TRIM(barcode) != ?',
+        company.id,
+        ''
+      ),
+      db.all<{ id: string; name: string }>(
+        'SELECT id, name FROM categories WHERE company_id = ?',
+        company.id
+      ),
+      db.get<{ c: number }>('SELECT COUNT(*) as c FROM products WHERE company_id = ?', company.id),
+    ]);
+
+    let currentCount = Number(countRow?.c || 0);
+    const maxProducts = Number(company.max_products || 0);
+    const barcodeSet = new Set(
+      existingProducts.map((p) => String(p.barcode || '').trim().toLowerCase()).filter(Boolean)
+    );
+    const categoryMap = new Map<string, string>();
+    for (const c of existingCategories) {
+      categoryMap.set(String(c.name || '').trim().toLowerCase(), String(c.id));
+    }
+
+    let importedCount = 0;
+    const skipped: Array<{ row: number; name: string; reason: string }> = [];
+    const now = new Date().toISOString();
+
+    for (let i = 0; i < rawRows.length; i++) {
+      const raw = rawRows[i] || {};
+      const rowNum = Number(raw.row) || i + 2;
+      const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, 140) : '';
+      if (!name) {
+        skipped.push({ row: rowNum, name: '', reason: 'Nome obrigatório.' });
+        continue;
+      }
+
+      if (!isUnlimitedLimit(maxProducts) && maxProducts > 0 && currentCount >= maxProducts) {
+        skipped.push({
+          row: rowNum,
+          name,
+          reason: `Limite do plano atingido (${maxProducts.toLocaleString('pt-BR')} produtos/serviços).`,
+        });
+        continue;
+      }
+
+      const barcode = typeof raw.barcode === 'string' ? raw.barcode.trim().slice(0, 80) : '';
+      const normBarcode = barcode.toLowerCase();
+      if (normBarcode && barcodeSet.has(normBarcode)) {
+        skipped.push({
+          row: rowNum,
+          name,
+          reason: `Código de barras "${barcode}" já cadastrado.`,
+        });
+        continue;
+      }
+
+      const item_type: 'product' | 'service' = raw.item_type === 'service' ? 'service' : 'product';
+      const unit =
+        typeof raw.unit === 'string' && raw.unit.trim()
+          ? raw.unit.trim().toUpperCase().slice(0, 10)
+          : item_type === 'service'
+            ? 'SRV'
+            : 'UN';
+      const sku =
+        typeof raw.sku === 'string' && raw.sku.trim()
+          ? raw.sku.trim().slice(0, 60)
+          : `IMP-${Date.now().toString().slice(-5)}-${i + 1}`;
+      const rawCost = Number(raw.cost_price ?? 0);
+      const rawSale = Number(raw.sale_price ?? 0);
+      const rawStock = Number(raw.stock_qty ?? 0);
+      const rawMinStock = Number(raw.min_stock ?? 5);
+      const cost_price = Number.isFinite(rawCost) && rawCost >= 0 ? Number(rawCost.toFixed(2)) : 0;
+      const sale_price = Number.isFinite(rawSale) && rawSale >= 0 ? Number(rawSale.toFixed(2)) : 0;
+      const stock_qty =
+        item_type === 'service' ? 0 : Number.isFinite(rawStock) && rawStock >= 0 ? rawStock : 0;
+      const min_stock =
+        item_type === 'service' ? 0 : Number.isFinite(rawMinStock) && rawMinStock >= 0 ? rawMinStock : 5;
+
+      let category_id: string | null = null;
+      const categoryName = typeof raw.category_name === 'string' ? raw.category_name.trim().slice(0, 80) : '';
+      if (categoryName) {
+        const key = categoryName.toLowerCase();
+        const existingCatId = categoryMap.get(key);
+        if (existingCatId) {
+          category_id = existingCatId;
+        } else {
+          const newCatId = `cat_${crypto.randomUUID().slice(0, 10)}`;
+          await db.run(
+            'INSERT INTO categories (id, company_id, name, type, color) VALUES (?, ?, ?, ?, ?)',
+            newCatId,
+            company.id,
+            categoryName,
+            item_type,
+            item_type === 'service' ? '#0d9488' : '#2563eb'
+          );
+          categoryMap.set(key, newCatId);
+          category_id = newCatId;
+        }
+      }
+
+      const id = `prd_${crypto.randomUUID().slice(0, 10)}`;
+      await db.run(
+        `INSERT INTO products (id, company_id, category_id, sku, barcode, name, item_type, unit, cost_price, sale_price, stock_qty, min_stock, attributes_json, active, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', 1, ?)`,
+        id,
+        company.id,
+        category_id,
+        sku,
+        barcode,
+        name,
+        item_type,
+        unit,
+        cost_price,
+        sale_price,
+        stock_qty,
+        min_stock,
+        now
+      );
+
+      if (item_type === 'product' && stock_qty > 0) {
+        await db.run(
+          `INSERT INTO stock_movements (id, company_id, product_id, user_id, user_name, type, quantity, previous_qty, new_qty, reason, created_at)
+           VALUES (?, ?, ?, ?, ?, 'entry', ?, 0, ?, 'Estoque inicial (importação CSV)', ?)`,
+          `mov_${crypto.randomUUID().slice(0, 10)}`,
+          company.id,
+          id,
+          req.companyUser!.id,
+          req.companyUser!.name,
+          stock_qty,
+          stock_qty,
+          now
+        );
+      }
+
+      if (normBarcode) barcodeSet.add(normBarcode);
+      currentCount++;
+      importedCount++;
+    }
+
+    res.status(200).json({ importedCount, skipped });
+  })
+);
+
 companyRouter.get(
   '/products/by-barcode',
   requirePerm('products'),
@@ -758,6 +912,91 @@ companyRouter.post(
       now
     );
     res.status(201).json(await db.get<Record<string, unknown>>('SELECT * FROM customers WHERE id = ?', id));
+  })
+);
+
+companyRouter.post(
+  '/customers/import',
+  requirePerm('customers'),
+  asyncHandler<ScopedRequest>(async (req, res) => {
+    const companyId = req.company!.id;
+    const rawRows = Array.isArray(req.body?.rows) ? req.body.rows.slice(0, 500) : [];
+    if (rawRows.length === 0) {
+      res.status(400).json({ error: 'Nenhuma linha recebida para importação.' });
+      return;
+    }
+
+    const existingCustomers = await db.all<{ phone: string; document: string }>(
+      'SELECT phone, document FROM customers WHERE company_id = ?',
+      companyId
+    );
+    const digitsOnly = (v: unknown) => String(v || '').replace(/\D+/g, '');
+    const phoneSet = new Set(existingCustomers.map((c) => digitsOnly(c.phone)).filter(Boolean));
+    const docSet = new Set(existingCustomers.map((c) => digitsOnly(c.document)).filter(Boolean));
+
+    let importedCount = 0;
+    const skipped: Array<{ row: number; name: string; reason: string }> = [];
+    const now = new Date().toISOString();
+
+    for (let i = 0; i < rawRows.length; i++) {
+      const raw = rawRows[i] || {};
+      const rowNum = Number(raw.row) || i + 2;
+      const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, 140) : '';
+      if (!name) {
+        skipped.push({ row: rowNum, name: '', reason: 'Nome obrigatório.' });
+        continue;
+      }
+
+      const phone = typeof raw.phone === 'string' ? raw.phone.trim().slice(0, 40) : '';
+      const document = typeof raw.document === 'string' ? raw.document.trim().slice(0, 40) : '';
+      const phoneDigits = digitsOnly(phone);
+      const docDigits = digitsOnly(document);
+
+      if (phoneDigits && phoneSet.has(phoneDigits)) {
+        skipped.push({
+          row: rowNum,
+          name,
+          reason: `Telefone "${phone}" já cadastrado.`,
+        });
+        continue;
+      }
+      if (docDigits && docSet.has(docDigits)) {
+        skipped.push({
+          row: rowNum,
+          name,
+          reason: `CPF/CNPJ "${document}" já cadastrado.`,
+        });
+        continue;
+      }
+
+      const email = typeof raw.email === 'string' ? raw.email.trim().slice(0, 120) : '';
+      const address = typeof raw.address === 'string' ? raw.address.trim().slice(0, 200) : '';
+      const notes = typeof raw.notes === 'string' ? raw.notes.trim().slice(0, 300) : '';
+      const rawLimit = Number(raw.credit_limit ?? 0);
+      const credit_limit = Number.isFinite(rawLimit) && rawLimit >= 0 ? Number(rawLimit.toFixed(2)) : 0;
+
+      const id = `cst_${crypto.randomUUID().slice(0, 10)}`;
+      await db.run(
+        `INSERT INTO customers (id, company_id, name, document, phone, email, address, notes, total_spent, visits_count, credit_balance, credit_limit, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?)`,
+        id,
+        companyId,
+        name,
+        document,
+        phone,
+        email,
+        address,
+        notes,
+        credit_limit,
+        now
+      );
+
+      if (phoneDigits) phoneSet.add(phoneDigits);
+      if (docDigits) docSet.add(docDigits);
+      importedCount++;
+    }
+
+    res.status(200).json({ importedCount, skipped });
   })
 );
 
@@ -1828,7 +2067,21 @@ companyRouter.post(
     }
 
     subtotal = Number(subtotal.toFixed(2));
-    const finalDiscount = Math.min(subtotal, Number(discount.toFixed(2)));
+    const allowDiscount = company.niche_settings.allow_discount !== false;
+    const rawMaxDiscountPercent = Number(company.niche_settings.max_discount_percent ?? 100);
+    const maxDiscountPercent =
+      Number.isFinite(rawMaxDiscountPercent) && rawMaxDiscountPercent >= 0
+        ? Math.min(100, rawMaxDiscountPercent)
+        : 100;
+    const requestedDiscount = allowDiscount ? Math.min(subtotal, Number(discount.toFixed(2))) : 0;
+    const maxDiscountAmount = Number(((subtotal * maxDiscountPercent) / 100).toFixed(2));
+    if (allowDiscount && maxDiscountPercent < 100 && requestedDiscount > maxDiscountAmount + 0.01) {
+      res.status(400).json({
+        error: `O desconto máximo permitido pela loja é ${maxDiscountPercent}% (até R$ ${maxDiscountAmount.toFixed(2)}).`,
+      });
+      return;
+    }
+    const finalDiscount = Math.min(requestedDiscount, maxDiscountAmount);
     const netAfterDiscount = Number((subtotal - finalDiscount).toFixed(2));
 
     const rawFeePercent = Number(payment_details?.card_fee_percent || 0);
@@ -1896,6 +2149,10 @@ companyRouter.post(
 
     if (crediarioAmount > 0 && !customer_id) {
       res.status(400).json({ error: 'Selecione um cliente cadastrado para registrar vendas no Crediário / Fiado.' });
+      return;
+    }
+    if (company.niche_settings.require_customer_on_sale && !customer_id) {
+      res.status(400).json({ error: 'Esta loja exige selecionar um cliente para finalizar a venda.' });
       return;
     }
 
@@ -2165,7 +2422,7 @@ companyRouter.get(
     cutoff.setDate(cutoff.getDate() - days);
     const cutoffIso = cutoff.toISOString();
 
-    const [summary, byPayment, byEmployee, byCategory, dailySeries] = await Promise.all([
+    const [summary, byPayment, byEmployee, byCategory, dailySeries, topProducts] = await Promise.all([
       db.get<Record<string, unknown>>(
         `SELECT COUNT(*) as total_sales,
           COALESCE(SUM(total), 0) as total_revenue,
@@ -2217,6 +2474,20 @@ companyRouter.get(
         companyId,
         cutoffIso
       ),
+      db.all<Record<string, unknown>>(
+        `SELECT si.product_name,
+          MAX(si.unit) as unit,
+          SUM(si.quantity) as quantity_sold,
+          COALESCE(SUM(si.total_price), 0) as revenue
+         FROM sale_items si
+         JOIN sales s ON si.sale_id = s.id
+         WHERE si.company_id = ? AND s.status = 'completed' AND s.created_at >= ?
+         GROUP BY si.product_name
+         ORDER BY quantity_sold DESC, revenue DESC
+         LIMIT 10`,
+        companyId,
+        cutoffIso
+      ),
     ]);
 
     res.json({
@@ -2226,6 +2497,7 @@ companyRouter.get(
       byEmployee,
       byCategory,
       dailySeries,
+      topProducts,
     });
   })
 );

@@ -13,6 +13,7 @@ import { formatBRL, formatDateTime } from '../../lib/api';
 import { formatCompactLimit, getLimitStatus, UNLIMITED_PLAN_LIMIT } from '../../lib/planLimits';
 import type { Company, PlanLimitResource, PlanUsageSummary } from '../../types/pos';
 import { CompanyLogo } from '../CompanyLogo';
+import { OnboardingChecklistCard } from './OnboardingChecklistCard';
 import type { CompanyDashboardData } from './OverviewView';
 
 interface SupermarketOverviewViewProps {
@@ -89,6 +90,14 @@ export const SupermarketOverviewView: React.FC<SupermarketOverviewViewProps> = (
 
   return (
     <div className="space-y-6">
+      <OnboardingChecklistCard
+        company={company}
+        productsCount={data.kpis.productsCount}
+        totalSalesCount={data.kpis.totalSalesCount}
+        hasOpenRegister={Boolean(data.activeRegister)}
+        onNavigate={onNavigate}
+      />
+
       {/* Cabeçalho da Loja + Atalhos Rápidos */}
       <div className="p-5 sm:p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">

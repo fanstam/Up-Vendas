@@ -5,6 +5,7 @@ import {
   Camera,
   CheckCircle2,
   Edit3,
+  FileSpreadsheet,
   FolderPlus,
   Loader2,
   Plus,
@@ -14,7 +15,6 @@ import {
   Tag,
   Trash2,
   Wand2,
-  X,
 } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, apiFetch, formatBRL } from '../../lib/api';
@@ -29,8 +29,10 @@ import type {
   Product,
   ProductAttributes,
 } from '../../types/pos';
+import { ModalDialog } from '../ui/ModalDialog';
 import { BarcodeCameraScanner } from './BarcodeCameraScanner';
 import { BarcodeLabelsModal } from './BarcodeLabelsModal';
+import { CsvImportModal } from './CsvImportModal';
 
 interface ProductsViewProps {
   company: Company;
@@ -57,6 +59,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
   const [catModalOpen, setCatModalOpen] = useState(false);
   const [labelsModalOpen, setLabelsModalOpen] = useState(false);
   const [labelsInitialProductId, setLabelsInitialProductId] = useState<string | null>(null);
+  const [csvModalOpen, setCsvModalOpen] = useState(false);
 
   // Product Form
   const [name, setName] = useState('');
@@ -409,6 +412,14 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
+              onClick={() => setCsvModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-semibold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              <FileSpreadsheet className="w-4 h-4 text-[#2563EB] dark:text-blue-400" />
+              <span>Importar planilha</span>
+            </button>
+            <button
+              type="button"
               onClick={() => openLabelsModal(null)}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-semibold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
             >
@@ -524,11 +535,20 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-700/80 text-sm">
               {loading ? (
-                <tr>
-                  <td colSpan={7} className="py-8 text-center text-sm font-medium text-slate-700 dark:text-slate-300">
-                    Carregando catálogo...
-                  </td>
-                </tr>
+                Array.from({ length: 6 }).map((_, idx) => (
+                  <tr key={idx} className="animate-pulse">
+                    <td className="py-3 px-5">
+                      <div className="h-4 w-44 rounded bg-slate-200 dark:bg-slate-700 mb-1.5" />
+                      <div className="h-3 w-28 rounded bg-slate-200/70 dark:bg-slate-800" />
+                    </td>
+                    <td className="py-3 px-4"><div className="h-4 w-24 rounded bg-slate-200 dark:bg-slate-700" /></td>
+                    <td className="py-3 px-4"><div className="h-4 w-20 rounded bg-slate-200/70 dark:bg-slate-800" /></td>
+                    <td className="py-3 px-4 text-right"><div className="h-4 w-16 ml-auto rounded bg-slate-200 dark:bg-slate-700" /></td>
+                    <td className="py-3 px-4 text-right"><div className="h-4 w-16 ml-auto rounded bg-slate-200 dark:bg-slate-700" /></td>
+                    <td className="py-3 px-4 text-right"><div className="h-4 w-14 ml-auto rounded bg-slate-200 dark:bg-slate-700" /></td>
+                    <td className="py-3 px-5 text-right"><div className="h-7 w-24 ml-auto rounded bg-slate-200 dark:bg-slate-700" /></td>
+                  </tr>
+                ))
               ) : filtered.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-8 text-center text-sm font-medium text-slate-700 dark:text-slate-300">
@@ -606,23 +626,61 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
       </div>
 
       {/* Product Modal */}
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
-          <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
-              <h3 className="font-display text-lg font-extrabold text-[#0F172A] dark:text-slate-100">
-                {editing ? `Editar ${editing.name}` : 'Novo Produto ou Serviço'}
-              </h3>
+      <ModalDialog
+        open={modalOpen}
+        onClose={() => !saving && closeProductModal()}
+        disableClose={saving}
+        size="xl"
+        title={editing ? `Editar ${editing.name}` : 'Novo Produto ou Serviço'}
+        subtitle="Use leitor de código de barras ou câmera para preencher rapidamente."
+        footer={
+          <div className="w-full flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            {!editing ? (
+              <label className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-[#0F172A] dark:text-slate-300 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={continuousMode}
+                  onChange={(e) => setContinuousMode(e.target.checked)}
+                  className="rounded border-slate-300 dark:border-slate-600 accent-emerald-600"
+                />
+                <Repeat className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                <span>Cadastrar próximo em seguida</span>
+              </label>
+            ) : (
+              <div />
+            )}
+
+            <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={closeProductModal}
-                className="text-[#0F172A] dark:text-slate-200 cursor-pointer"
+                disabled={saving}
+                className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-semibold text-[#0F172A] dark:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50"
               >
-                <X className="w-5 h-5" />
+                {continuousMode && !editing ? 'Fechar' : 'Cancelar'}
+              </button>
+              <button
+                type="submit"
+                form="product-crud-form"
+                disabled={saving || Boolean(duplicateMatch)}
+                style={{ backgroundColor: company.theme_color }}
+                className="px-4 py-2 rounded-lg text-white text-xs sm:text-sm font-bold cursor-pointer disabled:opacity-50"
+              >
+                {saving
+                  ? 'Salvando...'
+                  : editing
+                    ? restockQty > 0
+                      ? 'Salvar e Repor Estoque'
+                      : 'Salvar Alterações'
+                    : continuousMode
+                      ? 'Salvar e Próximo'
+                      : 'Salvar Item'}
               </button>
             </div>
-
-            <form onSubmit={handleSaveProduct} className="mt-4 space-y-4">
+          </div>
+        }
+      >
+        <form id="product-crud-form" onSubmit={handleSaveProduct} className="space-y-4">
               {modalNotice && (
                 <div className="p-3 rounded-lg border border-emerald-300 dark:border-emerald-900/50 bg-emerald-50 dark:bg-emerald-950/30 text-xs sm:text-sm font-semibold text-emerald-800 dark:text-emerald-300 flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -1068,81 +1126,40 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                 </div>
               )}
 
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-slate-200 dark:border-slate-800">
-                {!editing ? (
-                  <label className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-[#0F172A] dark:text-slate-300 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={continuousMode}
-                      onChange={(e) => setContinuousMode(e.target.checked)}
-                      className="rounded border-slate-300 dark:border-slate-600 accent-emerald-600"
-                    />
-                    <Repeat className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                    <span>Cadastrar próximo em seguida</span>
-                  </label>
-                ) : (
-                  <div />
-                )}
-
-                <div className="flex justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={closeProductModal}
-                    className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-semibold text-[#0F172A] dark:text-slate-200 cursor-pointer"
-                  >
-                    {continuousMode && !editing ? 'Fechar' : 'Cancelar'}
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={saving || Boolean(duplicateMatch)}
-                    style={{ backgroundColor: company.theme_color }}
-                    className="px-4 py-2 rounded-lg text-white text-xs sm:text-sm font-bold cursor-pointer disabled:opacity-50"
-                  >
-                    {saving
-                      ? 'Salvando...'
-                      : editing
-                        ? restockQty > 0
-                          ? 'Salvar e Repor Estoque'
-                          : 'Salvar Alterações'
-                        : continuousMode
-                          ? 'Salvar e Próximo'
-                          : 'Salvar Item'}
-                  </button>
-                </div>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+        </form>
+      </ModalDialog>
 
       {/* Categories Modal */}
-      {catModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
-          <div className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
-              <h3 className="font-display text-lg font-extrabold text-[#0F172A] dark:text-slate-100">
-                Categorias do Negócio
-              </h3>
-              <button
-                type="button"
-                onClick={() => setCatModalOpen(false)}
-                className="text-[#0F172A] dark:text-slate-200 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <form onSubmit={handleCreateCategory} className="flex gap-2">
-              <input
-                required
-                value={catName}
-                onChange={(e) => setCatName(e.target.value)}
-                placeholder="Nome da categoria..."
-                className="flex-1 px-3 py-2 text-xs sm:text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-              />
+      <ModalDialog
+        open={catModalOpen}
+        onClose={() => setCatModalOpen(false)}
+        size="md"
+        title="Categorias do Negócio"
+        subtitle="Organize seus produtos e serviços para agilizar a busca no PDV."
+        footer={
+          <button
+            type="button"
+            onClick={() => setCatModalOpen(false)}
+            className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800 cursor-pointer"
+          >
+            Fechar
+          </button>
+        }
+      >
+        <div className="space-y-4">
+          <form onSubmit={handleCreateCategory} className="flex flex-col sm:flex-row gap-2">
+            <input
+              required
+              value={catName}
+              onChange={(e) => setCatName(e.target.value)}
+              placeholder="Nome da categoria..."
+              className="flex-1 px-3 py-2 text-xs sm:text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            />
+            <div className="flex gap-2">
               <select
                 value={catType}
                 onChange={(e) => setCatType(e.target.value as 'product' | 'service')}
-                className="px-2.5 py-2 text-xs sm:text-sm font-semibold text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950"
+                className="flex-1 sm:flex-none px-2.5 py-2 text-xs sm:text-sm font-semibold text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950"
               >
                 <option value="product">Produto</option>
                 <option value="service">Serviço</option>
@@ -1150,14 +1167,20 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
               <button
                 type="submit"
                 style={{ backgroundColor: company.theme_color }}
-                className="px-3.5 py-2 rounded-lg text-white text-xs sm:text-sm font-bold cursor-pointer"
+                className="px-3.5 py-2 rounded-lg text-white text-xs sm:text-sm font-bold cursor-pointer shrink-0"
               >
                 Adicionar
               </button>
-            </form>
+            </div>
+          </form>
 
-            <div className="divide-y divide-slate-200 dark:divide-slate-800 max-h-64 overflow-y-auto">
-              {categories.map((c) => (
+          <div className="divide-y divide-slate-200 dark:divide-slate-800 max-h-64 overflow-y-auto">
+            {categories.length === 0 ? (
+              <p className="py-6 text-center text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+                Nenhuma categoria cadastrada ainda.
+              </p>
+            ) : (
+              categories.map((c) => (
                 <div key={c.id} className="py-2.5 flex items-center justify-between text-xs sm:text-sm">
                   <span className="text-[#0F172A] dark:text-slate-100">
                     <strong>{c.name}</strong> ·{' '}
@@ -1173,11 +1196,11 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                     Remover
                   </button>
                 </div>
-              ))}
-            </div>
+              ))
+            )}
           </div>
         </div>
-      )}
+      </ModalDialog>
       </div>
 
       <BarcodeLabelsModal
@@ -1187,6 +1210,17 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
         initialProductId={labelsInitialProductId}
         onClose={() => setLabelsModalOpen(false)}
         onProductsUpdated={loadData}
+      />
+
+      <CsvImportModal
+        open={csvModalOpen}
+        onClose={() => setCsvModalOpen(false)}
+        entity="products"
+        existingBarcodes={products.map((p) => p.barcode || '')}
+        onImported={async () => {
+          await loadData();
+          onRefreshPlanUsage?.();
+        }}
       />
     </>
   );

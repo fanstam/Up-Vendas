@@ -1,4 +1,4 @@
-import { AlertTriangle, Check, Copy, Edit3, KeyRound, Plus, Sparkles, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Check, Copy, Edit3, KeyRound, Plus, Sparkles, Trash2 } from 'lucide-react';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ApiError, apiFetch, formatDateTime } from '../../lib/api';
 import { getLimitStatus, isUnlimitedLimit } from '../../lib/planLimits';
@@ -10,6 +10,7 @@ import type {
   UserPermissions,
   UserRole,
 } from '../../types/pos';
+import { ModalDialog } from '../ui/ModalDialog';
 
 interface EmployeesViewProps {
   company: Company;
@@ -329,11 +330,18 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-700/80 text-sm">
               {loading ? (
-                <tr>
-                  <td colSpan={5} className="py-8 text-center text-sm font-medium text-slate-700 dark:text-slate-300">
-                    Carregando...
-                  </td>
-                </tr>
+                Array.from({ length: 4 }).map((_, idx) => (
+                  <tr key={idx} className="animate-pulse">
+                    <td className="py-3 px-5">
+                      <div className="h-4 w-36 rounded bg-slate-200 dark:bg-slate-700 mb-1.5" />
+                      <div className="h-3 w-20 rounded bg-slate-200/70 dark:bg-slate-800" />
+                    </td>
+                    <td className="py-3 px-4"><div className="h-4 w-24 rounded bg-slate-200 dark:bg-slate-700" /></td>
+                    <td className="py-3 px-4"><div className="h-4 w-16 rounded bg-slate-200 dark:bg-slate-700" /></td>
+                    <td className="py-3 px-4"><div className="h-4 w-28 rounded bg-slate-200/70 dark:bg-slate-800" /></td>
+                    <td className="py-3 px-5 text-right"><div className="h-7 w-24 ml-auto rounded bg-slate-200 dark:bg-slate-700" /></td>
+                  </tr>
+                ))
               ) : (
                 employees.map((u) => (
                   <tr key={u.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
@@ -398,150 +406,147 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
         </div>
       </div>
 
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
-          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-lg">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
-              <h3 className="font-display text-lg font-extrabold text-[#0F172A] dark:text-slate-100">
-                {editing ? `Editar ${editing.name}` : 'Novo Funcionário'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="text-[#334155] hover:text-[#0F172A] dark:text-slate-400 dark:hover:text-slate-100 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
+      <ModalDialog
+        open={modalOpen}
+        onClose={() => !saving && setModalOpen(false)}
+        disableClose={saving}
+        size="lg"
+        title={editing ? `Editar ${editing.name}` : 'Novo Funcionário'}
+        subtitle="Defina login, função e permissões de acesso aos módulos."
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setModalOpen(false)}
+              disabled={saving}
+              className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              form="employee-form"
+              disabled={saving}
+              style={{ backgroundColor: company.theme_color }}
+              className="px-4 py-2 rounded-lg text-white text-xs sm:text-sm font-bold cursor-pointer disabled:opacity-50"
+            >
+              {saving ? 'Salvando...' : 'Salvar'}
+            </button>
+          </>
+        }
+      >
+        <form id="employee-form" onSubmit={handleSave} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
+                Nome Completo *
+              </label>
+              <input
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
             </div>
-
-            <form onSubmit={handleSave} className="mt-4 space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
-                    Nome Completo *
-                  </label>
-                  <input
-                    required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Função</label>
-                  <select
-                    value={role}
-                    onChange={(e) => applyRoleDefaults(e.target.value as UserRole)}
-                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                  >
-                    <option value="cashier">Operador de Caixa</option>
-                    <option value="stockist">Estoquista</option>
-                    <option value="manager">Gerente</option>
-                    <option value="owner">Proprietário / Admin</option>
-                  </select>
-                </div>
-                {!editing && (
-                  <div>
-                    <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
-                      Usuário de Login *
-                    </label>
-                    <input
-                      required
-                      value={username}
-                      onChange={(e) => setUsername(e.target.value)}
-                      placeholder="ex: maria.caixa"
-                      className="w-full px-3 py-2 text-sm font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-600 dark:placeholder:text-slate-400 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                    />
-                  </div>
-                )}
-                <div>
-                  <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
-                    {editing ? 'Nova Senha (opcional)' : 'Senha (auto se vazia)'}
-                  </label>
-                  <input
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                  />
-                </div>
-              </div>
-
+            <div>
+              <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Função</label>
+              <select
+                value={role}
+                onChange={(e) => applyRoleDefaults(e.target.value as UserRole)}
+                className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              >
+                <option value="cashier">Operador de Caixa</option>
+                <option value="stockist">Estoquista</option>
+                <option value="manager">Gerente</option>
+                <option value="owner">Proprietário / Admin</option>
+              </select>
+            </div>
+            {!editing && (
               <div>
-                <div className="text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-2">Permissões de Acesso</div>
-                <div className="grid grid-cols-2 gap-2">
-                  {(Object.keys(PERM_LABELS) as Array<keyof UserPermissions>).map((key) => (
-                    <label
-                      key={key}
-                      className="flex items-center gap-2 text-xs font-semibold text-[#0F172A] dark:text-slate-200 p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950 cursor-pointer"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={perms[key]}
-                        onChange={(e) => setPerms({ ...perms, [key]: e.target.checked })}
-                        className="accent-emerald-600"
-                      />
-                      <span>{PERM_LABELS[key]}</span>
-                    </label>
-                  ))}
-                </div>
+                <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
+                  Usuário de Login *
+                </label>
+                <input
+                  required
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="ex: maria.caixa"
+                  className="w-full px-3 py-2 text-sm font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-600 dark:placeholder:text-slate-400 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                />
               </div>
-
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  style={{ backgroundColor: company.theme_color }}
-                  className="px-4 py-2 rounded-lg text-white text-xs sm:text-sm font-bold cursor-pointer"
-                >
-                  Salvar
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {generatedCred && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
-          <div className="w-full max-w-sm rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 shadow-lg">
-            <h3 className="font-display text-lg font-extrabold text-[#0F172A] dark:text-slate-100">
-              Acesso do Funcionário
-            </h3>
-            <div className="p-4 rounded-lg bg-[#F8FAFC] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 font-mono text-sm text-[#0F172A] dark:text-slate-100 space-y-1">
-              <div>Usuário: <strong>{generatedCred.username}</strong></div>
-              <div>Senha: <strong>{generatedCred.password}</strong></div>
-            </div>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  navigator.clipboard.writeText(`Usuário: ${generatedCred.username}\nSenha: ${generatedCred.password}`);
-                  setCopied(true);
-                  setTimeout(() => setCopied(false), 2000);
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold cursor-pointer"
-              >
-                {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copied ? 'Copiado' : 'Copiar'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setGeneratedCred(null)}
-                className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                Fechar
-              </button>
+            )}
+            <div>
+              <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
+                {editing ? 'Nova Senha (opcional)' : 'Senha (auto se vazia)'}
+              </label>
+              <input
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
             </div>
           </div>
-        </div>
-      )}
+
+          <div>
+            <div className="text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-2">Permissões de Acesso</div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {(Object.keys(PERM_LABELS) as Array<keyof UserPermissions>).map((key) => (
+                <label
+                  key={key}
+                  className="flex items-center gap-2 text-xs font-semibold text-[#0F172A] dark:text-slate-200 p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950 cursor-pointer"
+                >
+                  <input
+                    type="checkbox"
+                    checked={perms[key]}
+                    onChange={(e) => setPerms({ ...perms, [key]: e.target.checked })}
+                    className="accent-emerald-600"
+                  />
+                  <span>{PERM_LABELS[key]}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+        </form>
+      </ModalDialog>
+
+      <ModalDialog
+        open={Boolean(generatedCred)}
+        onClose={() => setGeneratedCred(null)}
+        size="sm"
+        title="Acesso do Funcionário"
+        subtitle="Compartilhe estas credenciais com segurança."
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                if (!generatedCred) return;
+                navigator.clipboard.writeText(`Usuário: ${generatedCred.username}\nSenha: ${generatedCred.password}`);
+                setCopied(true);
+                setTimeout(() => setCopied(false), 2000);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold cursor-pointer"
+            >
+              {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{copied ? 'Copiado' : 'Copiar'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setGeneratedCred(null)}
+              className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              Fechar
+            </button>
+          </>
+        }
+      >
+        {generatedCred && (
+          <div className="p-4 rounded-lg bg-[#F8FAFC] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 font-mono text-sm text-[#0F172A] dark:text-slate-100 space-y-1">
+            <div>Usuário: <strong>{generatedCred.username}</strong></div>
+            <div>Senha: <strong>{generatedCred.password}</strong></div>
+          </div>
+        )}
+      </ModalDialog>
     </div>
   );
 };

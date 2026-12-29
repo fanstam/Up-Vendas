@@ -1,7 +1,8 @@
-import { ArrowDownCircle, ArrowUpCircle, PackageCheck, RefreshCw, X } from 'lucide-react';
+import { ArrowDownCircle, ArrowUpCircle, PackageCheck, RefreshCw } from 'lucide-react';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ApiError, apiFetch, formatDateTime } from '../../lib/api';
 import type { Company, Product, StockMovement } from '../../types/pos';
+import { ModalDialog } from '../ui/ModalDialog';
 
 interface InventoryViewProps {
   company: Company;
@@ -135,11 +136,23 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ company }) => {
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-700/80 text-xs sm:text-sm">
                 {loading ? (
-                  <tr>
-                    <td colSpan={4} className="py-6 text-center font-medium text-slate-700 dark:text-slate-300">
-                      Carregando...
-                    </td>
-                  </tr>
+                  Array.from({ length: 5 }).map((_, idx) => (
+                    <tr key={idx} className="animate-pulse">
+                      <td className="py-3 px-5">
+                        <div className="h-4 w-36 rounded bg-slate-200 dark:bg-slate-700 mb-1.5" />
+                        <div className="h-3 w-20 rounded bg-slate-200/70 dark:bg-slate-800" />
+                      </td>
+                      <td className="py-3 px-3 text-right">
+                        <div className="h-4 w-14 ml-auto rounded bg-slate-200 dark:bg-slate-700" />
+                      </td>
+                      <td className="py-3 px-3 text-right">
+                        <div className="h-4 w-12 ml-auto rounded bg-slate-200/70 dark:bg-slate-800" />
+                      </td>
+                      <td className="py-3 px-5 text-right">
+                        <div className="h-4 w-14 ml-auto rounded bg-slate-200 dark:bg-slate-700" />
+                      </td>
+                    </tr>
+                  ))
                 ) : displayedProducts.length === 0 ? (
                   <tr>
                     <td colSpan={4} className="py-6 text-center font-medium text-slate-700 dark:text-slate-300">
@@ -245,95 +258,90 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ company }) => {
         </div>
       </div>
 
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
-          <div className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
-              <h3 className="font-display text-lg font-extrabold text-[#0F172A] dark:text-slate-100">
-                Registrar Movimentação
-              </h3>
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="text-[#0F172A] dark:text-slate-200 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <form onSubmit={handleSubmitMovement} className="mt-4 space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Produto</label>
-                <select
-                  required
-                  value={selectedProductId}
-                  onChange={(e) => setSelectedProductId(e.target.value)}
-                  className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                >
-                  {products.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} (Atual: {p.stock_qty} {p.unit})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Tipo</label>
-                  <select
-                    value={movType}
-                    onChange={(e) => setMovType(e.target.value as 'entry' | 'exit' | 'adjustment')}
-                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                  >
-                    <option value="entry">Entrada (+)</option>
-                    <option value="exit">Saída / Perda (-)</option>
-                    <option value="adjustment">Balanço / Definir (=)</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Quantidade</label>
-                  <input
-                    required
-                    type="number"
-                    step="0.001"
-                    min={0}
-                    value={quantity}
-                    onChange={(e) => setQuantity(Number(e.target.value))}
-                    className="w-full px-3 py-2 text-sm font-bold text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
-                  Motivo / Observação
-                </label>
-                <input
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                  placeholder="Ex: Compra nota fiscal #412, perda, inventário..."
-                  className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-semibold text-[#0F172A] dark:text-slate-200 cursor-pointer"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  style={{ backgroundColor: company.theme_color }}
-                  className="px-4 py-2 rounded-lg text-white text-xs sm:text-sm font-bold cursor-pointer"
-                >
-                  {saving ? 'Registrando...' : 'Confirmar'}
-                </button>
-              </div>
-            </form>
+      <ModalDialog
+        open={modalOpen}
+        onClose={() => !saving && setModalOpen(false)}
+        disableClose={saving}
+        size="md"
+        title="Registrar Movimentação"
+        subtitle="Atualize o saldo físico com registro no histórico."
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setModalOpen(false)}
+              disabled={saving}
+              className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-semibold text-[#0F172A] dark:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              form="inventory-movement-form"
+              disabled={saving}
+              style={{ backgroundColor: company.theme_color }}
+              className="px-4 py-2 rounded-lg text-white text-xs sm:text-sm font-bold cursor-pointer disabled:opacity-50"
+            >
+              {saving ? 'Registrando...' : 'Confirmar'}
+            </button>
+          </>
+        }
+      >
+        <form id="inventory-movement-form" onSubmit={handleSubmitMovement} className="space-y-4">
+          <div>
+            <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Produto</label>
+            <select
+              required
+              value={selectedProductId}
+              onChange={(e) => setSelectedProductId(e.target.value)}
+              className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            >
+              {products.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} (Atual: {p.stock_qty} {p.unit})
+                </option>
+              ))}
+            </select>
           </div>
-        </div>
-      )}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Tipo</label>
+              <select
+                value={movType}
+                onChange={(e) => setMovType(e.target.value as 'entry' | 'exit' | 'adjustment')}
+                className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              >
+                <option value="entry">Entrada (+)</option>
+                <option value="exit">Saída / Perda (-)</option>
+                <option value="adjustment">Balanço / Definir (=)</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Quantidade</label>
+              <input
+                required
+                type="number"
+                step="0.001"
+                min={0}
+                value={quantity}
+                onChange={(e) => setQuantity(Number(e.target.value))}
+                className="w-full px-3 py-2 text-sm font-bold text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
+              Motivo / Observação
+            </label>
+            <input
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="Ex: Compra nota fiscal #412, perda, inventário..."
+              className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            />
+          </div>
+        </form>
+      </ModalDialog>
     </div>
   );
 };

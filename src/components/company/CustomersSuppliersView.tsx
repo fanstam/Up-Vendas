@@ -1,8 +1,10 @@
-import { DollarSign, Edit3, MessageCircle, Plus, Search, Trash2, X } from 'lucide-react';
+import { DollarSign, Edit3, FileSpreadsheet, MessageCircle, Plus, Search, Trash2 } from 'lucide-react';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ApiError, apiFetch, formatBRL, formatDateTime } from '../../lib/api';
 import { buildWhatsAppUrl, formatCrediarioChargeWhatsAppText } from '../../lib/whatsappReceipt';
 import type { Company, Customer, CustomerCreditPayment, Supplier } from '../../types/pos';
+import { ModalDialog } from '../ui/ModalDialog';
+import { CsvImportModal } from './CsvImportModal';
 
 interface CustomersViewProps {
   company: Company;
@@ -36,6 +38,7 @@ export const CustomersSuppliersView: React.FC<CustomersViewProps> = ({ company, 
   const [creditMethod, setCreditMethod] = useState('Dinheiro');
   const [creditNotes, setCreditNotes] = useState('');
   const [creditLoading, setCreditLoading] = useState(false);
+  const [csvModalOpen, setCsvModalOpen] = useState(false);
 
   const isCustomers = mode === 'customers';
 
@@ -203,15 +206,27 @@ export const CustomersSuppliersView: React.FC<CustomersViewProps> = ({ company, 
               : 'Parceiros, distribuidores e contatos para reposição de estoque.'}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openNew}
-          style={{ backgroundColor: company.theme_color }}
-          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg text-white text-xs sm:text-sm font-bold cursor-pointer self-start shadow-xs"
-        >
-          <Plus className="w-4 h-4" />
-          <span>{isCustomers ? 'Novo Cliente' : 'Novo Fornecedor'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-center">
+          {isCustomers && (
+            <button
+              type="button"
+              onClick={() => setCsvModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-semibold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              <FileSpreadsheet className="w-4 h-4 text-[#2563EB] dark:text-blue-400" />
+              <span>Importar planilha</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={openNew}
+            style={{ backgroundColor: company.theme_color }}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg text-white text-xs sm:text-sm font-bold cursor-pointer shadow-xs"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{isCustomers ? 'Novo Cliente' : 'Novo Fornecedor'}</span>
+          </button>
+        </div>
       </div>
 
       {isCustomers && (
@@ -303,14 +318,23 @@ export const CustomersSuppliersView: React.FC<CustomersViewProps> = ({ company, 
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-700/80 text-sm">
               {loading ? (
-                <tr>
-                  <td
-                    colSpan={isCustomers ? 6 : 4}
-                    className="py-8 text-center text-sm font-medium text-slate-700 dark:text-slate-300"
-                  >
-                    Carregando...
-                  </td>
-                </tr>
+                Array.from({ length: 5 }).map((_, idx) => (
+                  <tr key={idx} className="animate-pulse">
+                    <td className="py-3 px-5">
+                      <div className="h-4 w-36 rounded bg-slate-200 dark:bg-slate-700 mb-1.5" />
+                      <div className="h-3 w-24 rounded bg-slate-200/70 dark:bg-slate-800" />
+                    </td>
+                    <td className="py-3 px-4"><div className="h-4 w-28 rounded bg-slate-200 dark:bg-slate-700" /></td>
+                    <td className="py-3 px-4"><div className="h-4 w-16 rounded bg-slate-200/70 dark:bg-slate-800" /></td>
+                    {isCustomers && (
+                      <>
+                        <td className="py-3 px-4 text-right"><div className="h-4 w-20 ml-auto rounded bg-slate-200 dark:bg-slate-700" /></td>
+                        <td className="py-3 px-4 text-right"><div className="h-4 w-20 ml-auto rounded bg-slate-200 dark:bg-slate-700" /></td>
+                      </>
+                    )}
+                    <td className="py-3 px-5 text-right"><div className="h-7 w-20 ml-auto rounded bg-slate-200 dark:bg-slate-700" /></td>
+                  </tr>
+                ))
               ) : isCustomers ? (
                 filteredCustomers.length === 0 ? (
                   <tr>
@@ -455,154 +479,165 @@ export const CustomersSuppliersView: React.FC<CustomersViewProps> = ({ company, 
       </div>
 
       {/* Create / Edit Modal */}
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
-          <div className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-lg">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
-              <h3 className="font-display text-lg font-extrabold text-[#0F172A] dark:text-slate-100">
-                {editingId ? 'Editar Registro' : isCustomers ? 'Novo Cliente' : 'Novo Fornecedor'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="text-[#334155] hover:text-[#0F172A] dark:text-slate-400 dark:hover:text-slate-100 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <form onSubmit={handleSave} className="mt-4 space-y-3">
-              <div>
-                <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
-                  Nome / Razão Social *
-                </label>
-                <input
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">CPF / CNPJ</label>
-                  <input
-                    value={document}
-                    onChange={(e) => setDocument(e.target.value)}
-                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
-                    Telefone / WhatsApp
-                  </label>
-                  <input
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                  />
-                </div>
-              </div>
-              <div className={isCustomers ? 'grid grid-cols-2 gap-3' : ''}>
-                <div>
-                  <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">E-mail</label>
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                  />
-                </div>
-                {isCustomers && (
-                  <div>
-                    <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
-                      Limite Crediário (R$)
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      step="0.01"
-                      value={creditLimit}
-                      onChange={(e) => setCreditLimit(e.target.value)}
-                      className="w-full px-3 py-2 text-sm font-semibold text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                    />
-                  </div>
-                )}
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
-                  {isCustomers ? 'Endereço' : 'Nome do Representante / Contato'}
-                </label>
-                <input
-                  value={extraField}
-                  onChange={(e) => setExtraField(e.target.value)}
-                  className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                />
-              </div>
-              {!isCustomers && (
-                <div>
-                  <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
-                    Segmento / Categoria Fornecida
-                  </label>
-                  <input
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                    className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                  />
-                </div>
-              )}
-              <div>
-                <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Observações</label>
-                <textarea
-                  rows={2}
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  style={{ backgroundColor: company.theme_color }}
-                  className="px-4 py-2 rounded-lg text-white text-xs sm:text-sm font-bold cursor-pointer"
-                >
-                  Salvar
-                </button>
-              </div>
-            </form>
+      <ModalDialog
+        open={modalOpen}
+        onClose={() => !saving && setModalOpen(false)}
+        disableClose={saving}
+        size="md"
+        title={editingId ? 'Editar Registro' : isCustomers ? 'Novo Cliente' : 'Novo Fornecedor'}
+        subtitle={
+          isCustomers
+            ? 'Dados de contato, documento e limite de crediário.'
+            : 'Informações do fornecedor ou distribuidor.'
+        }
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setModalOpen(false)}
+              disabled={saving}
+              className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              form="customer-supplier-form"
+              disabled={saving}
+              style={{ backgroundColor: company.theme_color }}
+              className="px-4 py-2 rounded-lg text-white text-xs sm:text-sm font-bold cursor-pointer disabled:opacity-50"
+            >
+              {saving ? 'Salvando...' : 'Salvar'}
+            </button>
+          </>
+        }
+      >
+        <form id="customer-supplier-form" onSubmit={handleSave} className="space-y-3">
+          <div>
+            <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
+              Nome / Razão Social *
+            </label>
+            <input
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            />
           </div>
-        </div>
-      )}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">CPF / CNPJ</label>
+              <input
+                value={document}
+                onChange={(e) => setDocument(e.target.value)}
+                className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
+                Telefone / WhatsApp
+              </label>
+              <input
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+            </div>
+          </div>
+          <div className={isCustomers ? 'grid grid-cols-1 sm:grid-cols-2 gap-3' : ''}>
+            <div>
+              <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">E-mail</label>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+            </div>
+            {isCustomers && (
+              <div>
+                <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
+                  Limite Crediário (R$)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={creditLimit}
+                  onChange={(e) => setCreditLimit(e.target.value)}
+                  className="w-full px-3 py-2 text-sm font-semibold text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                />
+              </div>
+            )}
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
+              {isCustomers ? 'Endereço' : 'Nome do Representante / Contato'}
+            </label>
+            <input
+              value={extraField}
+              onChange={(e) => setExtraField(e.target.value)}
+              className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            />
+          </div>
+          {!isCustomers && (
+            <div>
+              <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">
+                Segmento / Categoria Fornecida
+              </label>
+              <input
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+            </div>
+          )}
+          <div>
+            <label className="block text-xs font-bold text-[#0F172A] dark:text-slate-200 mb-1">Observações</label>
+            <textarea
+              rows={2}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              className="w-full px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            />
+          </div>
+        </form>
+      </ModalDialog>
 
       {/* Crediário / Fiado Receive Payment Modal */}
-      {creditCustomer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
-          <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 shadow-lg">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
-              <div>
-                <h3 className="font-display text-lg font-extrabold text-[#0F172A] dark:text-slate-100">
-                  Receber Crediário / Fiado
-                </h3>
-                <p className="text-xs sm:text-sm font-medium text-[#334155] dark:text-slate-400">
-                  {creditCustomer.name}
-                </p>
-              </div>
+      <ModalDialog
+        open={Boolean(creditCustomer)}
+        onClose={() => !creditLoading && setCreditCustomer(null)}
+        disableClose={creditLoading}
+        size="md"
+        title="Receber Crediário / Fiado"
+        subtitle={creditCustomer?.name}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setCreditCustomer(null)}
+              disabled={creditLoading}
+              className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50"
+            >
+              Fechar
+            </button>
+            {creditCustomer && (creditCustomer.credit_balance || 0) > 0 && (
               <button
-                type="button"
-                onClick={() => setCreditCustomer(null)}
-                className="text-[#334155] hover:text-[#0F172A] dark:text-slate-400 dark:hover:text-slate-100 cursor-pointer"
+                type="submit"
+                form="credit-payment-form"
+                disabled={creditLoading}
+                style={{ backgroundColor: company.theme_color }}
+                className="px-4 py-2 rounded-lg text-white text-xs sm:text-sm font-bold cursor-pointer disabled:opacity-60"
               >
-                <X className="w-5 h-5" />
+                {creditLoading ? 'Registrando...' : 'Confirmar Recebimento'}
               </button>
-            </div>
-
+            )}
+          </>
+        }
+      >
+        {creditCustomer && (
+          <div className="space-y-4">
             <div className="p-3.5 rounded-lg bg-[#F8FAFC] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs sm:text-sm">
               <span className="font-semibold text-[#334155] dark:text-slate-400">Saldo devedor atual:</span>
               <span className="font-mono font-extrabold text-base text-amber-700 dark:text-amber-400">
@@ -611,8 +646,8 @@ export const CustomersSuppliersView: React.FC<CustomersViewProps> = ({ company, 
             </div>
 
             {(creditCustomer.credit_balance || 0) > 0 && (
-              <form onSubmit={handleSaveCreditPayment} className="space-y-3">
-                <div className="grid grid-cols-2 gap-3">
+              <form id="credit-payment-form" onSubmit={handleSaveCreditPayment} className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <div className="flex items-center justify-between mb-1">
                       <label className="text-xs font-bold text-[#0F172A] dark:text-slate-200">
@@ -665,14 +700,6 @@ export const CustomersSuppliersView: React.FC<CustomersViewProps> = ({ company, 
                     className="w-full px-3 py-2 text-sm font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-600 dark:placeholder:text-slate-400 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
-                <button
-                  type="submit"
-                  disabled={creditLoading}
-                  style={{ backgroundColor: company.theme_color }}
-                  className="w-full py-2.5 rounded-lg text-white text-xs sm:text-sm font-bold cursor-pointer disabled:opacity-60"
-                >
-                  {creditLoading ? 'Registrando...' : 'Confirmar Recebimento'}
-                </button>
               </form>
             )}
 
@@ -701,7 +728,18 @@ export const CustomersSuppliersView: React.FC<CustomersViewProps> = ({ company, 
               </div>
             )}
           </div>
-        </div>
+        )}
+      </ModalDialog>
+
+      {isCustomers && (
+        <CsvImportModal
+          open={csvModalOpen}
+          onClose={() => setCsvModalOpen(false)}
+          entity="customers"
+          existingPhones={customers.map((c) => c.phone || '')}
+          existingDocuments={customers.map((c) => c.document || '')}
+          onImported={loadData}
+        />
       )}
     </div>
   );

@@ -4,6 +4,7 @@ import { ApiError, apiFetch, formatBRL, formatDateTime } from '../../lib/api';
 import { formatCompactLimit, getLimitStatus, UNLIMITED_PLAN_LIMIT } from '../../lib/planLimits';
 import type { Company, PlanLimitResource, PlanUsageSummary } from '../../types/pos';
 import { CompanyLogo } from '../CompanyLogo';
+import { OnboardingChecklistCard } from './OnboardingChecklistCard';
 import { SupermarketOverviewView } from './SupermarketOverviewView';
 
 interface OverviewViewProps {
@@ -132,6 +133,14 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
   return (
     <div className="space-y-6">
+      <OnboardingChecklistCard
+        company={company}
+        productsCount={data.kpis.productsCount}
+        totalSalesCount={data.kpis.totalSalesCount}
+        hasOpenRegister={Boolean(data.activeRegister)}
+        onNavigate={onNavigate}
+      />
+
       {/* Quick Action Banner */}
       <div className="p-5 sm:p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
         <div className="flex items-center gap-3.5 min-w-0">

@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   Barcode,
   Calculator,
+  Camera,
   CheckCircle2,
   CloudUpload,
   Home,
@@ -40,6 +41,7 @@ import {
   writeOfflinePosCache,
 } from '../../lib/offlinePosQueue';
 import { getLimitStatus, UNLIMITED_PLAN_LIMIT } from '../../lib/planLimits';
+import { playScannerBeep } from '../../lib/scannerAudio';
 import { buildWhatsAppUrl, formatSaleWhatsAppText } from '../../lib/whatsappReceipt';
 import type {
   CashRegister,
@@ -57,6 +59,8 @@ import { DEFAULT_CATEGORIES_BY_SEGMENT, SEGMENT_LABELS } from '../../types/pos';
 import { CompanyLogo, CompanyReceiptLogo } from '../CompanyLogo';
 import { FullscreenButton } from '../FullscreenButton';
 import { ModalDialog } from '../ui/ModalDialog';
+import { BarcodeCameraScanner } from './BarcodeCameraScanner';
+import { PosWorkspaceSkeleton } from './TableSkeleton';
 
 export interface ClassicPosDemoConfig {
   categories: Category[];
@@ -179,6 +183,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
   const [checkoutError, setCheckoutError] = useState('');
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>('');
   const [discount, setDiscount] = useState<number>(0);
+  const [discountMode, setDiscountMode] = useState<'amount' | 'percent'>('amount');
   const [paymentMethod, setPaymentMethod] = useState<string>(basePaymentMethods[0] || 'Dinheiro');
   const [mixedPayments, setMixedPayments] = useState<Array<{ method: string; amount: string }>>([
     { method: basePaymentMethods[0] || 'Dinheiro', amount: '' },
@@ -187,18 +192,37 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
   const [receivedAmount, setReceivedAmount] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
 
+  // Store POS policy flags (respecting defaults when undefined)
+  const allowDiscount = company.niche_settings?.allow_discount !== false;
+  const maxDiscountPercent = useMemo(() => {
+    const raw = company.niche_settings?.max_discount_percent;
+    if (typeof raw !== 'number' || !Number.isFinite(raw)) return 100;
+    return Math.min(100, Math.max(0, raw));
+  }, [company.niche_settings?.max_discount_percent]);
+  const requireCustomerOnSale = company.niche_settings?.require_customer_on_sale === true;
+
   // Optional Card Fee Pass-Through Calculator
   const [feePanelOpen, setFeePanelOpen] = useState(false);
   const [feePercent, setFeePercent] = useState<string>('');
   const [feeMode, setFeeMode] = useState<'gross_up' | 'simple'>('gross_up');
 
-  // Thermal width preference (shared with PosView)
+  // Thermal width preference (synced with company setting and localStorage)
   const [thermalWidth, setThermalWidth] = useState<'58' | '80'>(() => {
+    const fromCompany = company.niche_settings?.printer_paper_width;
+    if (fromCompany === '58' || fromCompany === '80') return fromCompany;
     if (typeof window === 'undefined') return '80';
     return window.localStorage.getItem('upvendas_thermal_width') === '58' ? '58' : '80';
   });
 
+  useEffect(() => {
+    const fromCompany = company.niche_settings?.printer_paper_width;
+    if (fromCompany === '58' || fromCompany === '80') {
+      setThermalWidth(fromCompany);
+    }
+  }, [company.niche_settings?.printer_paper_width]);
+
   // Modals
+  const [cameraOpen, setCameraOpen] = useState(false);
   const [priceCheckOpen, setPriceCheckOpen] = useState(false);
   const [priceCheckQuery, setPriceCheckQuery] = useState('');
   const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
@@ -226,6 +250,23 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
   const discountInputRef = useRef<HTMLInputElement | null>(null);
   const receiptScrollRef = useRef<HTMLDivElement | null>(null);
   const saleSubmitLockRef = useRef(false);
+  const autoPrintedSaleIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (
+      !completedSale ||
+      isDemoMode ||
+      !company.niche_settings?.auto_print_receipt ||
+      autoPrintedSaleIdRef.current === completedSale.id
+    ) {
+      return;
+    }
+    autoPrintedSaleIdRef.current = completedSale.id;
+    const timer = window.setTimeout(() => {
+      window.print();
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [completedSale, isDemoMode, company.niche_settings?.auto_print_receipt]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNowTick(new Date()), 1000);
@@ -597,11 +638,60 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
     }
   }
 
-  // Totals & payment calculations (same rules as PosView.tsx)
+  const handleCameraDetected = useCallback(
+    (code: string) => {
+      const cleaned = code.trim();
+      if (!cleaned) return;
+      const lower = cleaned.toLowerCase();
+      const match = products.find(
+        (p) => (p.barcode && p.barcode.trim().toLowerCase() === lower) || (p.sku && p.sku.trim().toLowerCase() === lower)
+      );
+      setCameraOpen(false);
+      if (match) {
+        playScannerBeep('success');
+        addToCart(match);
+        setSearch('');
+        setSelectedCategory('ALL');
+        setError('');
+        if (!match.attributes?.allow_variable_price) {
+          requestAnimationFrame(() => searchInputRef.current?.focus());
+        }
+      } else {
+        setSearch(cleaned);
+        setError(
+          `Código "${cleaned}" não encontrado no catálogo. Você pode buscar manualmente ou cadastrar o produto.`
+        );
+        requestAnimationFrame(() => searchInputRef.current?.focus());
+      }
+    },
+    [products, addToCart]
+  );
+
+  // Totals & payment calculations (same rules as PosView.tsx + store discount policy)
   const subtotal = Number(cart.reduce((sum, item) => sum + item.quantity * item.unit_price, 0).toFixed(2));
   const rawDiscount = Number(discount);
-  const safeDiscount = Number.isFinite(rawDiscount) ? rawDiscount : 0;
-  const finalDiscount = Math.min(subtotal, Math.max(0, safeDiscount));
+  const safeDiscount = Number.isFinite(rawDiscount) && rawDiscount > 0 ? rawDiscount : 0;
+  const maxAllowedDiscountAmount =
+    !allowDiscount
+      ? 0
+      : maxDiscountPercent < 100
+        ? Number(((subtotal * maxDiscountPercent) / 100).toFixed(2))
+        : subtotal;
+  const finalDiscount = !allowDiscount
+    ? 0
+    : discountMode === 'percent'
+      ? Number(
+          Math.min(
+            subtotal,
+            Number(((subtotal * Math.min(maxDiscountPercent, safeDiscount)) / 100).toFixed(2))
+          ).toFixed(2)
+        )
+      : Number(Math.min(maxAllowedDiscountAmount, safeDiscount).toFixed(2));
+  const discountExceedsLimit =
+    allowDiscount &&
+    maxDiscountPercent < 100 &&
+    ((discountMode === 'percent' && safeDiscount > maxDiscountPercent) ||
+      (discountMode === 'amount' && subtotal > 0 && safeDiscount > maxAllowedDiscountAmount + 0.001));
   const netAfterDiscount = Number((subtotal - finalDiscount).toFixed(2));
 
   const parsedFeePercentRaw = Number(feePercent || 0);
@@ -640,16 +730,26 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
     ? parsedMixedPayments.some((p) => isCrediarioMethod(p.method))
     : isCrediarioMethod(paymentMethod);
   const crediarioMissingCustomer = usesCrediario && !selectedCustomerId;
+  const missingRequiredCustomer = requireCustomerOnSale && !selectedCustomerId;
 
   const selectedCustomer = useMemo(
     () => customers.find((c) => c.id === selectedCustomerId) || null,
     [customers, selectedCustomerId]
   );
 
-  const changeAmount =
-    paymentMethod.toLowerCase().includes('dinheiro') && receivedNum > total
-      ? Number((receivedNum - total).toFixed(2))
+  // Automatic change calculation whenever Dinheiro is used (single OR inside mixed payment)
+  const cashPortionDue = isMixedPayment
+    ? Number(
+        parsedMixedPayments
+          .filter((p) => p.method.toLowerCase().includes('dinheiro'))
+          .reduce((sum, p) => sum + p.amount, 0)
+          .toFixed(2)
+      )
+    : paymentMethod.toLowerCase().includes('dinheiro')
+      ? total
       : 0;
+  const usesCash = cashPortionDue > 0;
+  const changeAmount = usesCash && receivedNum > cashPortionDue ? Number((receivedNum - cashPortionDue).toFixed(2)) : 0;
 
   const totalUnitsCount = useMemo(
     () => Number(cart.reduce((sum, item) => sum + item.quantity, 0).toFixed(3)),
@@ -663,6 +763,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
     setLastAddedProductId(null);
     setSelectedCustomerId('');
     setDiscount(0);
+    setDiscountMode('amount');
     setReceivedAmount('');
     setNotes('');
     setFeePercent('');
@@ -705,6 +806,10 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
     }
     if (crediarioMissingCustomer) {
       setCheckoutError('Selecione um cliente cadastrado para registrar vendas no Crediário / Fiado.');
+      return;
+    }
+    if (missingRequiredCustomer) {
+      setCheckoutError('Esta loja exige selecionar um cliente cadastrado para concluir a venda.');
       return;
     }
     if (!isDemoMode && isOnline && salesLimitStatus.isReached && onOpenUpgrade) {
@@ -1026,6 +1131,11 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
     deleteSelected: handleDeleteSelectedItem,
     printLast: handlePrintLastReceipt,
     closeTopModal: () => {
+      if (cameraOpen) {
+        setCameraOpen(false);
+        requestAnimationFrame(() => searchInputRef.current?.focus());
+        return true;
+      }
       if (variablePriceTarget) {
         setVariablePriceTarget(null);
         setVariablePriceInput('');
@@ -1055,7 +1165,9 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
       }
       return false;
     },
-    hasAnyModal: Boolean(variablePriceTarget || completedSale || priceCheckOpen || cancelConfirmOpen || checkoutOpen),
+    hasAnyModal: Boolean(
+      cameraOpen || variablePriceTarget || completedSale || priceCheckOpen || cancelConfirmOpen || checkoutOpen
+    ),
     checkoutOpen,
     submitting,
   };
@@ -1149,11 +1261,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
   const registerShortLabel = openRegister ? `Caixa #${openRegister.id.slice(-4).toUpperCase()}` : 'Caixa Fechado';
 
   if (loading) {
-    return (
-      <div className="flex-1 flex items-center justify-center p-8 bg-[#EEF2F6] dark:bg-slate-950 text-sm font-bold text-[#0F172A] dark:text-slate-200">
-        Carregando Frente de Caixa · {segmentLabel}...
-      </div>
-    );
+    return <PosWorkspaceSkeleton />;
   }
 
   return (
@@ -1351,8 +1459,8 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
           </div>
         )}
 
-        {/* 2. Prominent Full-Width Barcode / Search Bar */}
-        <form onSubmit={handleSearchSubmit} className="shrink-0 px-3 sm:px-5 pt-2.5 pb-2">
+        {/* 2. Prominent Full-Width Barcode / Search Bar + Camera Scanner */}
+        <form onSubmit={handleSearchSubmit} className="shrink-0 px-3 sm:px-5 pt-2.5 pb-1.5">
           <div className="flex items-stretch gap-2">
             <div className="relative flex-1 min-w-0">
               <ScanBarcode className="w-6 h-6 text-[#0B4A60] dark:text-cyan-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -1362,7 +1470,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
                 autoFocus
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Passe o leitor de código de barras ou digite nome / código (Enter adiciona · F2 foca)"
+                placeholder="Buscar por nome, código ou código de barras"
                 className="w-full h-12 sm:h-14 pl-12 pr-14 rounded-xl border-2 border-[#0B4A60]/35 dark:border-cyan-500/40 bg-white dark:bg-slate-900 text-base sm:text-lg font-bold text-slate-900 dark:text-white placeholder:font-medium placeholder:text-slate-600 dark:placeholder:text-slate-400 shadow-xs focus:outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/30"
               />
               <kbd className="hidden sm:inline-block absolute right-3.5 top-1/2 -translate-y-1/2 px-2 py-0.5 rounded border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 font-mono text-xs font-bold text-[#334155] dark:text-slate-300 pointer-events-none">
@@ -1370,8 +1478,21 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
               </kbd>
             </div>
             <button
+              type="button"
+              onClick={() => {
+                setError('');
+                setCameraOpen(true);
+              }}
+              title="Ler código de barras com a câmera"
+              aria-label="Ler código de barras com a câmera"
+              className="h-12 sm:h-14 px-3.5 sm:px-5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-extrabold text-sm sm:text-base inline-flex items-center gap-2 shadow-xs cursor-pointer transition-colors whitespace-nowrap shrink-0"
+            >
+              <Camera className="w-5 h-5" />
+              <span className="hidden md:inline">Câmera</span>
+            </button>
+            <button
               type="submit"
-              className="h-12 sm:h-14 px-5 sm:px-7 rounded-xl bg-[#0B4A60] hover:bg-[#0D5C76] text-white font-extrabold text-sm sm:text-base inline-flex items-center gap-2 shadow-xs cursor-pointer transition-colors whitespace-nowrap shrink-0"
+              className="h-12 sm:h-14 px-4 sm:px-7 rounded-xl bg-[#0B4A60] hover:bg-[#0D5C76] text-white font-extrabold text-sm sm:text-base inline-flex items-center gap-2 shadow-xs cursor-pointer transition-colors whitespace-nowrap shrink-0"
             >
               <Search className="w-5 h-5" />
               <span className="hidden sm:inline">Buscar</span>
@@ -1379,8 +1500,85 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
           </div>
         </form>
 
+        {/* 2b. Discoverable Payment Methods & Discount Strip (visible even with empty cart) */}
+        <div className="shrink-0 px-3 sm:px-5 pb-2">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 px-3 py-2 rounded-xl border border-slate-300/90 dark:border-slate-800 bg-white/95 dark:bg-slate-900 shadow-xs">
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 md:pb-0">
+              <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-slate-400 whitespace-nowrap mr-1">
+                Pagamento:
+              </span>
+              {availablePaymentOptions.map((pm) => {
+                const active = paymentMethod === pm;
+                return (
+                  <button
+                    key={pm}
+                    type="button"
+                    onClick={() => setPaymentMethod(pm)}
+                    className={`shrink-0 px-2.5 py-1 rounded-md border text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      active
+                        ? 'bg-[#2563EB] border-[#1D4ED8] text-white shadow-xs'
+                        : 'bg-[#F4F7FA] dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-[#0F172A] dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    {pm}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {allowDiscount ? (
+                <>
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                    Desconto:
+                  </span>
+                  <div className="inline-flex rounded-md border border-slate-300 dark:border-slate-700 overflow-hidden bg-slate-100 dark:bg-slate-800">
+                    {(['amount', 'percent'] as const).map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => setDiscountMode(mode)}
+                        className={`px-2 py-1 text-xs font-bold cursor-pointer transition-colors ${
+                          discountMode === mode
+                            ? 'bg-[#071E2E] dark:bg-blue-600 text-white'
+                            : 'text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                        }`}
+                      >
+                        {mode === 'amount' ? 'R$' : '%'}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    type="number"
+                    min={0}
+                    max={discountMode === 'percent' ? maxDiscountPercent : undefined}
+                    step="0.01"
+                    value={discount || ''}
+                    onChange={(e) => {
+                      const parsed = Number(e.target.value);
+                      setDiscount(Number.isFinite(parsed) && parsed >= 0 ? parsed : 0);
+                    }}
+                    placeholder={discountMode === 'percent' ? '0%' : '0,00'}
+                    aria-label="Desconto da venda"
+                    className="w-20 px-2 py-1 text-xs font-mono font-bold text-right rounded-md border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 text-[#0F172A] dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  />
+                  {maxDiscountPercent < 100 && (
+                    <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 whitespace-nowrap">
+                      máx. {maxDiscountPercent}%
+                    </span>
+                  )}
+                </>
+              ) : (
+                <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                  Desconto desativado nas configurações da loja
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+
         {/* 3. Central 3-Column Area */}
-        <div className="flex-1 min-h-0 px-3 sm:px-5 pb-2.5 grid grid-cols-1 lg:grid-cols-12 gap-3 overflow-y-auto lg:overflow-hidden">
+        <div className="flex-1 min-h-0 px-3 sm:px-5 pb-28 lg:pb-3 grid grid-cols-1 lg:grid-cols-12 gap-3 overflow-y-auto lg:overflow-hidden">
           {/* LEFT: Categories */}
           <aside className="lg:col-span-2 flex flex-col min-h-0 rounded-xl border border-slate-300 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs overflow-hidden">
             <div className="shrink-0 px-3 py-2 bg-[#0F2A3F] text-white text-xs font-extrabold uppercase tracking-wider">
@@ -2122,7 +2320,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
             </button>
             <button
               type="button"
-              disabled={submitting || cart.length === 0 || !mixedValid || crediarioMissingCustomer}
+              disabled={submitting || cart.length === 0 || !mixedValid || crediarioMissingCustomer || missingRequiredCustomer}
               onClick={() => void handleFinalizeSale()}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold cursor-pointer disabled:opacity-50"
             >
@@ -2152,21 +2350,37 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
           )}
 
           {/* Customer */}
-          <div className="flex items-center gap-2">
-            <UserPlus className="w-4 h-4 text-[#334155] dark:text-slate-400 shrink-0" />
-            <select
-              value={selectedCustomerId}
-              onChange={(e) => setSelectedCustomerId(e.target.value)}
-              className="w-full px-3 py-2 text-xs sm:text-sm font-semibold text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-            >
-              <option value="">Consumidor Final (Sem vínculo)</option>
-              {customers.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} {c.document ? `· ${c.document}` : ''}
-                  {(c.credit_balance || 0) > 0 ? ` · Fiado: ${formatBRL(c.credit_balance)}` : ''}
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-2">
+              <UserPlus className="w-4 h-4 text-[#334155] dark:text-slate-400 shrink-0" />
+              <select
+                value={selectedCustomerId}
+                required={requireCustomerOnSale || usesCrediario}
+                onChange={(e) => setSelectedCustomerId(e.target.value)}
+                className={`w-full px-3 py-2 text-xs sm:text-sm font-semibold text-[#0F172A] dark:text-slate-100 rounded-lg border bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600 ${
+                  missingRequiredCustomer || crediarioMissingCustomer
+                    ? 'border-amber-500 dark:border-amber-500'
+                    : 'border-slate-300 dark:border-slate-700'
+                }`}
+              >
+                <option value="">
+                  {requireCustomerOnSale || usesCrediario
+                    ? 'Selecione um cliente (obrigatório)...'
+                    : 'Consumidor Final (Sem vínculo)'}
                 </option>
-              ))}
-            </select>
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} {c.document ? `· ${c.document}` : ''}
+                    {(c.credit_balance || 0) > 0 ? ` · Fiado: ${formatBRL(c.credit_balance)}` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {missingRequiredCustomer && !crediarioMissingCustomer && (
+              <p className="text-xs font-semibold text-amber-700 dark:text-amber-400 pl-6">
+                Esta loja exige identificar um cliente cadastrado para concluir a venda.
+              </p>
+            )}
           </div>
 
           {/* Payment Methods */}
@@ -2312,31 +2526,74 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
           {/* Discount & Cash Change */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="flex items-center justify-between text-xs font-bold text-[#334155] dark:text-slate-300 mb-1">
-                <span>Desconto (R$)</span>
-                <kbd className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 font-mono text-[10px] font-bold">
-                  F4
-                </kbd>
-              </label>
-              <input
-                ref={discountInputRef}
-                type="number"
-                min={0}
-                step="0.01"
-                value={discount || ''}
-                onChange={(e) => {
-                  const parsed = Number(e.target.value);
-                  setDiscount(Number.isFinite(parsed) && parsed >= 0 ? parsed : 0);
-                }}
-                placeholder="0,00"
-                className="w-full px-3 py-2.5 text-sm font-mono font-bold text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-              />
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-xs font-bold text-[#334155] dark:text-slate-300">
+                  Desconto {discountMode === 'percent' ? '(%)' : '(R$)'}
+                </label>
+                {allowDiscount && (
+                  <div className="inline-flex rounded border border-slate-300 dark:border-slate-700 overflow-hidden bg-slate-100 dark:bg-slate-800">
+                    {(['amount', 'percent'] as const).map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => setDiscountMode(mode)}
+                        className={`px-2 py-0.5 text-[11px] font-bold cursor-pointer ${
+                          discountMode === mode
+                            ? 'bg-[#071E2E] dark:bg-blue-600 text-white'
+                            : 'text-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        {mode === 'amount' ? 'R$' : '%'}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              {allowDiscount ? (
+                <>
+                  <input
+                    ref={discountInputRef}
+                    type="number"
+                    min={0}
+                    max={discountMode === 'percent' ? maxDiscountPercent : undefined}
+                    step="0.01"
+                    value={discount || ''}
+                    onChange={(e) => {
+                      const parsed = Number(e.target.value);
+                      setDiscount(Number.isFinite(parsed) && parsed >= 0 ? parsed : 0);
+                    }}
+                    placeholder={discountMode === 'percent' ? '0' : '0,00'}
+                    className="w-full px-3 py-2.5 text-sm font-mono font-bold text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  />
+                  {maxDiscountPercent < 100 && (
+                    <p
+                      className={`mt-1 text-[11px] font-semibold ${
+                        discountExceedsLimit
+                          ? 'text-amber-700 dark:text-amber-400'
+                          : 'text-slate-600 dark:text-slate-400'
+                      }`}
+                    >
+                      Limite da loja: até {maxDiscountPercent}% ({formatBRL(maxAllowedDiscountAmount)}).
+                      {discountExceedsLimit ? ` Aplicado: ${formatBRL(finalDiscount)}.` : ''}
+                    </p>
+                  )}
+                </>
+              ) : (
+                <div className="px-3 py-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 text-xs font-semibold text-slate-600 dark:text-slate-400">
+                  Desconto desativado nas configurações da loja.
+                </div>
+              )}
             </div>
 
-            {paymentMethod.toLowerCase().includes('dinheiro') && (
+            {usesCash && (
               <div>
                 <label className="block text-xs font-bold text-[#334155] dark:text-slate-300 mb-1">
-                  Valor Recebido (R$)
+                  Valor Recebido em Dinheiro (R$)
+                  {isMixedPayment && (
+                    <span className="ml-1 font-normal text-slate-600 dark:text-slate-400">
+                      (parte: {formatBRL(cashPortionDue)})
+                    </span>
+                  )}
                 </label>
                 <input
                   type="number"
@@ -2344,10 +2601,10 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
                   step="0.01"
                   value={receivedAmount}
                   onChange={(e) => setReceivedAmount(e.target.value)}
-                  placeholder={total.toFixed(2)}
+                  placeholder={cashPortionDue.toFixed(2)}
                   className="w-full px-3 py-2.5 text-sm font-mono font-bold text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
-                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                   {[20, 50, 100, 200].map((bill) => (
                     <button
                       key={bill}
@@ -2358,6 +2615,11 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
                       R$ {bill}
                     </button>
                   ))}
+                  {changeAmount > 0 && (
+                    <span className="ml-auto text-xs font-extrabold font-mono text-emerald-700 dark:text-emerald-400 tabular-nums">
+                      Troco: {formatBRL(changeAmount)}
+                    </span>
+                  )}
                 </div>
               </div>
             )}
@@ -2741,6 +3003,46 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
             </form>
           );
         })()}
+      </ModalDialog>
+
+      {/* Camera Barcode Scanner Modal */}
+      <ModalDialog
+        open={cameraOpen}
+        onClose={() => {
+          setCameraOpen(false);
+          requestAnimationFrame(() => searchInputRef.current?.focus());
+        }}
+        size="md"
+        icon={<Camera className="w-5 h-5 text-teal-600 dark:text-teal-400" />}
+        title="Leitor de Código de Barras por Câmera"
+        subtitle="Aponte a câmera para o código de barras do produto para adicionar ao cupom"
+        footer={
+          <button
+            type="button"
+            onClick={() => {
+              setCameraOpen(false);
+              requestAnimationFrame(() => searchInputRef.current?.focus());
+            }}
+            className="px-4 py-2 rounded-lg bg-[#071E2E] hover:bg-[#0B2D45] text-white text-xs sm:text-sm font-bold cursor-pointer"
+          >
+            Voltar para busca manual
+          </button>
+        }
+      >
+        <div className="space-y-3">
+          {cameraOpen && (
+            <BarcodeCameraScanner
+              onDetected={handleCameraDetected}
+              onClose={() => {
+                setCameraOpen(false);
+                requestAnimationFrame(() => searchInputRef.current?.focus());
+              }}
+            />
+          )}
+          <p className="text-xs text-slate-600 dark:text-slate-400">
+            Se o dispositivo não tiver câmera ou permissão liberada, feche esta janela e continue usando a busca manual ou leitor USB/Bluetooth.
+          </p>
+        </div>
       </ModalDialog>
     </>
   );

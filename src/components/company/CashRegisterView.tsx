@@ -17,6 +17,7 @@ import { ApiError, apiFetch, formatBRL, formatDateTime } from '../../lib/api';
 import { type CashClosingReport, downloadCashClosingPdf } from '../../lib/cashClosingPdf';
 import type { CashMovement, CashRegister, Company, CompanyUser } from '../../types/pos';
 import { CompanyReceiptLogo } from '../CompanyLogo';
+import { CardsSkeleton, TableSkeleton } from './TableSkeleton';
 import { ModalDialog } from '../ui/ModalDialog';
 import { CashOpenedCelebration } from './CashOpenedCelebration';
 import { OpenCashRegisterModal } from './OpenCashRegisterModal';
@@ -277,8 +278,13 @@ export const CashRegisterView: React.FC<CashRegisterViewProps> = ({ company, cur
 
   if (loading) {
     return (
-      <div className="p-8 text-sm font-semibold text-[#334155] dark:text-slate-300">
-        Carregando controle de caixa...
+      <div className="space-y-6">
+        <div className="space-y-2 animate-pulse">
+          <div className="h-7 w-56 rounded bg-slate-200 dark:bg-slate-700" />
+          <div className="h-4 w-96 max-w-full rounded bg-slate-200/70 dark:bg-slate-800" />
+        </div>
+        <CardsSkeleton count={4} columnsClass="grid-cols-1 sm:grid-cols-2 lg:grid-cols-4" />
+        <TableSkeleton rows={5} columns={5} />
       </div>
     );
   }

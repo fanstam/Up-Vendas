@@ -19,12 +19,12 @@ interface ModalDialogProps {
 }
 
 const SIZE_CLASSES: Record<ModalSize, string> = {
-  sm: 'w-full max-w-sm max-h-[92vh]',
-  md: 'w-full max-w-md max-h-[92vh]',
-  lg: 'w-full max-w-lg max-h-[92vh]',
-  xl: 'w-full max-w-xl max-h-[92vh]',
-  '2xl': 'w-full max-w-2xl max-h-[92vh]',
-  '5xl': 'w-[95vw] max-w-5xl max-h-[90vh]',
+  sm: 'w-full max-w-sm max-h-[92dvh]',
+  md: 'w-full max-w-md max-h-[92dvh]',
+  lg: 'w-full max-w-lg max-h-[92dvh]',
+  xl: 'w-full max-w-xl max-h-[92dvh]',
+  '2xl': 'w-full max-w-2xl max-h-[92dvh]',
+  '5xl': 'w-[95vw] max-w-5xl max-h-[90dvh]',
 };
 
 export const ModalDialog: React.FC<ModalDialogProps> = ({
@@ -74,7 +74,7 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      className={`fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-[2px] animate-modal-backdrop ${backdropPrintCls}`}
+      className={`fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/60 backdrop-blur-[2px] animate-modal-backdrop ${backdropPrintCls}`}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget && closeOnBackdrop && !disableClose && onClose) {
           onClose();
@@ -82,7 +82,7 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
       }}
     >
       <div
-        className={`${SIZE_CLASSES[size]} flex flex-col rounded-xl border border-slate-300/80 dark:border-slate-700/80 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-2xl animate-modal-panel ${panelPrintCls}`}
+        className={`${SIZE_CLASSES[size]} flex flex-col overflow-hidden rounded-xl border border-slate-300/80 dark:border-slate-700/80 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-2xl animate-modal-panel ${panelPrintCls}`}
       >
         {(title || onClose) && (
           <div
