@@ -38,6 +38,11 @@ export const companyRouter = Router();
 
 const VALID_SEGMENTS = new Set<BusinessSegment>(Object.keys(SEGMENT_LABELS) as BusinessSegment[]);
 
+const BRL_FORMATTER = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+function formatBRLServer(value: number): string {
+  return BRL_FORMATTER.format(Number(value || 0));
+}
+
 interface ScopedRequest extends AuthenticatedRequest {
   company?: Company;
   companyUser?: CompanyUser;
@@ -1553,7 +1558,7 @@ companyRouter.post(
       req.companyUser!.name,
       req.companyUser!.role,
       'Abertura de Caixa',
-      `Caixa aberto com fundo de R$ ${opening_amount.toFixed(2)}.`
+      `Caixa aberto com fundo de ${formatBRLServer(opening_amount)}.`
     );
 
     const [register, movements] = await Promise.all([
@@ -1632,7 +1637,7 @@ companyRouter.post(
       req.companyUser!.name,
       req.companyUser!.role,
       type === 'supply' ? 'Suprimento de Caixa' : 'Sangria de Caixa',
-      `${type === 'supply' ? '+' : '-'} R$ ${amount.toFixed(2)} · ${description || 'Sem observação'}`
+      `${type === 'supply' ? '+' : '-'} ${formatBRLServer(amount)} · ${description || 'Sem observação'}`
     );
 
     const [register, movements] = await Promise.all([
@@ -1719,7 +1724,7 @@ companyRouter.post(
         req.companyUser!.id,
         req.companyUser!.name,
         closing_amount,
-        `Fechamento de caixa · Gaveta R$ ${closing_amount.toFixed(2)} | Total conferido R$ ${totalCounted.toFixed(2)}`,
+        `Fechamento de caixa · Gaveta ${formatBRLServer(closing_amount)} | Total conferido ${formatBRLServer(totalCounted)}`,
         now
       );
     });
@@ -1729,7 +1734,7 @@ companyRouter.post(
       req.companyUser!.name,
       req.companyUser!.role,
       'Fechamento de Caixa',
-      `Caixa fechado. Gaveta esperada R$ ${expCash.toFixed(2)} / Informada R$ ${closing_amount.toFixed(2)}. Diferença geral R$ ${breakdown.total_diff.toFixed(2)}.`
+      `Caixa fechado. Gaveta esperada ${formatBRLServer(expCash)} / Informada ${formatBRLServer(closing_amount)}. Diferença geral ${formatBRLServer(breakdown.total_diff)}.`
     );
 
     const [register, movements, salesStats] = await Promise.all([

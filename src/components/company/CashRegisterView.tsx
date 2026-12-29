@@ -4,6 +4,7 @@ import {
   ArrowUpRight,
   Banknote,
   CheckCircle2,
+  Download,
   Eye,
   EyeOff,
   FileDown,
@@ -13,8 +14,12 @@ import {
   Unlock,
 } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError, apiFetch, formatBRL, formatDateTime } from '../../lib/api';
-import { type CashClosingReport, downloadCashClosingPdf } from '../../lib/cashClosingPdf';
+import { ApiError, apiFetch, formatBRL, formatDateTime, formatPhoneBR, normalizeInlineBRL } from '../../lib/api';
+import {
+  type CashClosingReport,
+  downloadCashClosingPdf,
+  downloadCashMovementsCsv,
+} from '../../lib/cashClosingPdf';
 import type { CashMovement, CashRegister, Company, CompanyUser } from '../../types/pos';
 import { CompanyReceiptLogo } from '../CompanyLogo';
 import { CardsSkeleton, TableSkeleton } from './TableSkeleton';
@@ -87,6 +92,7 @@ export const CashRegisterView: React.FC<CashRegisterViewProps> = ({ company, cur
   const [closingReport, setClosingReport] = useState<CashClosingReport | null>(null);
   const [closingJustCompleted, setClosingJustCompleted] = useState(false);
   const [loadingReportId, setLoadingReportId] = useState<string | null>(null);
+  const [exportingCsvId, setExportingCsvId] = useState<string | null>(null);
 
   const isStrictBlindOperator = currentUser?.role === 'cashier';
 
@@ -276,6 +282,24 @@ export const CashRegisterView: React.FC<CashRegisterViewProps> = ({ company, cur
     }
   }
 
+  async function handleExportHistoryCsv(registerId: string) {
+    setExportingCsvId(registerId);
+    setError('');
+    try {
+      const report = await apiFetch<CashClosingReport>(`/api/company/cash-register/${registerId}/report`);
+      const list = Array.isArray(report.movements) ? report.movements : [];
+      if (list.length === 0) {
+        setError('Nenhum lançamento encontrado para este turno.');
+        return;
+      }
+      downloadCashMovementsCsv(company, report.register, list);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Erro ao exportar lançamentos.');
+    } finally {
+      setExportingCsvId(null);
+    }
+  }
+
   if (loading) {
     return (
       <div className="space-y-6">
@@ -460,14 +484,28 @@ export const CashRegisterView: React.FC<CashRegisterViewProps> = ({ company, cur
 
             {/* Shift Movements */}
             <div className="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
-              <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800/60 font-display text-sm sm:text-base font-extrabold text-slate-900 dark:text-slate-100">
-                Lançamentos do Caixa Atual
+              <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800/60 flex flex-wrap items-center justify-between gap-2">
+                <div className="font-display text-sm sm:text-base font-extrabold text-slate-900 dark:text-slate-100">
+                  Lançamentos do Caixa Atual
+                </div>
+                {movements.length > 0 && register && (
+                  <button
+                    type="button"
+                    onClick={() => downloadCashMovementsCsv(company, register, movements)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-900 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Exportar lançamentos (CSV)</span>
+                  </button>
+                )}
               </div>
               <div className="divide-y divide-slate-200 dark:divide-slate-700/80 text-xs sm:text-sm">
                 {movements.map((m) => (
                   <div key={m.id} className="px-5 py-3 flex items-center justify-between gap-4 hover:bg-slate-50 dark:hover:bg-slate-800/30">
                     <div>
-                      <div className="font-bold text-slate-900 dark:text-slate-100">{m.description}</div>
+                      <div className="font-bold text-slate-900 dark:text-slate-100">
+                        {normalizeInlineBRL(m.description)}
+                      </div>
                       <div className="text-xs font-medium text-slate-700 dark:text-slate-300">
                         {m.user_name} · {formatDateTime(m.created_at)}
                       </div>
@@ -547,15 +585,27 @@ export const CashRegisterView: React.FC<CashRegisterViewProps> = ({ company, cur
                         </td>
                         <td className="py-3 px-5 text-right">
                           {h.status === 'closed' ? (
-                            <button
-                              type="button"
-                              disabled={loadingReportId === h.id}
-                              onClick={() => handleOpenHistoryReport(h.id)}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50"
-                            >
-                              <Printer className="w-3.5 h-3.5" />
-                              <span>{loadingReportId === h.id ? 'Abrindo...' : 'Imprimir / PDF'}</span>
-                            </button>
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                disabled={exportingCsvId === h.id}
+                                onClick={() => handleExportHistoryCsv(h.id)}
+                                title="Exportar lançamentos (CSV)"
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50"
+                              >
+                                <Download className="w-3.5 h-3.5" />
+                                <span>{exportingCsvId === h.id ? '...' : 'CSV'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={loadingReportId === h.id}
+                                onClick={() => handleOpenHistoryReport(h.id)}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50"
+                              >
+                                <Printer className="w-3.5 h-3.5" />
+                                <span>{loadingReportId === h.id ? 'Abrindo...' : 'Imprimir / PDF'}</span>
+                              </button>
+                            </div>
                           ) : (
                             <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Em aberto</span>
                           )}
@@ -1146,10 +1196,22 @@ export const CashRegisterView: React.FC<CashRegisterViewProps> = ({ company, cur
         footer={
           closingReport ? (
             <>
+              {closingReport.movements.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadCashMovementsCsv(company, closingReport.register, closingReport.movements)
+                  }
+                  className="no-print inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Exportar lançamentos (CSV)</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className="no-print inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <Printer className="w-4 h-4" />
                 <span>Imprimir</span>
@@ -1158,7 +1220,7 @@ export const CashRegisterView: React.FC<CashRegisterViewProps> = ({ company, cur
                 type="button"
                 onClick={() => downloadCashClosingPdf(company, closingReport)}
                 style={{ backgroundColor: company.theme_color }}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-white text-xs sm:text-sm font-bold hover:opacity-90 cursor-pointer"
+                className="no-print inline-flex items-center gap-2 px-4 py-2 rounded-lg text-white text-xs sm:text-sm font-bold hover:opacity-90 cursor-pointer"
               >
                 <FileDown className="w-4 h-4" />
                 <span>Salvar em PDF</span>
@@ -1166,7 +1228,7 @@ export const CashRegisterView: React.FC<CashRegisterViewProps> = ({ company, cur
               <button
                 type="button"
                 onClick={() => setClosingReport(null)}
-                className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className="no-print px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 Fechar
               </button>
@@ -1250,17 +1312,20 @@ export const CashRegisterView: React.FC<CashRegisterViewProps> = ({ company, cur
               <div className="text-center border-b border-dashed border-slate-300 dark:border-slate-700 pb-3">
                 <CompanyReceiptLogo logoUrl={company.logo_url} tradeName={company.trade_name} />
                 <div className="font-bold text-sm">{company.trade_name}</div>
-                {company.document && <div>CNPJ/CPF: {company.document}</div>}
-                {company.address && <div>{company.address}</div>}
-                <div className="mt-1.5 font-bold">COMPROVANTE DE FECHAMENTO DE CAIXA</div>
+                {company.phone && <div>Tel: {formatPhoneBR(company.phone)}</div>}
+                <div className="mt-1.5 font-bold">Comprovante de Fechamento de Caixa</div>
                 <div className="mt-0.5 text-xs text-[#334155] dark:text-slate-400 print:text-slate-700">
-                  Operador: {closingReport.register.user_name}
+                  Operador: {closingReport.register.user_name} · Status:{' '}
+                  {closingReport.register.status === 'closed' ? 'Fechado' : 'Aberto'}
                 </div>
                 <div className="text-xs text-[#334155] dark:text-slate-400 print:text-slate-700">
                   Abertura: {formatDateTime(closingReport.register.opened_at)}
                 </div>
                 <div className="text-xs text-[#334155] dark:text-slate-400 print:text-slate-700">
                   Fechamento: {formatDateTime(closingReport.register.closed_at)}
+                </div>
+                <div className="text-xs text-[#334155] dark:text-slate-400 print:text-slate-700">
+                  Emissão: {formatDateTime(new Date().toISOString())}
                 </div>
                 {closingReport.register.closing_breakdown?.blind_count && (
                   <div className="text-xs font-bold text-[#0F172A] dark:text-slate-200 print:text-black">
@@ -1270,6 +1335,9 @@ export const CashRegisterView: React.FC<CashRegisterViewProps> = ({ company, cur
               </div>
 
               <div className="space-y-1.5 border-b border-dashed border-slate-300 dark:border-slate-700 pb-3">
+                <div className="font-bold text-xs uppercase tracking-wide pb-0.5">
+                  Resumo Financeiro do Turno
+                </div>
                 <div className="flex justify-between">
                   <span>Fundo de Troco (Abertura):</span>
                   <span className="tabular-nums">{formatBRL(closingReport.register.opening_amount)}</span>
@@ -1283,11 +1351,11 @@ export const CashRegisterView: React.FC<CashRegisterViewProps> = ({ company, cur
                   <span className="tabular-nums">{formatBRL(closingReport.register.total_sales_pix)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span>Vendas em Débito:</span>
+                  <span>Vendas em Cartão de Débito:</span>
                   <span className="tabular-nums">{formatBRL(closingReport.register.total_sales_debit ?? 0)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span>Vendas em Crédito:</span>
+                  <span>Vendas em Cartão de Crédito:</span>
                   <span className="tabular-nums">
                     {formatBRL(
                       closingReport.register.total_sales_credit ?? closingReport.register.total_sales_card ?? 0
@@ -1309,9 +1377,9 @@ export const CashRegisterView: React.FC<CashRegisterViewProps> = ({ company, cur
                   <span className="tabular-nums">- {formatBRL(closingReport.register.total_bleeds)}</span>
                 </div>
                 {closingReport.salesSummary && (
-                  <div className="flex justify-between pt-1 border-t border-dotted border-slate-300 dark:border-slate-700">
-                    <span>Total de Vendas ({closingReport.salesSummary.count}):</span>
-                    <span className="tabular-nums font-bold">
+                  <div className="flex justify-between pt-1 border-t border-dotted border-slate-300 dark:border-slate-700 font-bold">
+                    <span>Total de Vendas ({closingReport.salesSummary.count} concluídas):</span>
+                    <span className="tabular-nums">
                       {formatBRL(closingReport.salesSummary.total_amount)}
                     </span>
                   </div>
@@ -1327,8 +1395,8 @@ export const CashRegisterView: React.FC<CashRegisterViewProps> = ({ company, cur
                     [
                       ['Dinheiro (Gaveta)', closingReport.register.closing_breakdown.cash],
                       ['PIX', closingReport.register.closing_breakdown.pix],
-                      ['Cartão Débito', closingReport.register.closing_breakdown.debit],
-                      ['Cartão Crédito', closingReport.register.closing_breakdown.credit],
+                      ['Cartão de Débito', closingReport.register.closing_breakdown.debit],
+                      ['Cartão de Crédito', closingReport.register.closing_breakdown.credit],
                     ] as const
                   ).map(([label, item]) => {
                     const badge = formatDiffBadge(item.diff);
@@ -1346,7 +1414,7 @@ export const CashRegisterView: React.FC<CashRegisterViewProps> = ({ company, cur
                     );
                   })}
                   <div className="pt-1.5 flex justify-between font-bold text-sm">
-                    <span>TOTAL CONFERIDO:</span>
+                    <span>TOTAL GERAL CONFERIDO:</span>
                     <span className="tabular-nums">
                       {formatBRL(closingReport.register.closing_breakdown.total_counted)}
                     </span>
@@ -1390,33 +1458,18 @@ export const CashRegisterView: React.FC<CashRegisterViewProps> = ({ company, cur
 
               {closingReport.register.notes && (
                 <div className="border-b border-dashed border-slate-300 dark:border-slate-700 pb-2 text-xs">
-                  <span className="font-bold">Obs.:</span> {closingReport.register.notes}
+                  <span className="font-bold">Observações:</span> {closingReport.register.notes}
                 </div>
               )}
 
-              {closingReport.movements.length > 0 && (
-                <div className="space-y-1 border-b border-dashed border-slate-300 dark:border-slate-700 pb-3">
-                  <div className="font-bold text-xs uppercase tracking-wide text-[#334155] dark:text-slate-400 print:text-slate-700">
-                    Lançamentos do Turno
-                  </div>
-                  {closingReport.movements.map((m) => (
-                    <div key={m.id} className="flex justify-between gap-2 text-xs">
-                      <span className="truncate">
-                        {formatDateTime(m.created_at).slice(11, 17)} · {m.description}
-                      </span>
-                      <span className="shrink-0 tabular-nums">
-                        {m.type === 'bleed' ? '-' : m.type === 'supply' ? '+' : ''} {formatBRL(m.amount)}
-                      </span>
-                    </div>
-                  ))}
+              <div className="pt-4 text-center text-xs text-[#334155] dark:text-slate-400 print:text-slate-700 space-y-5">
+                <div className="pt-2 border-t border-slate-400 w-56 mx-auto">
+                  Operador ({closingReport.register.user_name})
                 </div>
-              )}
-
-              <div className="pt-4 text-center text-xs text-[#334155] dark:text-slate-400 print:text-slate-700 space-y-2">
-                <div className="pt-4 border-t border-slate-400 w-56 mx-auto">
-                  Assinatura ({closingReport.register.user_name})
+                <div className="pt-2 border-t border-slate-400 w-56 mx-auto">
+                  Conferência / Gerência
                 </div>
-                {company.receipt_footer && <div>{company.receipt_footer}</div>}
+                {company.receipt_footer && <div className="pt-1">{company.receipt_footer}</div>}
               </div>
             </div>
           </div>

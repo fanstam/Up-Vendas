@@ -1,6 +1,6 @@
 import { jsPDF } from 'jspdf';
 import type { CashMovement, CashRegister, Company } from '../types/pos';
-import { formatBRL, formatDateTime } from './api';
+import { formatBRL, formatDateTime, formatPhoneBR, normalizeInlineBRL } from './api';
 
 export interface CashClosingReport {
   register: CashRegister;
@@ -26,20 +26,63 @@ function formatPdfDiff(diff: number): string {
   return rounded > 0 ? `Sobra (+ ${formatBRL(rounded)})` : `Quebra (- ${formatBRL(Math.abs(rounded))})`;
 }
 
+function sanitizeCompanySlug(name: string | null | undefined): string {
+  return (name || 'caixa')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/(^-|-$)/g, '') || 'caixa';
+}
+
+function escapeCsvCell(value: string | number | null | undefined): string {
+  let str = String(value ?? '');
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
+  return `"${str.replace(/"/g, '""')}"`;
+}
+
+export function downloadCashMovementsCsv(
+  company: Company,
+  register: CashRegister,
+  movements: CashMovement[]
+): void {
+  const header = ['Data/Hora', 'Tipo', 'Operador', 'Descrição', 'Valor'].map(escapeCsvCell).join(';');
+  const rows = movements.map((mov) => {
+    const typeLabel = MOVEMENT_TYPE_LABELS[mov.type] || mov.type;
+    const valPrefix = mov.type === 'bleed' ? '- ' : mov.type === 'supply' ? '+ ' : '';
+    return [
+      formatDateTime(mov.created_at),
+      typeLabel,
+      mov.user_name || '',
+      normalizeInlineBRL(mov.description || '-'),
+      `${valPrefix}${formatBRL(mov.amount)}`,
+    ]
+      .map(escapeCsvCell)
+      .join(';');
+  });
+
+  const csvContent = `\uFEFF${[header, ...rows].join('\r\n')}`;
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  const datePart = (register.closed_at || register.opened_at || new Date().toISOString()).slice(0, 10);
+  link.href = url;
+  link.download = `lancamentos-caixa-${sanitizeCompanySlug(company.trade_name)}-${datePart}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
 export function downloadCashClosingPdf(company: Company, report: CashClosingReport): void {
-  const { register, movements, salesSummary } = report;
+  const { register, salesSummary } = report;
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
   const margin = 16;
   const contentWidth = pageWidth - margin * 2;
   let y = 18;
-
-  const ensureSpace = (needed: number) => {
-    if (y + needed > 278) {
-      doc.addPage();
-      y = 18;
-    }
-  };
 
   // Header
   let headerTextX = margin;
@@ -64,9 +107,10 @@ export function downloadCashClosingPdf(company: Company, report: CashClosingRepo
   doc.setFontSize(9);
   doc.setTextColor(71, 85, 105);
   y += 5;
+  const formattedPhone = formatPhoneBR(company.phone);
   const companyMeta = [
     company.document ? `CNPJ/CPF: ${company.document}` : '',
-    company.phone ? `Tel: ${company.phone}` : '',
+    formattedPhone ? `Tel: ${formattedPhone}` : '',
     company.address || '',
   ]
     .filter(Boolean)
@@ -89,7 +133,7 @@ export function downloadCashClosingPdf(company: Company, report: CashClosingRepo
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(12);
   doc.setTextColor(15, 23, 42);
-  doc.text('COMPROVANTE DE FECHAMENTO DE CAIXA', margin, y);
+  doc.text('Comprovante de Fechamento de Caixa', margin, y);
   y += 6;
 
   doc.setFont('helvetica', 'normal');
@@ -107,9 +151,9 @@ export function downloadCashClosingPdf(company: Company, report: CashClosingRepo
   y += 4.5;
   doc.text(`Emitido em: ${formatDateTime(new Date().toISOString())}`, margin, y);
   if (register.closing_breakdown?.blind_count) {
-    doc.text('Modo: Conferencia Cega', pageWidth - margin, y, { align: 'right' });
+    doc.text('Modo: Conferência Cega', pageWidth - margin, y, { align: 'right' });
   }
-  y += 7;
+  y += 8;
 
   const closingVal = register.closing_amount ?? register.expected_amount;
   const diff = Number((closingVal - register.expected_amount).toFixed(2));
@@ -121,12 +165,12 @@ export function downloadCashClosingPdf(company: Company, report: CashClosingRepo
     ['Fundo de Troco (Abertura)', formatBRL(register.opening_amount)],
     ['Vendas em Dinheiro', formatBRL(register.total_sales_cash)],
     ['Vendas em PIX', formatBRL(register.total_sales_pix)],
-    ['Vendas em Cartao de Debito', formatBRL(debitTotal)],
-    ['Vendas em Cartao de Credito', formatBRL(creditTotal)],
+    ['Vendas em Cartão de Débito', formatBRL(debitTotal)],
+    ['Vendas em Cartão de Crédito', formatBRL(creditTotal)],
   ];
 
   if (crediarioTotal > 0) {
-    summaryRows.push(['Vendas Crediario / Fiado (A prazo)', formatBRL(crediarioTotal)]);
+    summaryRows.push(['Vendas Crediário / Fiado (A prazo)', formatBRL(crediarioTotal)]);
   }
 
   summaryRows.push(['Suprimentos (+)', `+ ${formatBRL(register.total_supplies)}`]);
@@ -134,15 +178,16 @@ export function downloadCashClosingPdf(company: Company, report: CashClosingRepo
 
   if (salesSummary) {
     summaryRows.push([
-      `Total de Vendas no Turno (${salesSummary.count} concluidas)`,
+      `Total de Vendas no Turno (${salesSummary.count} concluídas)`,
       formatBRL(salesSummary.total_amount),
+      true,
     ]);
   }
 
   if (!register.closing_breakdown) {
     summaryRows.push(['Saldo Esperado na Gaveta (Dinheiro)', formatBRL(register.expected_amount), true]);
     summaryRows.push(['Valor Conferido no Fechamento', formatBRL(closingVal), true]);
-    summaryRows.push(['Diferenca / Conferencia', formatPdfDiff(diff), true]);
+    summaryRows.push(['Diferença / Conferência', formatPdfDiff(diff), true]);
   }
 
   doc.setFont('helvetica', 'bold');
@@ -152,7 +197,6 @@ export function downloadCashClosingPdf(company: Company, report: CashClosingRepo
   y += 5;
 
   for (const [label, value, bold] of summaryRows) {
-    ensureSpace(7);
     doc.setDrawColor(226, 232, 240);
     doc.line(margin, y + 4.5, pageWidth - margin, y + 4.5);
 
@@ -166,12 +210,11 @@ export function downloadCashClosingPdf(company: Company, report: CashClosingRepo
 
   if (register.closing_breakdown) {
     const bd = register.closing_breakdown;
-    y += 5;
-    ensureSpace(34);
+    y += 6;
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10);
     doc.setTextColor(15, 23, 42);
-    doc.text('Conferencia por Forma de Pagamento', margin, y);
+    doc.text('Conferência por Forma de Pagamento', margin, y);
     y += 5;
 
     doc.setFontSize(8.5);
@@ -179,7 +222,7 @@ export function downloadCashClosingPdf(company: Company, report: CashClosingRepo
     doc.text('Forma', margin, y);
     doc.text('Esperado', margin + 64, y, { align: 'right' });
     doc.text('Conferido', margin + 105, y, { align: 'right' });
-    doc.text('Diferenca', pageWidth - margin, y, { align: 'right' });
+    doc.text('Diferença', pageWidth - margin, y, { align: 'right' });
     y += 2;
     doc.setDrawColor(203, 213, 225);
     doc.line(margin, y, pageWidth - margin, y);
@@ -188,8 +231,8 @@ export function downloadCashClosingPdf(company: Company, report: CashClosingRepo
     const methodRows: Array<[string, { expected: number; counted: number; diff: number }, boolean?]> = [
       ['Dinheiro (Gaveta)', bd.cash],
       ['PIX', bd.pix],
-      ['Cartao Debito', bd.debit],
-      ['Cartao Credito', bd.credit],
+      ['Cartão de Débito', bd.debit],
+      ['Cartão de Crédito', bd.credit],
       [
         'TOTAL GERAL',
         { expected: bd.total_expected, counted: bd.total_counted, diff: bd.total_diff },
@@ -198,7 +241,6 @@ export function downloadCashClosingPdf(company: Company, report: CashClosingRepo
     ];
 
     for (const [label, item, bold] of methodRows) {
-      ensureSpace(7);
       doc.setFont('helvetica', bold ? 'bold' : 'normal');
       doc.setFontSize(9);
       doc.setTextColor(bold ? 15 : 51, bold ? 23 : 65, bold ? 42 : 85);
@@ -213,12 +255,11 @@ export function downloadCashClosingPdf(company: Company, report: CashClosingRepo
   }
 
   if (register.notes) {
-    y += 4;
-    ensureSpace(14);
+    y += 5;
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9.5);
     doc.setTextColor(15, 23, 42);
-    doc.text('Observacoes:', margin, y);
+    doc.text('Observações:', margin, y);
     y += 4.5;
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9);
@@ -228,53 +269,8 @@ export function downloadCashClosingPdf(company: Company, report: CashClosingRepo
     y += notesLines.length * 4.2 + 2;
   }
 
-  // Movements list
-  if (movements.length > 0) {
-    y += 6;
-    ensureSpace(16);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10);
-    doc.setTextColor(15, 23, 42);
-    doc.text('Lancamentos do Turno', margin, y);
-    y += 5;
-
-    doc.setFontSize(8.5);
-    doc.setTextColor(100, 116, 139);
-    doc.text('Data/Hora', margin, y);
-    doc.text('Tipo', margin + 36, y);
-    doc.text('Descricao', margin + 64, y);
-    doc.text('Valor', pageWidth - margin, y, { align: 'right' });
-    y += 2;
-    doc.setDrawColor(203, 213, 225);
-    doc.line(margin, y, pageWidth - margin, y);
-    y += 4.5;
-
-    for (const mov of movements) {
-      ensureSpace(8);
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8.5);
-      doc.setTextColor(51, 65, 85);
-
-      const dateStr = formatDateTime(mov.created_at);
-      const typeLabel = MOVEMENT_TYPE_LABELS[mov.type] || mov.type;
-      const descLines = doc.splitTextToSize(mov.description || '-', contentWidth - 95);
-      const rowHeight = Math.max(5.5, descLines.length * 4);
-
-      doc.text(dateStr, margin, y);
-      doc.text(typeLabel, margin + 36, y);
-      doc.text(descLines, margin + 64, y);
-      const valPrefix = mov.type === 'bleed' ? '- ' : mov.type === 'supply' ? '+ ' : '';
-      doc.text(`${valPrefix}${formatBRL(mov.amount)}`, pageWidth - margin, y, { align: 'right' });
-
-      y += rowHeight;
-      doc.setDrawColor(241, 245, 249);
-      doc.line(margin, y - 1.5, pageWidth - margin, y - 1.5);
-    }
-  }
-
   // Signature & Footer
-  y += 14;
-  ensureSpace(24);
+  y += 18;
   doc.setDrawColor(148, 163, 184);
   doc.line(margin, y, margin + 75, y);
   doc.line(pageWidth - margin - 75, y, pageWidth - margin, y);
@@ -283,22 +279,16 @@ export function downloadCashClosingPdf(company: Company, report: CashClosingRepo
   doc.setFontSize(8.5);
   doc.setTextColor(71, 85, 105);
   doc.text(`Operador (${register.user_name})`, margin, y);
-  doc.text('Conferencia / Gerencia', pageWidth - margin, y, { align: 'right' });
+  doc.text('Conferência / Gerência', pageWidth - margin, y, { align: 'right' });
 
   if (company.receipt_footer) {
     y += 10;
-    ensureSpace(8);
     doc.setFontSize(8);
     doc.setTextColor(100, 116, 139);
-    doc.text(company.receipt_footer, pageWidth / 2, y, { align: 'center' });
+    const footerLines = doc.splitTextToSize(company.receipt_footer, contentWidth);
+    doc.text(footerLines, pageWidth / 2, y, { align: 'center' });
   }
 
   const datePart = (register.closed_at || register.opened_at || new Date().toISOString()).slice(0, 10);
-  const safeCompany = (company.trade_name || 'caixa')
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/(^-|-$)/g, '');
-  doc.save(`fechamento-caixa-${safeCompany}-${datePart}.pdf`);
+  doc.save(`fechamento-caixa-${sanitizeCompanySlug(company.trade_name)}-${datePart}.pdf`);
 }

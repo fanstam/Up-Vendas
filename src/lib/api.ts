@@ -196,6 +196,30 @@ export function formatBRL(value: number | null | undefined): string {
   });
 }
 
+export function formatPhoneBR(phone: string | null | undefined): string {
+  const raw = (phone || '').trim();
+  if (!raw) return '';
+  let digits = raw.replace(/\D/g, '');
+  if ((digits.length === 12 || digits.length === 13) && digits.startsWith('55')) {
+    digits = digits.slice(2);
+  }
+  if (digits.length === 11) {
+    return `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7)}`;
+  }
+  if (digits.length === 10) {
+    return `(${digits.slice(0, 2)}) ${digits.slice(2, 6)}-${digits.slice(6)}`;
+  }
+  return raw;
+}
+
+export function normalizeInlineBRL(text: string | null | undefined): string {
+  if (!text) return '';
+  return text.replace(/R\$\s*(\d+)\.(\d{2})(?!\d)/g, (_match, intPart: string, decPart: string) => {
+    const parsed = Number(`${intPart}.${decPart}`);
+    return Number.isFinite(parsed) ? formatBRL(parsed) : _match;
+  });
+}
+
 export function formatDateTime(iso: string | null | undefined): string {
   if (!iso) return '—';
   const d = new Date(iso);
