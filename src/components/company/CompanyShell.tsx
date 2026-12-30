@@ -1027,7 +1027,7 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
                 onOpenUpgrade={openUpgradeModal}
               />
             )}
-            {effectiveTab === 'inventory' && <InventoryView company={company} />}
+            {effectiveTab === 'inventory' && <InventoryView company={company} onNavigate={setActiveTab} />}
             {effectiveTab === 'cash_register' && (
               <CashRegisterView
                 key={`${company.id}-${cashRegisterVersion}`}
@@ -1037,7 +1037,7 @@ export const CompanyShell: React.FC<CompanyShellProps> = ({
             )}
             {effectiveTab === 'customers' && <CustomersSuppliersView company={company} mode="customers" />}
             {effectiveTab === 'suppliers' && <CustomersSuppliersView company={company} mode="suppliers" />}
-            {effectiveTab === 'reports' && <ReportsSalesView company={company} />}
+            {effectiveTab === 'reports' && <ReportsSalesView company={company} onNavigate={setActiveTab} />}
             {effectiveTab === 'employees' && (
               <EmployeesView
                 company={company}

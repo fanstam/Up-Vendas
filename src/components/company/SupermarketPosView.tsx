@@ -1471,7 +1471,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Buscar por nome, código ou código de barras"
-                className="w-full h-12 sm:h-14 pl-12 pr-14 rounded-xl border-2 border-[#0B4A60]/35 dark:border-cyan-500/40 bg-white dark:bg-slate-900 text-base sm:text-lg font-bold text-slate-900 dark:text-white placeholder:font-medium placeholder:text-slate-600 dark:placeholder:text-slate-400 shadow-xs focus:outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/30"
+                className="w-full h-12 sm:h-14 pl-11 sm:pl-12 pr-3 sm:pr-14 rounded-xl border-2 border-[#0B4A60]/35 dark:border-cyan-500/40 bg-white dark:bg-slate-900 text-sm sm:text-lg font-bold text-slate-900 dark:text-white placeholder:font-medium placeholder:text-slate-600 dark:placeholder:text-slate-400 shadow-xs focus:outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/30"
               />
               <kbd className="hidden sm:inline-block absolute right-3.5 top-1/2 -translate-y-1/2 px-2 py-0.5 rounded border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 font-mono text-xs font-bold text-[#334155] dark:text-slate-300 pointer-events-none">
                 F2
@@ -1485,14 +1485,14 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
               }}
               title="Ler código de barras com a câmera"
               aria-label="Ler código de barras com a câmera"
-              className="h-12 sm:h-14 px-3.5 sm:px-5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-extrabold text-sm sm:text-base inline-flex items-center gap-2 shadow-xs cursor-pointer transition-colors whitespace-nowrap shrink-0"
+              className="h-12 sm:h-14 px-3 sm:px-5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-extrabold text-sm sm:text-base inline-flex items-center gap-2 shadow-xs cursor-pointer transition-colors whitespace-nowrap shrink-0"
             >
               <Camera className="w-5 h-5" />
               <span className="hidden md:inline">Câmera</span>
             </button>
             <button
               type="submit"
-              className="h-12 sm:h-14 px-4 sm:px-7 rounded-xl bg-[#0B4A60] hover:bg-[#0D5C76] text-white font-extrabold text-sm sm:text-base inline-flex items-center gap-2 shadow-xs cursor-pointer transition-colors whitespace-nowrap shrink-0"
+              className="h-12 sm:h-14 px-3.5 sm:px-7 rounded-xl bg-[#0B4A60] hover:bg-[#0D5C76] text-white font-extrabold text-sm sm:text-base inline-flex items-center gap-2 shadow-xs cursor-pointer transition-colors whitespace-nowrap shrink-0"
             >
               <Search className="w-5 h-5" />
               <span className="hidden sm:inline">Buscar</span>
@@ -1503,7 +1503,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
         {/* 2b. Discoverable Payment Methods & Discount Strip (visible even with empty cart) */}
         <div className="shrink-0 px-3 sm:px-5 pb-2">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 px-3 py-2 rounded-xl border border-slate-300/90 dark:border-slate-800 bg-white/95 dark:bg-slate-900 shadow-xs">
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 md:pb-0">
+            <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-slate-400 whitespace-nowrap mr-1">
                 Pagamento:
               </span>
@@ -2044,28 +2044,108 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
         </div>
 
         {/* 4. Fixed Bottom Checkout Bar */}
-        <div className="shrink-0 sticky bottom-0 z-20 px-3 sm:px-5 py-2.5 bg-[#0A2233] border-t-2 border-cyan-400/25 shadow-[0_-4px_20px_-6px_rgba(0,0,0,0.35)]">
-          <div className="flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-2.5">
+        <div className="shrink-0 sticky bottom-0 z-20 px-2.5 sm:px-5 py-2 sm:py-2.5 bg-[#0A2233] border-t-2 border-cyan-400/25 shadow-[0_-4px_20px_-6px_rgba(0,0,0,0.35)]">
+          {/* Compact bar for narrow screens (< xl) */}
+          <div className="xl:hidden flex flex-col gap-1.5">
+            <div className="flex items-stretch gap-2">
+              <div className="flex-1 min-w-0 px-3 py-1.5 rounded-xl bg-white text-[#0F172A] border-2 border-emerald-500 flex flex-col justify-center shadow-sm">
+                <div className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-emerald-800 leading-tight">
+                  <span>Total</span>
+                  {finalDiscount > 0 && (
+                    <span className="font-mono text-amber-700 truncate">(-{formatBRL(finalDiscount)})</span>
+                  )}
+                </div>
+                <div className="font-mono text-xl sm:text-2xl font-extrabold text-[#071E2E] tabular-nums leading-tight truncate">
+                  {formatBRL(total)}
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={cart.length === 0 || submitting}
+                onClick={openCheckoutModal}
+                className="shrink-0 min-h-[48px] px-4 sm:px-6 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-emerald-800/50 disabled:text-white/60 text-white font-extrabold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 shadow-sm transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>Finalizar Venda</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-5 gap-1.5">
+              <button
+                type="button"
+                disabled={cart.length === 0}
+                onClick={() => setCancelConfirmOpen(true)}
+                className="min-h-[42px] px-1.5 py-1 rounded-lg bg-red-600 hover:bg-red-500 disabled:bg-red-900/40 disabled:text-white/50 text-white font-bold text-[10px] sm:text-xs flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer"
+              >
+                <XCircle className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate max-w-full">Cancelar</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={cart.length === 0}
+                onClick={handleDeleteSelectedItem}
+                className="min-h-[42px] px-1.5 py-1 rounded-lg bg-slate-600 hover:bg-slate-500 disabled:bg-slate-800/70 disabled:text-white/40 text-white font-bold text-[10px] sm:text-xs flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate max-w-full">Excluir</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setPriceCheckQuery('');
+                  setPriceCheckOpen(true);
+                }}
+                className="min-h-[42px] px-1.5 py-1 rounded-lg bg-[#0E5A78] hover:bg-[#117096] text-white font-bold text-[10px] sm:text-xs flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer"
+              >
+                <Search className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate max-w-full">Preço</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={loadingLastSale}
+                onClick={() => void handlePrintLastReceipt()}
+                className="min-h-[42px] px-1.5 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 disabled:opacity-60 text-white font-bold text-[10px] sm:text-xs flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate max-w-full">{loadingLastSale ? '...' : 'Cupom'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => (demoConfig ? demoConfig.onExitDemo() : onExitPos ? onExitPos() : onNavigate('dashboard'))}
+                className="min-h-[42px] px-1.5 py-1 rounded-lg bg-rose-700 hover:bg-rose-600 text-white font-bold text-[10px] sm:text-xs flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate max-w-full">Sair</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Full 1-row desktop bar (>= xl) */}
+          <div className="hidden xl:flex flex-row items-center justify-between gap-2.5">
             {/* LEFT: Big Total Card */}
-            <div className="xl:min-w-[280px] px-4 py-2 rounded-xl bg-white text-[#0F172A] border-2 border-emerald-500 flex items-center xl:flex-col xl:items-start justify-between shadow-sm">
+            <div className="min-w-[280px] px-4 py-2 rounded-xl bg-white text-[#0F172A] border-2 border-emerald-500 flex flex-col items-start justify-between shadow-sm">
               <div className="flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-wider text-emerald-800">
                 <span>Total da Venda</span>
                 {finalDiscount > 0 && (
                   <span className="font-mono text-amber-700">(-{formatBRL(finalDiscount)})</span>
                 )}
               </div>
-              <div className="font-mono text-2xl sm:text-3xl xl:text-4xl font-extrabold text-[#071E2E] tabular-nums leading-none">
+              <div className="font-mono text-4xl font-extrabold text-[#071E2E] tabular-nums leading-none">
                 {formatBRL(total)}
               </div>
             </div>
 
             {/* RIGHT: Action Buttons */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 flex-1">
+            <div className="grid grid-cols-6 gap-2 flex-1">
               <button
                 type="button"
                 disabled={cart.length === 0 || submitting}
                 onClick={openCheckoutModal}
-                className="min-h-[56px] px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-emerald-800/50 disabled:text-white/60 text-white font-extrabold text-xs sm:text-sm flex flex-col items-center justify-center gap-0.5 shadow-sm transition-colors cursor-pointer"
+                className="min-h-[56px] px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-emerald-800/50 disabled:text-white/60 text-white font-extrabold text-sm flex flex-col items-center justify-center gap-0.5 shadow-sm transition-colors cursor-pointer"
               >
                 <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -2078,7 +2158,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
                 type="button"
                 disabled={cart.length === 0}
                 onClick={() => setCancelConfirmOpen(true)}
-                className="min-h-[56px] px-3 py-2 rounded-xl bg-red-600 hover:bg-red-500 disabled:bg-red-900/40 disabled:text-white/50 text-white font-extrabold text-xs sm:text-sm flex flex-col items-center justify-center gap-0.5 shadow-sm transition-colors cursor-pointer"
+                className="min-h-[56px] px-3 py-2 rounded-xl bg-red-600 hover:bg-red-500 disabled:bg-red-900/40 disabled:text-white/50 text-white font-extrabold text-sm flex flex-col items-center justify-center gap-0.5 shadow-sm transition-colors cursor-pointer"
               >
                 <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                   <XCircle className="w-4 h-4 shrink-0" />
@@ -2091,7 +2171,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
                 type="button"
                 disabled={cart.length === 0}
                 onClick={handleDeleteSelectedItem}
-                className="min-h-[56px] px-3 py-2 rounded-xl bg-slate-600 hover:bg-slate-500 disabled:bg-slate-800/70 disabled:text-white/40 text-white font-extrabold text-xs sm:text-sm flex flex-col items-center justify-center gap-0.5 shadow-sm transition-colors cursor-pointer"
+                className="min-h-[56px] px-3 py-2 rounded-xl bg-slate-600 hover:bg-slate-500 disabled:bg-slate-800/70 disabled:text-white/40 text-white font-extrabold text-sm flex flex-col items-center justify-center gap-0.5 shadow-sm transition-colors cursor-pointer"
               >
                 <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                   <Trash2 className="w-4 h-4 shrink-0" />
@@ -2106,7 +2186,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
                   setPriceCheckQuery('');
                   setPriceCheckOpen(true);
                 }}
-                className="min-h-[56px] px-3 py-2 rounded-xl bg-[#0E5A78] hover:bg-[#117096] text-white font-extrabold text-xs sm:text-sm flex flex-col items-center justify-center gap-0.5 shadow-sm transition-colors cursor-pointer"
+                className="min-h-[56px] px-3 py-2 rounded-xl bg-[#0E5A78] hover:bg-[#117096] text-white font-extrabold text-sm flex flex-col items-center justify-center gap-0.5 shadow-sm transition-colors cursor-pointer"
               >
                 <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                   <Search className="w-4 h-4 shrink-0" />
@@ -2119,7 +2199,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
                 type="button"
                 disabled={loadingLastSale}
                 onClick={() => void handlePrintLastReceipt()}
-                className="min-h-[56px] px-3 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 disabled:opacity-60 text-white font-extrabold text-xs sm:text-sm flex flex-col items-center justify-center gap-0.5 shadow-sm transition-colors cursor-pointer"
+                className="min-h-[56px] px-3 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 disabled:opacity-60 text-white font-extrabold text-sm flex flex-col items-center justify-center gap-0.5 shadow-sm transition-colors cursor-pointer"
               >
                 <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                   <Printer className="w-4 h-4 shrink-0" />
@@ -2138,7 +2218,7 @@ export const SupermarketPosView: React.FC<SupermarketPosViewProps> = ({
                       ? 'Voltar ao Painel Master'
                       : 'Voltar para o painel da empresa (não fecha o caixa nem encerra sua sessão)'
                 }
-                className="min-h-[56px] px-3 py-2 rounded-xl bg-rose-700 hover:bg-rose-600 text-white font-extrabold text-xs sm:text-sm flex flex-col items-center justify-center gap-0.5 shadow-sm transition-colors cursor-pointer"
+                className="min-h-[56px] px-3 py-2 rounded-xl bg-rose-700 hover:bg-rose-600 text-white font-extrabold text-sm flex flex-col items-center justify-center gap-0.5 shadow-sm transition-colors cursor-pointer"
               >
                 <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                   <LogOut className="w-4 h-4 shrink-0" />

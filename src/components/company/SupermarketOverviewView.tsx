@@ -13,6 +13,7 @@ import { formatBRL, formatDateTime } from '../../lib/api';
 import { formatCompactLimit, getLimitStatus, UNLIMITED_PLAN_LIMIT } from '../../lib/planLimits';
 import type { Company, PlanLimitResource, PlanUsageSummary } from '../../types/pos';
 import { CompanyLogo } from '../CompanyLogo';
+import { EmptyState } from './EmptyState';
 import { OnboardingChecklistCard } from './OnboardingChecklistCard';
 import type { CompanyDashboardData } from './OverviewView';
 
@@ -332,9 +333,25 @@ export const SupermarketOverviewView: React.FC<SupermarketOverviewViewProps> = (
           </div>
 
           {data.lowStockProducts.length === 0 ? (
-            <div className="px-6 py-8 text-center text-sm font-medium text-[#334155] dark:text-slate-400">
-              Todos os produtos estão com estoque adequado.
-            </div>
+            <EmptyState
+              compact
+              icon={Boxes}
+              title="Estoque sob controle"
+              description={
+                data.kpis.productsCount === 0
+                  ? 'Cadastre seus produtos com estoque mínimo para receber alertas de reposição.'
+                  : 'Todos os produtos estão acima do estoque mínimo configurado.'
+              }
+              actionLabel={
+                data.kpis.productsCount === 0 && company.features.products ? 'Cadastrar produtos' : undefined
+              }
+              onAction={
+                data.kpis.productsCount === 0 && company.features.products
+                  ? () => onNavigate('products')
+                  : undefined
+              }
+              accentColor={company.theme_color}
+            />
           ) : (
             <ul className="divide-y divide-slate-200 dark:divide-slate-800">
               {data.lowStockProducts.map((product) => {
@@ -404,22 +421,15 @@ export const SupermarketOverviewView: React.FC<SupermarketOverviewViewProps> = (
           </div>
 
           {todaySales.length === 0 ? (
-            <div className="px-6 py-8 text-center space-y-3">
-              <p className="text-sm font-medium text-[#334155] dark:text-slate-400">
-                Nenhuma venda registrada hoje ainda.
-              </p>
-              {company.features.pos && (
-                <button
-                  type="button"
-                  onClick={() => onNavigate('pos')}
-                  style={{ backgroundColor: company.theme_color }}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-white text-xs font-bold hover:opacity-90 transition-opacity cursor-pointer"
-                >
-                  <ShoppingCart className="w-3.5 h-3.5" />
-                  <span>Ir para o PDV</span>
-                </button>
-              )}
-            </div>
+            <EmptyState
+              compact
+              icon={ShoppingCart}
+              title="Nenhuma venda registrada hoje"
+              description="Abra o caixa e finalize a primeira venda do dia para acompanhar o resumo aqui."
+              actionLabel={company.features.pos ? 'Ir para o PDV' : undefined}
+              onAction={company.features.pos ? () => onNavigate('pos') : undefined}
+              accentColor={company.theme_color}
+            />
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">

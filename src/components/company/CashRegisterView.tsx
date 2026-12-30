@@ -22,6 +22,7 @@ import {
 } from '../../lib/cashClosingPdf';
 import type { CashMovement, CashRegister, Company, CompanyUser } from '../../types/pos';
 import { CompanyReceiptLogo } from '../CompanyLogo';
+import { EmptyState } from './EmptyState';
 import { CardsSkeleton, TableSkeleton } from './TableSkeleton';
 import { ModalDialog } from '../ui/ModalDialog';
 import { CashOpenedCelebration } from './CashOpenedCelebration';
@@ -546,8 +547,16 @@ export const CashRegisterView: React.FC<CashRegisterViewProps> = ({ company, cur
               <tbody className="divide-y divide-slate-200 dark:divide-slate-700/80 text-xs sm:text-sm">
                 {history.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-6 text-center font-medium text-slate-700 dark:text-slate-300">
-                      Nenhum turno registrado.
+                    <td colSpan={6} className="p-0">
+                      <EmptyState
+                        compact
+                        icon={Unlock}
+                        title="Nenhum turno registrado ainda"
+                        description="Abra o primeiro caixa informando o valor inicial em dinheiro para começar a registrar turnos e fechamentos."
+                        actionLabel={!register ? 'Abrir caixa' : undefined}
+                        onAction={!register ? openOpenModal : undefined}
+                        accentColor={company.theme_color}
+                      />
                     </td>
                   </tr>
                 ) : (

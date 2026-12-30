@@ -5,6 +5,7 @@ import { buildWhatsAppUrl, formatCrediarioChargeWhatsAppText } from '../../lib/w
 import type { Company, Customer, CustomerCreditPayment, Supplier } from '../../types/pos';
 import { ModalDialog } from '../ui/ModalDialog';
 import { CsvImportModal } from './CsvImportModal';
+import { EmptyState } from './EmptyState';
 
 interface CustomersViewProps {
   company: Company;
@@ -338,8 +339,30 @@ export const CustomersSuppliersView: React.FC<CustomersViewProps> = ({ company, 
               ) : isCustomers ? (
                 filteredCustomers.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-8 text-center text-sm font-medium text-slate-700 dark:text-slate-300">
-                      Nenhum cliente encontrado.
+                    <td colSpan={6} className="p-0">
+                      {customers.length === 0 ? (
+                        <EmptyState
+                          icon={Plus}
+                          title="Nenhum cliente cadastrado"
+                          description="Cadastre seus clientes para agilizar vendas no fiado, emitir recibos no WhatsApp e acompanhar histórico."
+                          actionLabel="Novo Cliente"
+                          onAction={openNew}
+                          accentColor={company.theme_color}
+                        />
+                      ) : (
+                        <EmptyState
+                          compact
+                          icon={Search}
+                          title="Nenhum cliente encontrado"
+                          description="Nenhum cadastro corresponde à busca ou ao filtro selecionado."
+                          actionLabel="Limpar filtros"
+                          onAction={() => {
+                            setSearch('');
+                            setOnlyDebtors(false);
+                          }}
+                          accentColor={company.theme_color}
+                        />
+                      )}
                     </td>
                   </tr>
                 ) : (
@@ -431,8 +454,27 @@ export const CustomersSuppliersView: React.FC<CustomersViewProps> = ({ company, 
                 )
               ) : filteredSuppliers.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="py-8 text-center text-sm font-medium text-slate-700 dark:text-slate-300">
-                    Nenhum fornecedor cadastrado.
+                  <td colSpan={4} className="p-0">
+                    {suppliers.length === 0 ? (
+                      <EmptyState
+                        icon={Plus}
+                        title="Nenhum fornecedor cadastrado"
+                        description="Organize contatos, categorias e CNPJ dos seus fornecedores para facilitar reposições de estoque."
+                        actionLabel="Novo Fornecedor"
+                        onAction={openNew}
+                        accentColor={company.theme_color}
+                      />
+                    ) : (
+                      <EmptyState
+                        compact
+                        icon={Search}
+                        title="Nenhum fornecedor encontrado"
+                        description="Ajuste os termos da pesquisa para localizar o fornecedor desejado."
+                        actionLabel="Limpar busca"
+                        onAction={() => setSearch('')}
+                        accentColor={company.theme_color}
+                      />
+                    )}
                   </td>
                 </tr>
               ) : (

@@ -3,12 +3,15 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ApiError, apiFetch, formatDateTime } from '../../lib/api';
 import type { Company, Product, StockMovement } from '../../types/pos';
 import { ModalDialog } from '../ui/ModalDialog';
+import { EmptyState } from './EmptyState';
+import { TableRowsSkeleton } from './TableSkeleton';
 
 interface InventoryViewProps {
   company: Company;
+  onNavigate?: (tab: string) => void;
 }
 
-export const InventoryView: React.FC<InventoryViewProps> = ({ company }) => {
+export const InventoryView: React.FC<InventoryViewProps> = ({ company, onNavigate }) => {
   const [products, setProducts] = useState<Product[]>([]);
   const [movements, setMovements] = useState<StockMovement[]>([]);
   const [filterLowOnly, setFilterLowOnly] = useState(false);
@@ -155,8 +158,28 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ company }) => {
                   ))
                 ) : displayedProducts.length === 0 ? (
                   <tr>
-                    <td colSpan={4} className="py-6 text-center font-medium text-slate-700 dark:text-slate-300">
-                      Nenhum produto encontrado.
+                    <td colSpan={4} className="p-0">
+                      {filterLowOnly ? (
+                        <EmptyState
+                          compact
+                          icon={PackageCheck}
+                          title="Nenhum item abaixo do mínimo"
+                          description="Todos os produtos monitorados estão com saldo acima do limite mínimo."
+                          actionLabel="Mostrar todos"
+                          onAction={() => setFilterLowOnly(false)}
+                          accentColor={company.theme_color}
+                        />
+                      ) : (
+                        <EmptyState
+                          compact
+                          icon={PackageCheck}
+                          title="Nenhum produto para monitorar"
+                          description="Cadastre produtos físicos para acompanhar saldos, entradas, saídas e alertas de reposição."
+                          actionLabel={onNavigate && company.features.products ? 'Ir para Produtos' : undefined}
+                          onAction={onNavigate && company.features.products ? () => onNavigate('products') : undefined}
+                          accentColor={company.theme_color}
+                        />
+                      )}
                     </td>
                   </tr>
                 ) : (
@@ -215,10 +238,20 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ company }) => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-700/80 text-xs sm:text-sm">
-                {movements.length === 0 ? (
+                {loading ? (
+                  <TableRowsSkeleton rows={5} columns={3} />
+                ) : movements.length === 0 ? (
                   <tr>
-                    <td colSpan={3} className="py-8 text-center font-medium text-slate-700 dark:text-slate-300">
-                      Sem movimentações registradas.
+                    <td colSpan={3} className="p-0">
+                      <EmptyState
+                        compact
+                        icon={RefreshCw}
+                        title="Sem movimentações registradas"
+                        description="Registre entradas de compra, perdas ou ajustes de balanço para acompanhar o histórico."
+                        actionLabel={products.length > 0 ? 'Nova Movimentação' : undefined}
+                        onAction={products.length > 0 ? () => setModalOpen(true) : undefined}
+                        accentColor={company.theme_color}
+                      />
                     </td>
                   </tr>
                 ) : (

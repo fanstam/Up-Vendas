@@ -38,6 +38,8 @@ import type {
 } from '../../types/pos';
 import { LegalPoliciesModal } from '../LegalPoliciesModal';
 import { CompanyPlanPixModal, type CompanySubscriptionUpdatePayload } from './CompanyPlanPixModal';
+import { EmptyState } from './EmptyState';
+import { TableRowsSkeleton } from './TableSkeleton';
 
 interface SubscriptionViewProps {
   company: Company;
@@ -1072,10 +1074,18 @@ export const SubscriptionView: React.FC<SubscriptionViewProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-700/80 text-xs sm:text-sm">
-              {invoices.length === 0 ? (
+              {loading && invoices.length === 0 ? (
+                <TableRowsSkeleton rows={3} columns={7} />
+              ) : invoices.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-10 text-center text-sm font-medium text-slate-700 dark:text-slate-300">
-                    Nenhuma cobrança gerada ainda para esta empresa.
+                  <td colSpan={7} className="p-0">
+                    <EmptyState
+                      compact
+                      icon={FileText}
+                      title="Nenhuma cobrança gerada ainda"
+                      description="Quando você escolher ou renovar um plano acima via Pix ou Mercado Pago, as faturas e comprovantes aparecerão aqui."
+                      accentColor={company.theme_color}
+                    />
                   </td>
                 </tr>
               ) : (

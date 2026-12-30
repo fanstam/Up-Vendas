@@ -33,6 +33,7 @@ import { ModalDialog } from '../ui/ModalDialog';
 import { BarcodeCameraScanner } from './BarcodeCameraScanner';
 import { BarcodeLabelsModal } from './BarcodeLabelsModal';
 import { CsvImportModal } from './CsvImportModal';
+import { EmptyState } from './EmptyState';
 
 interface ProductsViewProps {
   company: Company;
@@ -551,8 +552,32 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                 ))
               ) : filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-sm font-medium text-slate-700 dark:text-slate-300">
-                    Nenhum produto ou serviço cadastrado.
+                  <td colSpan={7} className="p-0">
+                    {products.length === 0 ? (
+                      <EmptyState
+                        icon={Tag}
+                        title="Seu catálogo ainda está vazio"
+                        description="Cadastre seu primeiro produto ou serviço — ou importe uma planilha — para começar a vender no PDV."
+                        actionLabel="Cadastrar item"
+                        onAction={openNewModal}
+                        secondaryLabel="Importar planilha"
+                        onSecondaryAction={() => setCsvModalOpen(true)}
+                        accentColor={company.theme_color}
+                      />
+                    ) : (
+                      <EmptyState
+                        compact
+                        icon={Search}
+                        title="Nenhum item encontrado"
+                        description="Ajuste a busca ou limpe o filtro de tipo para ver outros itens do catálogo."
+                        actionLabel="Limpar filtros"
+                        onAction={() => {
+                          setSearch('');
+                          setTypeFilter('all');
+                        }}
+                        accentColor={company.theme_color}
+                      />
+                    )}
                   </td>
                 </tr>
               ) : (
@@ -712,7 +737,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                   )}
                 </div>
 
-                <div className="flex flex-col sm:flex-row gap-2">
+                <div className="flex flex-wrap items-stretch gap-2">
                   <input
                     id="product-barcode-input"
                     ref={barcodeInputRef}
@@ -742,13 +767,13 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                       }
                     }}
                     placeholder="Bipe o produto aqui ou digite e tecle Enter"
-                    className="flex-1 px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    className="flex-1 min-w-[180px] px-3 py-2 text-sm font-medium text-[#0F172A] dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                   <button
                     type="button"
                     onClick={handleGenerateInternalBarcode}
                     title="Gerar código EAN-13 interno para peças sem código de fábrica"
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap"
+                    className="shrink-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap"
                   >
                     <Wand2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                     <span>Gerar EAN-13</span>
@@ -756,7 +781,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setCameraOpen((prev) => !prev)}
-                    className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg border text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`shrink-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg border text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap ${
                       cameraOpen
                         ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
                         : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -1176,9 +1201,13 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
 
           <div className="divide-y divide-slate-200 dark:divide-slate-800 max-h-64 overflow-y-auto">
             {categories.length === 0 ? (
-              <p className="py-6 text-center text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-                Nenhuma categoria cadastrada ainda.
-              </p>
+              <EmptyState
+                compact
+                icon={FolderPlus}
+                title="Nenhuma categoria ainda"
+                description="Crie categorias no campo acima para organizar seus produtos e relatórios por grupo."
+                accentColor={company.theme_color}
+              />
             ) : (
               categories.map((c) => (
                 <div key={c.id} className="py-2.5 flex items-center justify-between text-xs sm:text-sm">

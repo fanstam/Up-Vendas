@@ -4,8 +4,10 @@ import { ApiError, apiFetch, formatBRL, formatDateTime } from '../../lib/api';
 import { formatCompactLimit, getLimitStatus, UNLIMITED_PLAN_LIMIT } from '../../lib/planLimits';
 import type { Company, PlanLimitResource, PlanUsageSummary } from '../../types/pos';
 import { CompanyLogo } from '../CompanyLogo';
+import { EmptyState } from './EmptyState';
 import { OnboardingChecklistCard } from './OnboardingChecklistCard';
 import { SupermarketOverviewView } from './SupermarketOverviewView';
+import { OverviewSkeleton } from './TableSkeleton';
 
 interface OverviewViewProps {
   company: Company;
@@ -73,16 +75,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   }, [company.id]);
 
   if (loading) {
-    return (
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        {[1, 2, 3, 4].map((i) => (
-          <div
-            key={i}
-            className="h-28 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 animate-pulse"
-          />
-        ))}
-      </div>
-    );
+    return <OverviewSkeleton />;
   }
 
   if (error || !data) {
@@ -286,8 +279,16 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             <tbody className="divide-y divide-slate-200 dark:divide-slate-700/80 text-sm">
               {data.recentSales.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-sm font-medium text-slate-700 dark:text-slate-300">
-                    Nenhuma venda registrada ainda.
+                  <td colSpan={6} className="p-0">
+                    <EmptyState
+                      compact
+                      icon={ShoppingCart}
+                      title="Nenhuma venda registrada ainda"
+                      description="Abra o caixa e faça a primeira venda pelo PDV para acompanhar seu faturamento aqui."
+                      actionLabel={company.features.pos ? 'Abrir Frente de Caixa' : undefined}
+                      onAction={company.features.pos ? () => onNavigate('pos') : undefined}
+                      accentColor={company.theme_color}
+                    />
                   </td>
                 </tr>
               ) : (
@@ -406,9 +407,15 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               </button>
             </div>
             {data.topProducts.length === 0 ? (
-              <div className="py-6 text-sm font-medium text-[#334155] dark:text-slate-400 text-center">
-                Registre vendas para montar o ranking dos campeões de venda.
-              </div>
+              <EmptyState
+                compact
+                icon={TrendingUp}
+                title="Sem ranking por enquanto"
+                description="Registre suas primeiras vendas para descobrir os produtos que mais saem na loja."
+                actionLabel={company.features.products ? 'Ver produtos' : undefined}
+                onAction={company.features.products ? () => onNavigate('products') : undefined}
+                accentColor={company.theme_color}
+              />
             ) : (
               <div className="space-y-3.5">
                 {data.topProducts.map((tp, idx) => {

@@ -304,13 +304,53 @@ export default function App() {
 
   if (restoringSession) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-slate-100 dark:bg-slate-950 text-slate-700 dark:text-slate-300 text-base font-medium">
-        <img
-          src="/logo.jpg"
-          alt="Up Vendas"
-          className="w-12 h-12 rounded-xl object-cover border border-slate-200 dark:border-slate-800 shadow-sm"
-        />
-        <span>Restaurando sessão do Up Vendas...</span>
+      <div
+        role="status"
+        aria-label="Restaurando sessão do UP Vendas"
+        className="min-h-screen flex bg-[#F4F7FB] dark:bg-slate-950 animate-pulse"
+      >
+        <div className="hidden lg:flex w-64 shrink-0 flex-col gap-4 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+          <div className="flex items-center gap-2.5">
+            <img
+              src="/logo.jpg"
+              alt="UP Vendas"
+              className="w-9 h-9 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+            />
+            <div className="h-5 w-24 rounded bg-slate-200 dark:bg-slate-700" />
+          </div>
+          <div className="space-y-2.5 pt-4">
+            {[1, 2, 3, 4, 5, 6].map((i) => (
+              <div key={i} className="h-9 rounded-lg bg-slate-200/75 dark:bg-slate-800" />
+            ))}
+          </div>
+        </div>
+        <div className="flex-1 flex flex-col min-w-0">
+          <div className="h-16 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 lg:px-8 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-2.5">
+              <img
+                src="/logo.jpg"
+                alt="UP Vendas"
+                className="lg:hidden w-8 h-8 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+              />
+              <div className="h-5 w-36 rounded bg-slate-200 dark:bg-slate-700" />
+            </div>
+            <div className="h-9 w-24 rounded-lg bg-slate-200 dark:bg-slate-700" />
+          </div>
+          <div className="p-4 lg:p-8 space-y-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+              {[1, 2, 3, 4].map((i) => (
+                <div
+                  key={i}
+                  className="h-28 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-2.5"
+                >
+                  <div className="h-3.5 w-24 rounded bg-slate-200 dark:bg-slate-700" />
+                  <div className="h-7 w-28 rounded bg-slate-300/80 dark:bg-slate-700" />
+                </div>
+              ))}
+            </div>
+            <div className="h-64 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900" />
+          </div>
+        </div>
       </div>
     );
   }

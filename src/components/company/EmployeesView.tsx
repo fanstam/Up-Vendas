@@ -11,6 +11,7 @@ import type {
   UserRole,
 } from '../../types/pos';
 import { ModalDialog } from '../ui/ModalDialog';
+import { EmptyState } from './EmptyState';
 
 interface EmployeesViewProps {
   company: Company;
@@ -342,6 +343,20 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                     <td className="py-3 px-5 text-right"><div className="h-7 w-24 ml-auto rounded bg-slate-200 dark:bg-slate-700" /></td>
                   </tr>
                 ))
+              ) : employees.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="p-0">
+                    <EmptyState
+                      compact
+                      icon={Plus}
+                      title="Nenhum usuário cadastrado"
+                      description="Adicione operadores de caixa, gerentes ou estoquistas com permissões específicas para sua loja."
+                      actionLabel="Novo Funcionário"
+                      onAction={openNew}
+                      accentColor={company.theme_color}
+                    />
+                  </td>
+                </tr>
               ) : (
                 employees.map((u) => (
                   <tr key={u.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">

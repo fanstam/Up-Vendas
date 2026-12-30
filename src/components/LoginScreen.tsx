@@ -32,8 +32,10 @@ import {
   UNIFIED_PLAN_PRICES,
   formatUnifiedPlanPriceBRL,
 } from '../types/pos';
+import { REAL_TESTIMONIALS } from '../data/testimonials';
 import { FullscreenButton } from './FullscreenButton';
 import { LegalPoliciesModal } from './LegalPoliciesModal';
+import { AboutPage } from './landing/AboutPage';
 import { AppInstallModal } from './landing/AppInstallModal';
 import { TrialSignupModal } from './landing/TrialSignupModal';
 
@@ -184,8 +186,6 @@ const FAQ_ITEMS = [
   },
 ];
 
-const TOTAL_SEGMENTS_COUNT = Object.keys(SEGMENT_LABELS).length;
-
 function buildWhatsAppHref(text: string): string {
   return `https://wa.me/${COMMERCIAL_WHATSAPP_NUMBER}?text=${encodeURIComponent(text)}`;
 }
@@ -202,6 +202,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [showLoginView, setShowLoginView] = useState<boolean>(() => {
     if (mpReturn) return true;
     if (typeof window !== 'undefined' && window.location.hash === '#entrar') return true;
+    return false;
+  });
+  const [showAboutView, setShowAboutView] = useState<boolean>(() => {
+    if (typeof window !== 'undefined' && window.location.hash === '#quem-somos') return true;
     return false;
   });
 
@@ -265,6 +269,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
   function openLoginScreen() {
     setMobileMenuOpen(false);
+    setShowAboutView(false);
     setError('');
     setErrorMeta(null);
     setShowLoginView(true);
@@ -274,11 +279,25 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     }
   }
 
+  function openAboutScreen() {
+    setMobileMenuOpen(false);
+    setShowLoginView(false);
+    setShowAboutView(true);
+    if (typeof window !== 'undefined') {
+      window.history.replaceState({}, '', `${window.location.pathname}${window.location.search}#quem-somos`);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }
+
   function closeLoginScreen() {
     setError('');
     setErrorMeta(null);
     setShowLoginView(false);
-    if (typeof window !== 'undefined' && window.location.hash === '#entrar') {
+    setShowAboutView(false);
+    if (
+      typeof window !== 'undefined' &&
+      (window.location.hash === '#entrar' || window.location.hash === '#quem-somos')
+    ) {
       window.history.replaceState({}, '', `${window.location.pathname}${window.location.search}`);
     }
   }
@@ -297,7 +316,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
   function scrollToSection(id: string) {
     setMobileMenuOpen(false);
-    if (showLoginView) {
+    if (showLoginView || showAboutView) {
       closeLoginScreen();
       setTimeout(() => {
         document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
@@ -348,8 +367,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     const onHashChange = () => {
       if (window.location.hash === '#entrar') {
         setShowLoginView(true);
+        setShowAboutView(false);
+      } else if (window.location.hash === '#quem-somos') {
+        setShowAboutView(true);
+        setShowLoginView(false);
       } else if (window.location.hash === '') {
         setShowLoginView(false);
+        setShowAboutView(false);
       }
     };
     window.addEventListener('hashchange', onHashChange);
@@ -592,6 +616,37 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     activeSegmentGroup === 'all'
       ? SEGMENT_GROUPS
       : SEGMENT_GROUPS.filter((g) => g.label === activeSegmentGroup);
+
+  // Dedicated About Page ("Quem somos")
+  if (showAboutView) {
+    return (
+      <>
+        <LegalPoliciesModal
+          open={legalModalOpen}
+          initialTab={legalInitialTab}
+          onClose={() => setLegalModalOpen(false)}
+        />
+        <TrialSignupModal
+          open={trialModalOpen}
+          onClose={() => setTrialModalOpen(false)}
+          onOpenLegalPolicy={openLegalPolicy}
+          onOpenDemo={onOpenDemo}
+          whatsappNumber={COMMERCIAL_WHATSAPP_NUMBER}
+          heroThumbSrc={HERO_MERCHANT_IMAGE}
+        />
+        <AboutPage
+          darkMode={darkMode}
+          onToggleTheme={onToggleTheme}
+          onBack={closeLoginScreen}
+          onOpenTrial={() => setTrialModalOpen(true)}
+          onOpenDemo={onOpenDemo}
+          onOpenLegalPolicy={openLegalPolicy}
+          whatsappSupportUrl={COMMERCIAL_WHATSAPP_SUPPORT_URL}
+          instagramUrl={INSTAGRAM_URL}
+        />
+      </>
+    );
+  }
 
   // Dedicated Login Screen (Empresa / Revendedor / Master)
   if (showLoginView) {
@@ -885,10 +940,20 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 </button>
               </form>
             ) : masterStatusLoading && !masterStatus ? (
-              <div className="space-y-3 py-4">
-                <p className="text-sm font-medium text-slate-600 dark:text-slate-300">
-                  Verificando status da Configuração Inicial Master...
-                </p>
+              <div role="status" aria-label="Verificando acesso Master" className="space-y-4 py-2 animate-pulse">
+                <div className="space-y-2">
+                  <div className="h-6 w-52 rounded bg-slate-200 dark:bg-slate-700" />
+                  <div className="h-4 w-full rounded bg-slate-200/70 dark:bg-slate-800" />
+                </div>
+                <div className="space-y-2">
+                  <div className="h-4 w-28 rounded bg-slate-200 dark:bg-slate-700" />
+                  <div className="h-10 w-full rounded-lg bg-slate-200/80 dark:bg-slate-800" />
+                </div>
+                <div className="space-y-2">
+                  <div className="h-4 w-24 rounded bg-slate-200 dark:bg-slate-700" />
+                  <div className="h-10 w-full rounded-lg bg-slate-200/80 dark:bg-slate-800" />
+                </div>
+                <div className="h-11 w-full rounded-lg bg-slate-300/80 dark:bg-slate-700" />
               </div>
             ) : masterStatusError && !masterStatus ? (
               <div className="space-y-4">
@@ -1078,9 +1143,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
           {/* Zone 2: Clean single-line navigation links */}
           <nav className="hidden md:flex items-center gap-7 text-sm font-semibold text-blue-100/90">
-            <a href="#oferta" className="hover:text-white transition-colors whitespace-nowrap shrink-0">
-              Implantação
-            </a>
             <a href="#recursos" className="hover:text-white transition-colors whitespace-nowrap shrink-0">
               Recursos
             </a>
@@ -1090,6 +1152,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             <a href="#planos" className="hover:text-white transition-colors whitespace-nowrap shrink-0">
               Planos
             </a>
+            <button
+              type="button"
+              onClick={openAboutScreen}
+              className="hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Quem somos
+            </button>
             <a href="#faq" className="hover:text-white transition-colors whitespace-nowrap shrink-0">
               Dúvidas
             </a>
@@ -1168,6 +1237,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               >
                 Planos
               </a>
+              <button
+                type="button"
+                onClick={openAboutScreen}
+                className="text-left px-3 py-2.5 rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
+              >
+                Quem somos
+              </button>
               <a
                 href="#faq"
                 onClick={(e) => {
@@ -1411,7 +1487,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           </div>
         </section>
 
-        {/* BUSINESS SEGMENTS SECTION (Real 51 segments across 10 groups) */}
+        {/* BUSINESS SEGMENTS SECTION (without example counts) */}
         <section
           id="segmentos"
           className="bg-[#F4F7FB] dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 py-16 lg:py-20"
@@ -1423,7 +1499,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   Segmentos Empresariais
                 </p>
                 <h2 className="mt-2 font-display text-2xl sm:text-3xl font-extrabold tracking-normal text-[#0B1F4D] dark:text-white [text-wrap:balance]">
-                  Atende {TOTAL_SEGMENTS_COUNT} segmentos de comércio e serviços.
+                  Feito para diferentes ramos de comércio e serviços.
                 </h2>
                 <p className="mt-2 text-base text-slate-600 dark:text-slate-300 leading-relaxed">
                   De mercadinhos e restaurantes a oficinas, salões de beleza e assistência técnica — cada loja opera em ambiente isolado com configurações ajustadas ao seu ramo.
@@ -1451,7 +1527,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-[#2563EB]/50'
                 }`}
               >
-                Todos os grupos ({SEGMENT_GROUPS.length})
+                Todos os grupos
               </button>
               {SEGMENT_GROUPS.map((group) => (
                 <button
@@ -1476,13 +1552,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   key={group.label}
                   className="p-5 sm:p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
                 >
-                  <div className="flex items-baseline justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+                  <div className="pb-3 border-b border-slate-100 dark:border-slate-800">
                     <h3 className="font-display text-base font-bold tracking-normal text-[#0B1F4D] dark:text-white leading-snug">
                       {group.label}
                     </h3>
-                    <span className="text-xs font-medium tracking-normal text-slate-500 dark:text-slate-400 tabular-nums shrink-0 whitespace-nowrap">
-                      {group.segments.length} tipos
-                    </span>
                   </div>
                   <ul className="mt-3.5 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 text-sm leading-snug">
                     {group.segments.map((segKey) => (
@@ -1497,6 +1570,67 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 </div>
               ))}
             </div>
+          </div>
+        </section>
+
+        {/* QUEM JÁ USA — Ready for real authorized merchant testimonials */}
+        <section
+          id="quem-usa"
+          className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 py-14 lg:py-16"
+        >
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div className="max-w-2xl">
+              <p className="text-xs font-bold uppercase tracking-wider text-[#2563EB] dark:text-blue-400">
+                Quem já usa
+              </p>
+              <h2 className="mt-2 font-display text-2xl sm:text-3xl font-extrabold tracking-normal text-[#0B1F4D] dark:text-white [text-wrap:balance]">
+                Relatos reais de lojistas
+              </h2>
+            </div>
+
+            {REAL_TESTIMONIALS.length > 0 ? (
+              <div className="mt-8 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                {REAL_TESTIMONIALS.map((item) => (
+                  <blockquote
+                    key={item.id}
+                    className="p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-[#F4F7FB] dark:bg-slate-950/60 flex flex-col justify-between gap-4"
+                  >
+                    <p className="text-sm sm:text-base text-slate-700 dark:text-slate-200 leading-relaxed">
+                      &ldquo;{item.quote}&rdquo;
+                    </p>
+                    <footer className="pt-3 border-t border-slate-200 dark:border-slate-800 text-xs sm:text-sm">
+                      <div className="font-bold text-[#0B1F4D] dark:text-white">{item.authorName}</div>
+                      <div className="text-slate-600 dark:text-slate-400">
+                        {item.businessName} · {item.segment}
+                        {item.city ? ` · ${item.city}` : ''}
+                      </div>
+                    </footer>
+                  </blockquote>
+                ))}
+              </div>
+            ) : (
+              <div className="mt-7 p-6 sm:p-8 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-[#F4F7FB] dark:bg-slate-950/60 flex flex-col md:flex-row md:items-center justify-between gap-5">
+                <div className="max-w-2xl space-y-1.5">
+                  <h3 className="font-display text-base sm:text-lg font-bold text-[#0B1F4D] dark:text-white">
+                    Espaço reservado para depoimentos reais
+                  </h3>
+                  <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                    Não publicamos avaliações ou depoimentos fictícios. Assim que nossos clientes autorizarem a divulgação de suas experiências, elas aparecerão aqui com nome e segmento reais.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  <a
+                    href={buildWhatsAppHref('Olá! Já uso o UP Vendas e gostaria de enviar um depoimento real sobre o sistema.')}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-bold text-[#0B1F4D] dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+                  >
+                    <MessageCircle className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
+                    <span>Enviar meu relato</span>
+                  </a>
+                </div>
+              </div>
+            )}
           </div>
         </section>
 
@@ -1722,8 +1856,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         </section>
       </main>
 
-      {/* 6. FOOTER — Company Identification & Links */}
-      <footer className="border-t border-white/10 bg-[#03122E] text-blue-100/85 py-10 pb-24 sm:pb-12">
+      {/* 6. FOOTER — Company Identification & Links (extra bottom padding so floating WhatsApp never covers footer text) */}
+      <footer className="border-t border-white/10 bg-[#03122E] text-blue-100/85 py-10 pb-24 sm:pb-24">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
           <div className="flex flex-col md:flex-row md:items-start justify-between gap-6">
             <div className="space-y-2 text-xs sm:text-sm">
@@ -1760,6 +1894,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs sm:text-sm font-medium">
+              <button
+                type="button"
+                onClick={openAboutScreen}
+                className="hover:text-white transition-colors cursor-pointer"
+              >
+                Quem somos
+              </button>
               <button
                 type="button"
                 onClick={openLoginScreen}
@@ -1871,32 +2012,34 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         </div>
       )}
 
-      {/* Floating Commercial WhatsApp Helper (Dismissible) */}
-      {!whatsappWidgetDismissed && (
-        <div className="fixed bottom-4 right-4 z-40 flex items-center gap-1 rounded-xl bg-teal-600 text-white shadow-lg print:hidden">
-          <a
-            href={COMMERCIAL_WHATSAPP_SUPPORT_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="Falar com comercial no WhatsApp"
-            className="inline-flex items-center gap-2.5 pl-3.5 pr-2 py-2.5 hover:bg-teal-700 rounded-l-xl transition-colors whitespace-nowrap"
-          >
-            <MessageCircle className="w-5 h-5 shrink-0" />
-            <span className="hidden sm:flex flex-col text-left leading-tight">
-              <span className="text-xs font-extrabold">Falar no WhatsApp</span>
-              <span className="text-[11px] font-medium text-teal-50">(92) 99516-2483</span>
-            </span>
-          </a>
-          <button
-            type="button"
-            onClick={() => setWhatsappWidgetDismissed(true)}
-            aria-label="Ocultar botão do WhatsApp"
-            className="pr-2.5 pl-1 py-2.5 text-teal-50 hover:text-white rounded-r-xl transition-colors cursor-pointer"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
+      {/* Floating Commercial WhatsApp Helper (compact, dismissible, never overlaps modals/cookie banner/footer) */}
+      {!whatsappWidgetDismissed &&
+        !trialModalOpen &&
+        !installModalOpen &&
+        !legalModalOpen &&
+        !mobileMenuOpen &&
+        cookieNoticeDismissed && (
+          <div className="fixed bottom-4 right-4 z-30 flex items-center rounded-full sm:rounded-xl bg-teal-600 text-white shadow-lg print:hidden">
+            <a
+              href={COMMERCIAL_WHATSAPP_SUPPORT_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Falar com suporte no WhatsApp (92) 99516-2483"
+              className="inline-flex items-center justify-center gap-2 w-11 h-11 sm:w-auto sm:h-auto sm:pl-3.5 sm:pr-2 sm:py-2 hover:bg-teal-700 rounded-full sm:rounded-l-xl transition-colors whitespace-nowrap"
+            >
+              <MessageCircle className="w-5 h-5 shrink-0" />
+              <span className="hidden sm:inline text-xs font-extrabold">WhatsApp</span>
+            </a>
+            <button
+              type="button"
+              onClick={() => setWhatsappWidgetDismissed(true)}
+              aria-label="Ocultar botão do WhatsApp"
+              className="hidden sm:inline-flex pr-2.5 pl-1 py-2 text-teal-50 hover:text-white rounded-r-xl transition-colors cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
     </div>
   );
 };

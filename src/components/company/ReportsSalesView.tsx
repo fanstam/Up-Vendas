@@ -5,10 +5,12 @@ import { buildWhatsAppUrl, formatSaleWhatsAppText } from '../../lib/whatsappRece
 import type { Company, Customer, Sale } from '../../types/pos';
 import { CompanyReceiptLogo } from '../CompanyLogo';
 import { ModalDialog } from '../ui/ModalDialog';
+import { EmptyState } from './EmptyState';
 import { CardsSkeleton } from './TableSkeleton';
 
 interface ReportsSalesViewProps {
   company: Company;
+  onNavigate?: (tab: string) => void;
 }
 
 interface ReportData {
@@ -26,7 +28,7 @@ interface ReportData {
   topProducts?: Array<{ product_name: string; unit: string; quantity_sold: number; revenue: number }>;
 }
 
-export const ReportsSalesView: React.FC<ReportsSalesViewProps> = ({ company }) => {
+export const ReportsSalesView: React.FC<ReportsSalesViewProps> = ({ company, onNavigate }) => {
   const [days, setDays] = useState(30);
   const [report, setReport] = useState<ReportData | null>(null);
   const [sales, setSales] = useState<Sale[]>([]);
@@ -360,8 +362,15 @@ export const ReportsSalesView: React.FC<ReportsSalesViewProps> = ({ company }) =
                   ))
                 ) : sales.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-8 text-center text-sm font-medium text-slate-500 dark:text-slate-400">
-                      Nenhuma venda registrada ainda.
+                    <td colSpan={7} className="p-0">
+                      <EmptyState
+                        icon={Printer}
+                        title="Nenhuma venda neste período"
+                        description="Finalize vendas pelo PDV ou amplie o período de filtro acima para consultar o histórico."
+                        actionLabel={onNavigate && company.features.pos ? 'Ir para o PDV' : undefined}
+                        onAction={onNavigate && company.features.pos ? () => onNavigate('pos') : undefined}
+                        accentColor={company.theme_color}
+                      />
                     </td>
                   </tr>
                 ) : (

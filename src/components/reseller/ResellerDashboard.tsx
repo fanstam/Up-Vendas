@@ -25,6 +25,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { apiFetch, ApiError, formatBRL, formatDate, formatDateTime } from '../../lib/api';
+import { TableRowsSkeleton } from '../company/TableSkeleton';
 import {
   type AuthSession,
   type BusinessSegment,
@@ -942,11 +943,7 @@ export const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
                 </thead>
                 <tbody className="divide-y divide-slate-200 dark:divide-slate-700/80 text-sm">
                   {loading && !data ? (
-                    <tr>
-                      <td colSpan={6} className="px-4 py-8 text-center text-slate-700 dark:text-slate-300 font-medium">
-                        Carregando carteira de lojas...
-                      </td>
-                    </tr>
+                    <TableRowsSkeleton rows={4} columns={6} />
                   ) : filteredCompanies.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="px-4 py-8 text-center text-slate-700 dark:text-slate-300 font-medium">
@@ -1190,11 +1187,7 @@ export const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
                   </thead>
                   <tbody className="divide-y divide-slate-200 dark:divide-slate-700/80 text-sm">
                     {loading && !data ? (
-                      <tr>
-                        <td colSpan={6} className="px-4 py-8 text-center text-slate-700 dark:text-slate-300 font-medium">
-                          Carregando extrato de créditos...
-                        </td>
-                      </tr>
+                      <TableRowsSkeleton rows={4} columns={6} />
                     ) : creditTransactions.length === 0 ? (
                       <tr>
                         <td colSpan={6} className="px-4 py-8 text-center text-slate-700 dark:text-slate-300 font-medium">
@@ -1441,11 +1434,7 @@ export const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
                 </thead>
                 <tbody className="divide-y divide-slate-200 dark:divide-slate-700/80 text-sm">
                   {loading && !data ? (
-                    <tr>
-                      <td colSpan={7} className="px-4 py-8 text-center text-slate-700 dark:text-slate-300 font-medium">
-                        Carregando comissões...
-                      </td>
-                    </tr>
+                    <TableRowsSkeleton rows={4} columns={7} />
                   ) : filteredCommissions.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="px-4 py-8 text-center text-slate-700 dark:text-slate-300 font-medium">
